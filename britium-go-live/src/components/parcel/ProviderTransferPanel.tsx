@@ -1,6 +1,8 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
+import { TRANSFER_WAYPLAN_PARCEL_LIMIT } from "@/lib/transferWayplanBulkImport";
+import ProviderTransferBulkLoad from "./ProviderTransferBulkLoad";
 
 type Row = {
   canonical_delivery_way_id?: string;
@@ -85,6 +87,7 @@ export default function ProviderTransferPanel({ onDraftCreated }: { onDraftCreat
   }, [rows]);
   const group = groups.get(groupKey);
   const ids = selected.filter(id => group?.ids.includes(id));
+  const hasUnavailableSelection = ids.length !== selected.length;
   const needsSite = rows.filter(row => ["NEEDS_PROVIDER_TRANSFER_WAYPLAN", "NEEDS_BRANCH_TRANSFER_WAYPLAN"].includes(row.provider_planning_gate));
   const unmatchedGates = needsSite.filter(row => row.provider_type === "TERMINAL" && row.handoff_station_name);
 
@@ -167,7 +170,7 @@ export default function ProviderTransferPanel({ onDraftCreated }: { onDraftCreat
 
   function createDraft(event: FormEvent) {
     event.preventDefault();
-    if (!group || !ids.length || !flags?.draft_enabled) return;
+    if (!group || !ids.length || hasUnavailableSelection || busy || !flags?.draft_enabled) return;
     if (!window.confirm(`Create a draft for ${ids.length} parcel(s) to ${providerLabel(group.provider)} at ${group.siteName}?`)) return;
     void act(async () => {
       const result = await rpc<{ wayplan_id: string }>("be_provider_transfer_wayplan_draft_v1", {
@@ -308,14 +311,20 @@ export default function ProviderTransferPanel({ onDraftCreated }: { onDraftCreat
       </select></label>
       <label>Vehicle code<input required className={field} value={vehicle} onChange={e => setVehicle(e.target.value)} /></label>
       <label>Driver code<input required className={field} value={driver} onChange={e => setDriver(e.target.value)} /></label>
+      <ProviderTransferBulkLoad key={groupKey} busy={busy} eligibleIds={group?.ids} buttonClass={button}
+        onApply={setSelected} />
+      {hasUnavailableSelection && <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
+        <p role="alert" className="text-sm text-amber-200">Some selected parcels are no longer in the verified transfer group.</p>
+        <button type="button" className={button} disabled={busy} onClick={() => setSelected(ids)}>Remove unavailable parcels</button>
+      </div>}
       {group && <fieldset className="max-h-44 overflow-auto rounded border border-slate-600 p-2 sm:col-span-2">
-        <legend>Available parcels · {ids.length}/75 selected</legend>
+        <legend>Available parcels · {ids.length}/{TRANSFER_WAYPLAN_PARCEL_LIMIT} selected</legend>
         {group.ids.map(id => <label className="mr-4 inline-flex items-center gap-1 text-sm" key={id}>
-          <input type="checkbox" checked={ids.includes(id)} disabled={busy || (ids.length >= 75 && !ids.includes(id))}
-            onChange={e => setSelected(e.target.checked ? [...ids, id] : ids.filter(value => value !== id))} />{id}
+          <input type="checkbox" checked={ids.includes(id)} disabled={busy || (ids.length >= TRANSFER_WAYPLAN_PARCEL_LIMIT && !ids.includes(id))}
+            onChange={e => setSelected(e.target.checked ? [...selected, id] : selected.filter(value => value !== id))} />{id}
         </label>)}
       </fieldset>}
-      <button className={button} disabled={busy || !ids.length}>Create draft</button>
+      <button className={button} disabled={busy || hasUnavailableSelection || !ids.length}>Create draft</button>
     </form>}
     {flags?.mixed_trip_enabled && <section className="mt-4 space-y-3 rounded border border-slate-600 p-3">
       <h3 className="font-semibold">Mixed trip itinerary</h3>
