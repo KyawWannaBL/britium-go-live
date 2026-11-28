@@ -14,7 +14,7 @@ type Row = {
   handoff_station_name?: string;
 };
 
-type Option = { code: string; label: string; type?: string };
+type Option = { code: string; label: string; type?: string; latitude?: number; longitude?: number };
 type TransferOptions = { providers: Option[]; locations: Option[] };
 type Capabilities = { draft_enabled: boolean; custody_enabled: boolean; mixed_trip_enabled: boolean };
 type Group = { provider: string; branch: string; site: string; siteName: string; ids: string[] };
@@ -27,6 +27,7 @@ const readyGates = new Set([
 const field = "mt-1 block min-h-10 w-full rounded bg-white px-2 text-slate-950";
 const button = "rounded bg-cyan-700 px-3 py-2 font-semibold text-white disabled:opacity-50";
 const providerLabel = (code: string) => code === "H.TERMINAL DROP-OFF" ? "ဂိတ်ချ" : code;
+const emptyPickup = () => ({ pickupId: "", latitude: "", longitude: "", evidence: "" });
 
 async function rpc<T>(name: string, args?: Record<string, unknown>): Promise<T> {
   // The provider-transfer RPCs are installed independently of the generated client types.
@@ -56,7 +57,15 @@ export default function ProviderTransferPanel({ onDraftCreated }: { onDraftCreat
   const [driver, setDriver] = useState("");
   const [site, setSite] = useState({ provider: "", branch: "YGN", location: "", evidence: "" });
   const [newSite, setNewSite] = useState({ name: "", address: "", latitude: "", longitude: "" });
-  const [release, setRelease] = useState({ draft: false, custody: false, evidence: "" });
+  const [release, setRelease] = useState({ draft: false, custody: false, mixed: false, evidence: "" });
+  const [mixedWayplan, setMixedWayplan] = useState("");
+  const [mixedSiteCode, setMixedSiteCode] = useState("");
+  const [pickups, setPickups] = useState([emptyPickup()]);
+  const [planningReason, setPlanningReason] = useState("");
+  const [routeEvidence, setRouteEvidence] = useState("");
+  const [staged, setStaged] = useState(false);
+  const mixedSite = options?.locations.find(location => location.code === mixedSiteCode);
+  const releaseNeedsEvidence = release.draft || release.custody || release.mixed;
 
   const groups = useMemo(() => {
     const result = new Map<string, Group>();
@@ -98,7 +107,9 @@ export default function ProviderTransferPanel({ onDraftCreated }: { onDraftCreat
       const [current, approvedOptions] = configuration.value;
       setFlags(current);
       setOptions(approvedOptions);
-      setRelease(old => ({ ...old, draft: current.draft_enabled, custody: current.custody_enabled }));
+      setRelease(old => ({
+        ...old, draft: current.draft_enabled, custody: current.custody_enabled, mixed: current.mixed_trip_enabled,
+      }));
       setSetupError("");
     } else {
       setFlags(undefined);
@@ -146,7 +157,7 @@ export default function ProviderTransferPanel({ onDraftCreated }: { onDraftCreat
     void act(async () => {
       await rpc("be_provider_transfer_approve_release_v1", {
         p_draft: release.draft, p_custody: release.custody,
-        p_mixed: flags?.mixed_trip_enabled && release.draft, p_evidence_ref: release.evidence.trim(),
+        p_mixed: release.mixed, p_evidence_ref: release.evidence.trim(),
       });
       setRelease(old => ({ ...old, evidence: "" }));
       setMessage("Release settings saved.");
@@ -165,9 +176,55 @@ export default function ProviderTransferPanel({ onDraftCreated }: { onDraftCreat
         p_driver_code: driver.trim(),
       });
       setSelected([]);
+      setMixedWayplan(result.wayplan_id);
+      setMixedSiteCode(group.site);
+      setPickups([emptyPickup()]);
+      setPlanningReason("");
+      setRouteEvidence("");
+      setStaged(false);
       setMessage(`Draft ${result.wayplan_id} created. Send it for Supervisor review.`);
       onDraftCreated?.();
       await refresh();
+    });
+  }
+
+  function stagePickups(event: FormEvent) {
+    event.preventDefault();
+    void act(async () => {
+      await rpc("be_provider_transfer_add_pickups_v1", {
+        p_wayplan_id: mixedWayplan.trim(),
+        p_pickup_stops: pickups.map((pickup, index) => ({
+          pickup_id: pickup.pickupId.trim(), sequence: index + 1,
+          latitude: Number(pickup.latitude), longitude: Number(pickup.longitude),
+          location_evidence_ref: pickup.evidence.trim(),
+        })),
+        p_reason: planningReason.trim(),
+      });
+      setStaged(true);
+      setMessage("Pickup stops staged. Verify the ordered route before Supervisor submission.");
+    });
+  }
+
+  function verifyMixedRoute(event: FormEvent) {
+    event.preventDefault();
+    if (!mixedSite || mixedSite.latitude == null || mixedSite.longitude == null) return;
+    void act(async () => {
+      await rpc("be_provider_transfer_review_mixed_route_v1", {
+        p_wayplan_id: mixedWayplan.trim(),
+        p_ordered_stops: [
+          ...pickups.map((pickup, index) => ({
+            sequence: index + 1, kind: "PICKUP", reference_id: pickup.pickupId.trim(),
+            latitude: Number(pickup.latitude), longitude: Number(pickup.longitude),
+          })),
+          {
+            sequence: pickups.length + 1, kind: "PROVIDER_HANDOVER", reference_id: mixedSite.code,
+            latitude: mixedSite.latitude, longitude: mixedSite.longitude,
+          },
+        ],
+        p_route_source: "OPERATOR_VERIFIED",
+        p_evidence_ref: routeEvidence.trim(),
+      });
+      setMessage("Mixed route verified. Submit the draft for review in Supervisor Wayplan.");
     });
   }
 
@@ -181,6 +238,7 @@ export default function ProviderTransferPanel({ onDraftCreated }: { onDraftCreat
       </button>
       {flags && <span className="text-sm text-slate-300">
         Drafts {flags.draft_enabled ? "enabled" : "disabled"} · Custody {flags.custody_enabled ? "enabled" : "disabled"}
+        {" · "}Mixed trips {flags.mixed_trip_enabled ? "enabled" : "disabled"}
       </span>}
     </div>
     {setupError && <p role="alert" className="mb-2 text-sm text-amber-300">{setupError}</p>}
@@ -221,10 +279,15 @@ export default function ProviderTransferPanel({ onDraftCreated }: { onDraftCreat
 
     {isSuperadmin && flags && <form onSubmit={applyRelease} className="mb-4 flex flex-wrap gap-3 rounded border border-slate-700 p-3">
       <h3 className="w-full font-semibold">Provider-transfer release</h3>
-      <label><input type="checkbox" checked={release.draft} onChange={e => setRelease({ ...release, draft: e.target.checked })} /> Draft creation</label>
+      <label><input type="checkbox" checked={release.draft} onChange={e => {
+        const draft = e.target.checked;
+        setRelease(old => ({ ...old, draft, mixed: draft && old.mixed }));
+      }} /> Draft creation</label>
       <label><input type="checkbox" checked={release.custody} onChange={e => setRelease({ ...release, custody: e.target.checked })} /> Custody confirmation</label>
+      <label><input type="checkbox" checked={release.mixed} disabled={!release.draft}
+        onChange={e => setRelease({ ...release, mixed: e.target.checked })} /> Mixed trips</label>
       <label className="w-full">Reviewed UAT and rollback reference<input className={field}
-        required={release.draft || release.custody} minLength={release.draft || release.custody ? 20 : undefined}
+        required={releaseNeedsEvidence} minLength={releaseNeedsEvidence ? 20 : undefined}
         value={release.evidence} onChange={e => setRelease({ ...release, evidence: e.target.value })} /></label>
       <button className={button} disabled={busy}>Save release settings</button>
     </form>}
@@ -254,5 +317,41 @@ export default function ProviderTransferPanel({ onDraftCreated }: { onDraftCreat
       </fieldset>}
       <button className={button} disabled={busy || !ids.length}>Create draft</button>
     </form>}
+    {flags?.mixed_trip_enabled && <section className="mt-4 space-y-3 rounded border border-slate-600 p-3">
+      <h3 className="font-semibold">Mixed trip itinerary</h3>
+      <p className="text-sm text-slate-300">Stage the verified pickup stops in order. The provider handover is the final stop.</p>
+      <form onSubmit={stagePickups} className="space-y-3">
+        <label>Transfer draft Wayplan ID<input className={field} required value={mixedWayplan}
+          onChange={e => { setMixedWayplan(e.target.value); setStaged(false); }} /></label>
+        {pickups.map((pickup, index) => <fieldset key={index} disabled={busy || staged} className="grid gap-3 sm:grid-cols-2">
+          <legend>Pickup stop {index + 1}</legend>
+          <label>Pickup ID<input className={field} required value={pickup.pickupId}
+            onChange={e => setPickups(pickups.map((row, i) => i === index ? { ...row, pickupId: e.target.value } : row))} /></label>
+          <label>Location verification reference<input className={field} required minLength={8} value={pickup.evidence}
+            onChange={e => setPickups(pickups.map((row, i) => i === index ? { ...row, evidence: e.target.value } : row))} /></label>
+          <label>Latitude<input className={field} type="number" min={9} max={29} step="any" required value={pickup.latitude}
+            onChange={e => setPickups(pickups.map((row, i) => i === index ? { ...row, latitude: e.target.value } : row))} /></label>
+          <label>Longitude<input className={field} type="number" min={92} max={102} step="any" required value={pickup.longitude}
+            onChange={e => setPickups(pickups.map((row, i) => i === index ? { ...row, longitude: e.target.value } : row))} /></label>
+          {pickups.length > 1 && <button type="button" className={button}
+            onClick={() => setPickups(pickups.filter((_, i) => i !== index))}>Remove pickup stop {index + 1}</button>}
+        </fieldset>)}
+        <button type="button" className={button} disabled={busy || staged || pickups.length >= 30}
+          onClick={() => setPickups([...pickups, emptyPickup()])}>Add pickup stop</button>
+        <label>Planning reason<input className={field} required minLength={8} disabled={staged} value={planningReason}
+          onChange={e => setPlanningReason(e.target.value)} /></label>
+        <button className={button} disabled={busy || staged}>Stage pickup stops</button>
+      </form>
+      <form onSubmit={verifyMixedRoute} className="space-y-3">
+        <label>Provider handover site<select className={field} required value={mixedSiteCode}
+          onChange={e => setMixedSiteCode(e.target.value)}>
+          <option value="">Choose the draft's approved handover site</option>
+          {options?.locations.map(location => <option key={location.code} value={location.code}>{location.label}</option>)}
+        </select></label>
+        <label>Verified road route reference<input className={field} required minLength={8} value={routeEvidence}
+          onChange={e => setRouteEvidence(e.target.value)} /></label>
+        <button className={button} disabled={busy || !staged || !mixedSite}>Verify mixed route</button>
+      </form>
+    </section>}
   </details>;
 }
