@@ -23,7 +23,7 @@ Function('exports',transpile(fs.readFileSync(new URL('../src/lib/recipientAddres
 const addressEnv = {...addressFormatter.exports};
 for(const name of ['addressLabelPatch','prepareDraftAddress','mergePickupEvidence']) addressEnv[name] = production(name,addressEnv);
 function workspaceEnv(draft,authoritative=fresh,otherSources={}){
- const env={...addressEnv,text,positiveInt,num:v=>Number(v)||0,AMOUNT_TYPES:['ITEM_PRICE_PLUS_DECLARED_DELIVERY'],defaultAmountEntryType:()=> 'ITEM_PRICE_PLUS_DECLARED_DELIVERY',requestedParcelCount:()=>1,authorizedParcelCount:()=>1,canonicalWayId:(p,n)=>`${p}-${n}`,displayPhotoUrl:async s=>s,money:String,tariffOptions:[],resolveDataEntryServiceProvider:()=>({providerCode:''}),routeForRow:()=>({}),routingPatch:()=>({}),validMyanmarCoordinate:()=>false,console:{info(){},warn(){}},supabase:{rpc:async name=>({data:name==='be_delivery_location_batch_v10'?[]:{registered:false},error:null}),from:name=>{const q={select(){return q},eq(){return q},order(){return q},then(resolve){return Promise.resolve({error:null,data:name==='be_pickup_parcel_verifications'?[authoritative]:name==='be_data_entry_pending_drafts'&&draft?[draft]:(otherSources[name]||[])}).then(resolve);}};return q;}}};
+ const env={...addressEnv,text,positiveInt,num:v=>Number(v)||0,AMOUNT_TYPES:['ITEM_PRICE_PLUS_DECLARED_DELIVERY'],defaultAmountEntryType:()=> 'ITEM_PRICE_PLUS_DECLARED_DELIVERY',requestedParcelCount:()=>1,authorizedParcelCount:()=>1,canonicalWayId:(p,n)=>`${p}-${n}`,displayPhotoUrl:async s=>s,money:String,tariffOptions:[],resolveDataEntryServiceProvider:()=>({providerCode:''}),routeForRow:()=>({}),routingPatch:()=>({}),validMyanmarCoordinate:()=>false,console:{info(){},warn(){}},supabase:{rpc:async name=>({data:name==='be_delivery_location_batch_v10'?[]:{registered:false},error:null}),from:name=>{const q={select(){return q},eq(){return q},order(){return q},in(){return q},then(resolve){return Promise.resolve({error:null,data:name==='be_pickup_parcel_verifications'?[authoritative]:name==='be_data_entry_pending_drafts'&&draft?[draft]:(otherSources[name]||[])}).then(resolve);}};return q;}}};
  for(const name of ['proofUrl','parcelRowFromProof']) env[name]=production(name,env);
  return env;
 }
@@ -46,12 +46,12 @@ async function workspaceHost(){
  let refresh,emit,loads=0,active='P',rows=[],held,pageResets=0;
  const env=workspaceEnv();
  const channel={on(event,filter,callback){if(filter.table==='be_pickup_parcel_verifications')emit=callback;return channel;},subscribe(){return channel;}};
- const base={...env,normalizePickup:r=>r,envelope:data=>({ok:true,raw:data,data}),envelopeMessage:()=>'',BULK_UPLOAD_PICKUP_ID:'BULK',bulkImportDrafts:{},setMessage(){},setLoading(){},setTariffOptions(){},setProviderOptions(){},setMutationMode(){},setPickups(){},setPageIndex(){pageResets++;},setTierAccess(){},setRowsPickupId(){},setLoadingRows(){},loadStaffProgress(){},progressDate:'2026-10-20',window:{setTimeout:fn=>{fn();return 1;},clearTimeout(){}},console:{warn(){},error(){}}};
+ const base={...env,normalizePickup:r=>r,envelope:data=>({ok:true,raw:data,data}),envelopeMessage:()=>'',BULK_UPLOAD_PICKUP_ID:'BULK',bulkImportDrafts:{},setMessage(){},setLoading(){},setTariffOptions(){},setProviderOptions(){},setMutationMode(){},setPickups(){},setPageIndex(){pageResets++;},refreshDailyGrid(){},setTierAccess(){},setRowsPickupId(){},setLoadingRows(){},loadStaffProgress(){},progressDate:'2026-10-20',window:{setTimeout:fn=>{fn();return 1;},clearTimeout(){}},console:{warn(){},error(){}}};
  const rpc=async name=>({error:null,data:name==='be_data_entry_pickup_list_web_v16'?[pickup]:{}});
  base.supabase={...env.supabase,rpc,channel:()=>channel,removeChannel(){},from:()=>{const q={select(){return q},not(){return q},in(){return q},order(){return q},range(){return Promise.resolve({data:[],error:null});}};return q;}};
  function Host(){
-  const workspaceLoadRevision=React.useRef(0);const [loadingRows,setLoadingRows]=React.useState(false);const [id,setId]=React.useState('P');const [token,setToken]=React.useState(0);const [state,setState]=React.useState([]);rows=state;active=id;
-  const current={...base,workspaceLoadRevision,setLoadingRows,selectedPickupId:id,selectedPickup:pickup,bulkUploadSelected:false,rows:state,rowsPickupId:'P',setRows:setState,setSelectedPickupId:setId,setEvidenceReloadToken:setToken,evidenceReloadToken:token,fetchPickupWorkspace:async()=>{loads++;if(held)return held.promise;return{tierAccess:{},rows:[{pickup_id:'P',parcel_sequence:1,recipient_name:'Existing',proof_url:`photo-${loads}`,weight_kg:loads}]};}};
+  const workspaceLoadRevision=React.useRef(0);const gridTargetRef=React.useRef(null);const retainedRowsByPickup=React.useRef(new Map());const [loadingRows,setLoadingRows]=React.useState(false);const [id,setId]=React.useState('P');const [token,setToken]=React.useState(0);const [state,setState]=React.useState([]);rows=state;active=id;
+  const current={...base,workspaceLoadRevision,gridTargetRef,retainedRowsByPickup,setLoadingRows,selectedPickupId:id,selectedPickup:pickup,bulkUploadSelected:false,rows:state,rowsPickupId:'P',setRows:setState,setSelectedPickupId:setId,setEvidenceReloadToken:setToken,evidenceReloadToken:token,fetchPickupWorkspace:async()=>{loads++;if(held)return held.promise;return{tierAccess:{},rows:[{pickup_id:'P',parcel_sequence:1,recipient_name:'Existing',proof_url:`photo-${loads}`,weight_kg:loads}]};}};
   current.loadPickupRows=production('loadPickupRows',current);
   refresh=production('loadStartup',current);
   Function(...Object.keys(current),'useEffect',effectContaining('setPageIndex(0)'))(...Object.values(current),React.useEffect);
@@ -208,4 +208,97 @@ test('printed recipient address matches the saved address and falls back for leg
  assert.equal(renderLocation({recipientAddress:'No. 146, 58th Street, Mandalay',township:'Pyigyitagon'},'WAYBILL'),
   'No. 146, 58th Street, Mandalay');
  assert.equal(renderLocation({recipientAddress:'',township:'Pyigyitagon'},'WAYBILL'),'Pyigyitagon');
+});
+
+test('registration grid opens the exact cross-pickup parcel and shares recipient edits with the single form', async()=>{
+ const require=createRequire(import.meta.url), module={exports:{}};
+ const savedAt=new Date().toISOString();
+ const registration=(pickup_id,parcel_sequence,recipient_name)=>({
+  pickup_id,parcel_sequence,recipient_name,saved_at:savedAt,delivery_way_id:`WAY-${pickup_id}-${parcel_sequence}`,
+  merchant_id:`MERCHANT-${pickup_id}`,contact_no_1:'09123456789',township:'Yangon',recipient_address:'Final address',
+  weight_kg:2,item_price:1000,delivery_charges:4000,cod_amount:5000,
+ });
+ const registrations=[registration('A',1,'Recipient A'),registration('B',1,'Locked parcel'),registration('B',2,'Recipient B')];
+ const pickups=[{pickup_id:'A',merchant_id:'MERCHANT-A',expected_parcels:1}];
+ const channel={on(){return channel;},subscribe(){return channel;}};
+ const supabase={
+  rpc:async(name,args)=>{
+   if(name==='be_data_entry_pickup_list_web_v16')return {data:pickups,error:null};
+   if(name==='be_data_entry_registration_state_v1')return {data:{rows:registrations.filter(row=>row.pickup_id===args.p_pickup_id)
+    .map(row=>({parcel_sequence:row.parcel_sequence,published:row.delivery_way_id==='WAY-B-1'}))},error:null};
+   if(name==='be_delivery_location_batch_v10')return {data:[],error:null};
+   return {data:{ok:true},error:null};
+  },
+  from(name){
+   let pickupId;
+   function data(){
+    if(name==='be_data_entry_parcel_details')return registrations.filter(row=>!pickupId||row.pickup_id===pickupId);
+    if(name==='be_pickup_parcel_verifications')return registrations.filter(row=>row.pickup_id===pickupId)
+     .map(row=>({pickup_id:pickupId,parcel_sequence:row.parcel_sequence,recipient_name:'Earlier photo evidence',actual_weight_kg:1,verification_status:'APPROVED'}));
+    return [];
+   }
+   const query={
+    select(){return query;},eq(_,value){pickupId=value;return query;},in(){return query;},
+    not(){return query;},order(){return query;},gte(){return query;},lt(){return query;},
+    range:async()=>({data:data(),error:null}), limit:async()=>({data:data().slice(0,1),error:null}),
+    maybeSingle:async()=>({data:{pickup_id:pickupId,merchant_id:'MERCHANT-B',expected_parcels:2},error:null}),
+    then(resolve){return Promise.resolve({data:data(),error:null}).then(resolve);},
+   };
+   return query;
+  },
+  channel:()=>channel,removeChannel(){},
+ };
+ const route={providerCode:'',routeRegion:'UNRESOLVED',deliveryMode:'UNRESOLVED',mapRequired:false};
+ const mocks={
+  '@/integrations/supabase/client':{supabase},
+  '@/components/BufferedDataEntryInput':{default:BufferedInput},
+  '@/components/workflow/DataEntryOsBulkImport':{default:()=>null,BULK_UPLOAD_PICKUP_ID:'BULK'},
+  '@/lib/dataEntryLocationReadiness':{locationReadiness:()=>'notRequired'},
+  '@/lib/defaultAmountEntryType':{defaultAmountEntryType:()=>'ITEM_PRICE_PLUS_DECLARED_DELIVERY'},
+  '@/lib/revisedFeePolicy':{revisedFeePolicyApplies:()=>false},
+  '@/lib/postalCodeResolver':{searchMasterLocations:()=>[]},
+  '@/lib/dataEntryServiceProviderRouting':{resolveDataEntryServiceProvider:()=>route,DATA_ENTRY_HANDOFF_STATIONS:[],serviceProviderOfficeLabel:String},
+  '@/lib/recipientAddress':addressFormatter.exports,
+ };
+ const compiled=ts.transpileModule(page,{compilerOptions:{target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS}}).outputText;
+ Function('require','module','exports','window',compiled)(
+  id=>mocks[id]??(id.startsWith('@/')?{default:()=>null,CorporateDataEntryBinding:()=>null}:require(id)),
+  module,module.exports,{setTimeout,clearTimeout},
+ );
+ let view;
+ await act(async()=>{view=TestRenderer.create(React.createElement(module.exports.default));});
+ try{
+  const form=()=>view.root.findByProps({'data-compact-recycled-form-v83':'true'});
+  const button=(label)=>view.root.findAllByType('button').find(node=>node.children.includes(label));
+  const gridName=()=>view.root.findAllByType('label').find(node=>node.findAllByType('span').some(span=>span.children.includes('Grid recipient name'))).findByType('input');
+  const formName=()=>form().findAllByType('label').find(node=>node.findAllByType('span').some(span=>span.children.some(child=>typeof child==='string'&&child.includes('Recipient Name')))).findByType('input');
+  const open=label=>act(async()=>button(label).props.onClick({stopPropagation(){}}));
+  const edit=async (input,value)=>{
+   await act(async()=>input().props.onChange({target:{value}}));
+   await act(async()=>input().props.onBlur());
+  };
+
+  assert.equal(formName().props.value,'Recipient A');
+  await edit(formName,'Unsaved A');
+  assert.equal(gridName().props.value,'Unsaved A');
+  await open('WAY-B-2');
+  assert.equal(button('WAY-B-2').props['aria-current'],'true');
+  assert.equal(formName().props.value,'Recipient B');
+  assert.ok(form().findAllByType('input').some(input=>input.props.type==='number'&&String(input.props.value)==='2'));
+  await edit(gridName,'Edited in grid');
+  assert.equal(formName().props.value,'Edited in grid');
+  assert.equal(view.root.findAllByType('button').filter(node=>node.children.includes('WAY-B-2')).length,1);
+  await edit(formName,'Edited in form');
+  assert.equal(gridName().props.value,'Edited in form');
+
+  await open('WAY-B-1');
+  assert.equal(formName().props.value,'Locked parcel');
+  assert.ok(form().findAllByType('fieldset').some(fieldset=>fieldset.props.disabled));
+  assert.equal(view.root.findAllByType('span').some(node=>node.children.includes('Grid recipient name')),false);
+
+  await open('WAY-A-1');
+  assert.equal(formName().props.value,'Unsaved A');
+  await open('WAY-B-2');
+  assert.equal(formName().props.value,'Edited in form');
+ }finally{await act(async()=>view.unmount());}
 });
