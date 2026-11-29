@@ -42,3 +42,111 @@
 .cs-waybill-price-line strong {
   color: #eef8ff;
 }
+
+[role="dialog"].cs-waybill-dialog {
+  display: block;
+  box-sizing: border-box;
+  width: calc(100vw - 2rem);
+  max-width: 64rem;
+  max-height: calc(100dvh - 2rem);
+  padding: clamp(0.875rem, 2vw, 1.5rem);
+  overflow: auto;
+  border-color: #31516c;
+  border-radius: 1rem;
+  background: #0b2236;
+  color: #eef8ff;
+  overflow-wrap: anywhere;
+}
+
+.cs-waybill-detail {
+  container: cs-waybill / inline-size;
+  margin-block: 0.75rem 1rem;
+}
+
+.cs-waybill-detail-layout,
+.cs-waybill-detail-information,
+.cs-waybill-detail-contact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.cs-waybill-detail-layout {
+  align-items: start;
+  margin-top: 0.875rem;
+}
+
+.cs-waybill-detail-qr {
+  width: min(100%, 12rem);
+  justify-self: center;
+}
+
+.cs-waybill-detail-qr svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.cs-waybill-detail-card {
+  min-width: 0;
+}
+
+.cs-waybill-detail-finance {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.625rem;
+  margin-top: 0.625rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cs-waybill-detail-finance > div {
+  min-width: 0;
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.5rem;
+  background: #102a40;
+}
+
+.cs-waybill-detail-finance dt {
+  font-size: 0.75rem;
+  line-height: 1.3;
+  color: #cbd5e1;
+}
+
+.cs-waybill-detail-finance dd {
+  margin-top: 0.15rem;
+  font-size: 0.875rem;
+}
+
+@container cs-waybill (min-width: 20rem) {
+  .cs-waybill-detail-finance {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container cs-waybill (min-width: 30rem) {
+  .cs-waybill-detail-contact {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container cs-waybill (min-width: 42rem) {
+  .cs-waybill-detail-layout {
+    grid-template-columns: 12rem minmax(0, 1fr);
+  }
+}
+
+@container cs-waybill (min-width: 50rem) {
+  .cs-waybill-detail-finance {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.cs-waybill-detail-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.5rem;
+}
+
+.cs-waybill-detail-fields > * {
+  min-width: 0;
+}

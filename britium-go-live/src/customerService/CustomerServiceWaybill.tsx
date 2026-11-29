@@ -116,34 +116,46 @@ export function CustomerServiceWaybillTable({ rows, onOpen }: { rows: CustomerSe
 }
 
 export function CustomerServiceWaybillDetails({ row, onAmend }: { row: CustomerServiceParcelRow; onAmend: () => void }) {
-  const card = "rounded-xl border border-[#2c4c64] bg-[#081b2c] p-4";
+  const card = "cs-waybill-detail-card rounded-xl border border-[#2c4c64] bg-[#081b2c] p-4";
   const label = "text-xs font-bold uppercase tracking-wide text-slate-300";
   const link = asLink(row);
-  return <>
+  const phones = recipientPhones(row.recipient_phone);
+  return <div className="cs-waybill-detail">
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#2c4c64] pb-3">
-      <div className="text-sm text-slate-300">
-        <WaybillStatus row={row}/><span className="ml-2">Pickup {text(row.pickup_date)} · <strong className="text-[#f6cd82]">{text(row.merchant_name)}</strong></span>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-300">
+        <WaybillStatus row={row}/><span>Pickup {text(row.pickup_date)} · <strong className="text-[#f6cd82]">{text(row.merchant_name)}</strong></span>
       </div>
       <button type="button" onClick={onAmend} className="inline-flex items-center gap-2 rounded-lg bg-[#f6b84b] px-3 py-2 text-sm font-bold text-[#061524]"><FilePenLine size={15}/> Request amendment</button>
     </div>
-    <div className="mt-4 grid gap-3 md:grid-cols-[190px_minmax(0,1fr)]">
-      <div className={`${card} flex flex-col items-center justify-center text-center`}>
+    <div className="cs-waybill-detail-layout">
+      <div className={`${card} cs-waybill-detail-qr flex flex-col items-center text-center`}>
         <a href={link} className="rounded-lg bg-white p-2" aria-label={`Open live status for ${waybillReference(row)}`}>
-          <QRCodeSVG value={link} size={148} level="M" title={`Live status for ${waybillReference(row)}`}/>
+          <QRCodeSVG value={link} size={144} level="M" title={`Live status for ${waybillReference(row)}`}/>
         </a>
         <strong className="mt-2 text-[#f6cd82]">{waybillReference(row)}</strong>
         <span className="text-xs text-slate-300">Scan for live status · Staff sign-in</span>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <section className={card}><h3 className={label}>Recipient</h3><div className="mt-2 font-bold">{text(row.recipient_name)}</div><div>{text(row.recipient_phone)}</div></section>
-        <section className={card}><h3 className={label}>Routing</h3><div className="mt-2">Town {text(row.township)}</div><div>Destination {text(row.destination)}</div>{row.provider && <div>Provider {row.provider}</div>}</section>
-        <section className={`${card} sm:col-span-2`}><h3 className={label}>Full delivery address</h3><p className="mt-2 break-words">{address(row)}</p></section>
-        <section className={`${card} sm:col-span-2`}><h3 className={label}>Financial & weight breakdown</h3>
-          <dl className="mt-2 grid grid-cols-2 gap-3 lg:grid-cols-4">{pricing(row).map(([label, value]) =>
-            <div key={label}><dt className="text-xs text-slate-300">{label}</dt><dd className={`font-bold ${label === "Final COD" ? "text-emerald-200" : ""}`}>{value}</dd></div>)}</dl>
+      <div className="cs-waybill-detail-information">
+        <div className="cs-waybill-detail-contact">
+          <section className={card}>
+            <h3 className={label}>Recipient</h3><div className="mt-2 font-bold">{text(row.recipient_name)}</div>
+            {phones.length ? phones.map((phone, index) => <div key={index}>{phone}</div>) : "—"}
+          </section>
+          <section className={card}>
+            <h3 className={label}>Routing</h3>
+            <div className="mt-2">Town {text(row.township)}</div>
+            {row.ward && <div>Ward {row.ward}</div>}
+            <div>Destination {text(row.destination)}</div>
+            {row.provider && <div>Provider {row.provider}</div>}
+          </section>
+        </div>
+        <section className={card}><h3 className={label}>Full delivery address</h3><p className="mt-2">{address(row)}</p></section>
+        <section className={card}><h3 className={label}>Financial & weight breakdown</h3>
+          <dl className="cs-waybill-detail-finance">{pricing(row).map(([name, value]) =>
+            <div key={name}><dt>{name}</dt><dd className={`font-bold ${name === "Final COD" ? "text-emerald-200" : ""}`}>{value}</dd></div>)}</dl>
         </section>
-        <section className={`${card} sm:col-span-2`}><h3 className={label}>General remarks</h3><p className="mt-2 whitespace-pre-line break-words">{row.remarks?.trim() || "No general remarks recorded."}</p></section>
+        <section className={card}><h3 className={label}>General remarks</h3><p className="mt-2 whitespace-pre-line">{row.remarks?.trim() || "No general remarks recorded."}</p></section>
       </div>
     </div>
-  </>;
+  </div>;
 }

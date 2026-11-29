@@ -524,8 +524,8 @@ export default function CustomerServicePortalPage() {
 
       {selectedParcel && (
         <Dialog open onOpenChange={open => { if (!open) closeParcel(); }}>
-          <DialogContent className="max-h-[94dvh] max-w-5xl overflow-y-auto rounded-2xl border-[#31516c] bg-[#0b2236] p-4 text-[#eef8ff] sm:p-6" aria-describedby={undefined}>
-            <DialogTitle className="text-2xl font-black">Waybill details · {waybillReference(selectedParcel)}</DialogTitle>
+          <DialogContent className="cs-waybill-dialog" aria-describedby={undefined}>
+            <DialogTitle className="pr-8 text-2xl font-black [overflow-wrap:anywhere]">Waybill details · {waybillReference(selectedParcel)}</DialogTitle>
             <CustomerServiceWaybillDetails row={selectedParcel} onAmend={() => {
               setIssueType("ADDRESS_CORRECTION");
               amendmentNote.current?.focus();
@@ -571,10 +571,8 @@ export default function CustomerServicePortalPage() {
             )}
 
             <section style={{ background: C.panel, border: `1px solid ${C.border}`, borderRadius: 16, padding: 14, marginTop: 14 }}>
-              <h3 style={{ marginTop: 0 }}>Parcel Summary</h3>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 10, color: C.sub }}>
-                <div><strong style={{ color: C.text }}>Recipient</strong><br/>{safe(selectedParcel.recipient_name)}<br/>{safe(selectedParcel.recipient_phone)}</div>
-                <div><strong style={{ color: C.text }}>Location</strong><br/>{safe(selectedParcel.township)} / {safe(selectedParcel.ward)}<br/>{safe(selectedParcel.delivery_address)}</div>
+              <h3 style={{ marginTop: 0 }}>Parcel handling</h3>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,180px),1fr))", gap: 10, color: C.sub }}>
                 <div><strong style={{ color: C.text }}>Delivery</strong><br/>{safe(selectedParcel.parcel_status)}<br/>{safe(selectedParcel.operation_status)}</div>
                 <div><strong style={{ color: C.text }}>Rider</strong><br/>{safe(selectedParcel.assigned_rider_code)} / {safe(selectedParcel.assigned_rider_name)}<br/>{safe(selectedParcel.vehicle_plate)}</div>
                 <div><strong style={{ color: C.text }}>Finance / COD</strong><br/>{safe(selectedParcel.finance_status)}<br/>{money(selectedParcel.cod_amount)}</div>
@@ -594,7 +592,7 @@ export default function CustomerServicePortalPage() {
 
             <section style={{ background: C.panel, border: `1px solid ${C.border}`, borderRadius: 16, padding: 14, marginTop: 14 }}>
               <h3 style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 0 }}><MessageSquarePlus size={17}/> Add Customer Voice</h3>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 8 }}>
+              <div className="cs-waybill-detail-fields">
                 <select value={issueType} onChange={(e) => setIssueType(e.target.value as CustomerVoiceIssueType)} style={fieldStyle}>{ISSUE_TYPES.map((x) => <option key={x}>{x}</option>)}</select>
                 <select value={sourceChannel} onChange={(e) => setSourceChannel(e.target.value as CustomerVoiceSourceChannel)} style={fieldStyle}>{CHANNELS.map((x) => <option key={x}>{x}</option>)}</select>
                 <select value={priority} onChange={(e) => setPriority(e.target.value as CustomerVoicePriority)} style={fieldStyle}>{PRIORITIES.map((x) => <option key={x}>{x}</option>)}</select>
@@ -643,14 +641,14 @@ export default function CustomerServicePortalPage() {
               <section style={{ background: C.panel, border: `1px solid ${C.border}`, borderRadius: 16, padding: 14, marginTop: 14 }}>
                 <h3 style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 0 }}><AlertTriangle size={17}/> Escalate</h3>
                 <p style={{ color: C.sub }}>Escalation requests a routing review but does not change the current department.</p>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 220px", gap: 8 }}><input value={escalationReason} onChange={(e) => setEscalationReason(e.target.value)} placeholder="Reason for escalation" style={fieldStyle}/><select value={requestedDepartment} onChange={(e) => setRequestedDepartment(e.target.value as CustomerVoiceDepartment | "")} style={fieldStyle}><option value="">No department requested</option>{DEPARTMENTS.map((d) => <option key={d} value={d}>{customerVoiceDepartmentLabel(d)}</option>)}</select></div>
+                <div className="cs-waybill-detail-fields"><input value={escalationReason} onChange={(e) => setEscalationReason(e.target.value)} placeholder="Reason for escalation" style={fieldStyle}/><select value={requestedDepartment} onChange={(e) => setRequestedDepartment(e.target.value as CustomerVoiceDepartment | "")} style={fieldStyle}><option value="">No department requested</option>{DEPARTMENTS.map((d) => <option key={d} value={d}>{customerVoiceDepartmentLabel(d)}</option>)}</select></div>
                 <button disabled={busy || !escalationReason.trim()} onClick={() => void escalate()} style={{ ...secondaryButton, marginTop: 8, borderColor: C.amber, color: C.amber }}>Escalate for Review</button>
               </section>
 
               {isSuperadmin && <section style={{ background: "rgba(248,113,113,.07)", border: `1px solid ${C.red}`, borderRadius: 16, padding: 14, marginTop: 14 }}>
                 <h3 style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 0, color: C.red }}><ShieldAlert size={17}/> Superadmin Override</h3>
                 <p style={{ color: C.sub }}>Use this when a Customer Voice case reached the wrong department. Choose the department that should handle the case and record why. The new department is notified and the change is saved to action history.</p>
-                <div style={{ display: "grid", gridTemplateColumns: "220px 1fr", gap: 8 }}><select aria-label="New department" value={overrideDepartment === activeVoice.current_department ? "" : overrideDepartment} onChange={(e) => setOverrideDepartment(e.target.value as CustomerVoiceDepartment | "")} style={fieldStyle}><option value="">Choose a new department</option>{DEPARTMENTS.filter((d) => d !== activeVoice.current_department).map((d) => <option key={d} value={d}>{customerVoiceDepartmentLabel(d)}</option>)}</select><input value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} placeholder="Mandatory override reason" style={fieldStyle}/></div>
+                <div className="cs-waybill-detail-fields"><select aria-label="New department" value={overrideDepartment === activeVoice.current_department ? "" : overrideDepartment} onChange={(e) => setOverrideDepartment(e.target.value as CustomerVoiceDepartment | "")} style={fieldStyle}><option value="">Choose a new department</option>{DEPARTMENTS.filter((d) => d !== activeVoice.current_department).map((d) => <option key={d} value={d}>{customerVoiceDepartmentLabel(d)}</option>)}</select><input value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} placeholder="Mandatory override reason" style={fieldStyle}/></div>
                 <button disabled={busy || !overrideDepartment || overrideDepartment === activeVoice.current_department || !overrideReason.trim()} onClick={() => void overrideRoute()} style={{ ...secondaryButton, marginTop: 8, borderColor: C.red, color: C.red }}>Apply Superadmin Override</button>
               </section>}
             </>}
