@@ -14,6 +14,7 @@ export default function AccountAccessPanel({merchantCode,employeeCode,workforceT
  const [open,setOpen]=useState(defaultOpen),[rows,setRows]=useState<Account[]>([]),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[editing,setEditing]=useState<Account|null>(null),[creating,setCreating]=useState(false);
  const [form,setForm]=useState({full_name:name,email,phone,password:'',role:merchantCode?'merchant':workforceType||'rider',branch_code:branchCode,link_type:merchantCode?'merchant':'employee',link_code:merchantCode||employeeCode||''});
  const pending=useRef(false),generation=useRef(0);
+ const formHeading=useRef<HTMLHeadingElement>(null);
  const scope=workforceCode&&workforceType?{workforce_type:workforceType,workforce_code:workforceCode}:merchantCode?{merchant_code:merchantCode}:employeeCode?{employee_code:employeeCode}:{};
  async function request(body:Record<string,unknown>){
   const {data,error}=await supabase.functions.invoke('be-admin-accounts',{body});
@@ -27,6 +28,7 @@ export default function AccountAccessPanel({merchantCode,employeeCode,workforceT
   finally{pending.current=false;if(current===generation.current)setBusy(false);}
  }
  useEffect(()=>{if(open&&allowed)void load();return()=>{generation.current++;};},[open,allowed,merchantCode,employeeCode,workforceType,workforceCode]);
+ useEffect(()=>{if(creating||editing)formHeading.current?.focus();},[creating,editing]);
  async function mutate(body:Record<string,unknown>){
   if(pending.current)return;pending.current=true;setBusy(true);setMessage('');
   try{const data=await request(body);setMessage(data.message||'Login access updated.');setEditing(null);setCreating(false);setForm(f=>({...f,password:''}));const refreshed=await request({action:'list_accounts',...scope});setRows(refreshed.rows||[]);}
@@ -46,16 +48,8 @@ export default function AccountAccessPanel({merchantCode,employeeCode,workforceT
    {message&&<p role="status" className="rounded-lg border border-[#f6b84b]/40 p-3 text-sm text-[#f6b84b]">{message}</p>}
    {busy&&<p className="text-xs" aria-live="polite">Updating login access…</p>}
    {!busy&&!rows.length&&<p className="text-xs text-[#9cc2d9]">No linked login accounts found.</p>}
-   {rows.map(account=><div key={account.auth_user_id} className="rounded-lg border border-[#1a3a5c] p-3">
-    <div className="text-sm font-bold">{account.full_name} · {account.email}</div><div className="mt-1 text-xs text-[#9cc2d9]">{account.role_code||account.role} · {account.status} {account.worker_code&&`· ${account.worker_code}`}</div>
-    <div className="mt-2 flex flex-wrap gap-2"><button type="button" className={buttonClass} disabled={busy} onClick={()=>{setEditing(account);setCreating(false);setForm(f=>({...f,full_name:account.full_name||'',phone:account.phone_number||'',password:''}));}}>Edit login</button>
-     <button type="button" className={buttonClass} disabled={busy} onClick={()=>{setEditing(account);setCreating(false);setForm(f=>({...f,full_name:account.full_name||'',phone:account.phone_number||'',password:''}));}}>Reset password</button>
-     <button type="button" className={buttonClass} disabled={busy} onClick={()=>{const active=account.active!==false&&account.is_active!==false&&['active','enabled'].includes(String(account.status).toLowerCase());if(window.confirm(`${active?'Block':'Restore'} login access for ${account.email}?`))void mutate({action:active?'block_user':'unblock_user',user_id:account.auth_user_id});}}>{account.active!==false&&account.is_active!==false&&['active','enabled'].includes(String(account.status).toLowerCase())?'Block login':'Restore login'}</button>
-     <button type="button" className={buttonClass+' text-rose-300'} disabled={busy} onClick={()=>{if(window.confirm(`Remove login access for ${account.email}? Their operational history is retained.`))void mutate({action:'delete_account',user_id:account.auth_user_id});}}>Delete login</button>
-    </div>
-   </div>)}
    {(creating||editing)&&<div className="space-y-3 rounded-xl border border-[#4ea8de]/50 p-3">
-    <h3 className="font-bold">{creating?'Create linked login':'Edit login access'}</h3>
+    <h3 ref={formHeading} tabIndex={-1} className="font-bold">{creating?'Create linked login':'Edit login access'}</h3>
     <div className="grid gap-3 md:grid-cols-2">
      {creating&&!merchantCode&&!employeeCode&&!workforceCode&&<><label className="text-xs">Link type<select aria-label="Login link type" className={inputClass} disabled={busy} value={form.link_type} onChange={e=>setForm({...form,link_type:e.target.value})}><option value="employee">Employee</option><option value="merchant">Merchant</option></select></label><label className="text-xs">Saved master code<input aria-label="Saved master code" className={inputClass} disabled={busy} value={form.link_code} onChange={e=>setForm({...form,link_code:e.target.value})}/></label></>}
      <label className="text-xs">Name<input aria-label="Login name" className={inputClass} disabled={busy} value={form.full_name} onChange={e=>setForm({...form,full_name:e.target.value})}/></label>
@@ -68,6 +62,14 @@ export default function AccountAccessPanel({merchantCode,employeeCode,workforceT
     <div className="flex flex-wrap gap-2">{creating?<button type="button" className={buttonClass} disabled={busy||!form.full_name.trim()||!form.email.trim()||form.password.length<12||(!merchantCode&&!employeeCode&&!workforceCode&&!form.link_code.trim())} onClick={createLogin}>Create linked login</button>:<><button type="button" className={buttonClass} disabled={busy||!form.full_name.trim()} onClick={()=>void mutate({action:'update_account',user_id:editing!.auth_user_id,full_name:form.full_name.trim(),phone:form.phone})}>Save login</button><button type="button" className={buttonClass} disabled={busy||form.password.length<12} onClick={()=>void mutate({action:'reset_password',user_id:editing!.auth_user_id,password:form.password})}>Set temporary password</button></>}
      <button type="button" className={buttonClass} disabled={busy} onClick={()=>{setCreating(false);setEditing(null);setForm(f=>({...f,password:''}));}}>Cancel</button></div>
    </div>}
+   {rows.map(account=><div key={account.auth_user_id} className="rounded-lg border border-[#1a3a5c] p-3">
+    <div className="text-sm font-bold">{account.full_name} · {account.email}</div><div className="mt-1 text-xs text-[#9cc2d9]">{account.role_code||account.role} · {account.status} {account.worker_code&&`· ${account.worker_code}`}</div>
+    <div className="mt-2 flex flex-wrap gap-2"><button type="button" className={buttonClass} disabled={busy} onClick={()=>{setEditing(account);setCreating(false);setForm(f=>({...f,full_name:account.full_name||'',phone:account.phone_number||'',password:''}));}}>Edit login</button>
+     <button type="button" className={buttonClass} disabled={busy} onClick={()=>{setEditing(account);setCreating(false);setForm(f=>({...f,full_name:account.full_name||'',phone:account.phone_number||'',password:''}));}}>Reset password</button>
+     <button type="button" className={buttonClass} disabled={busy} onClick={()=>{const active=account.active!==false&&account.is_active!==false&&['active','enabled'].includes(String(account.status).toLowerCase());if(window.confirm(`${active?'Block':'Restore'} login access for ${account.email}?`))void mutate({action:active?'block_user':'unblock_user',user_id:account.auth_user_id});}}>{account.active!==false&&account.is_active!==false&&['active','enabled'].includes(String(account.status).toLowerCase())?'Block login':'Restore login'}</button>
+     <button type="button" className={buttonClass+' text-rose-300'} disabled={busy} onClick={()=>{if(window.confirm(`Remove login access for ${account.email}? Their operational history is retained.`))void mutate({action:'delete_account',user_id:account.auth_user_id});}}>Delete login</button>
+    </div>
+   </div>)}
   </div>}
  </section>;
 }
