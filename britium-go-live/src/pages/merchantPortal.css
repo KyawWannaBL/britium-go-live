@@ -1,0 +1,50 @@
+/* Merchant navigation takes over the authenticated shell while this workspace is open. */
+body:has([data-merchant-workspace]) [data-be-app-shell] > :not([data-be-workspace]),
+body:has([data-merchant-workspace]) [data-be-workspace] > :not([data-be-main]) {
+  display: none !important;
+}
+body:has([data-merchant-workspace]) [data-be-workspace] {
+  margin-left: 0;
+}
+body:has([data-merchant-workspace]) [data-be-content] {
+  padding: 0 !important;
+}
+.merchant-workspace {
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  min-height: 100%;
+  background: #eef3f8;
+  font-family: 'Inter', 'Noto Sans Myanmar', system-ui, sans-serif;
+}
+.merchant-rail {
+  align-self: start;
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding: 24px 16px;
+  background: #0b1c30;
+  color: #cbd8e6;
+}
+.merchant-content { min-width: 0; }
+.merchant-body { max-width: 1440px; margin: 0 auto; padding: clamp(16px, 3vw, 38px); }
+.merchant-command { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; }
+.merchant-overview-grid { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); gap: 16px; }
+.merchant-fleet { min-height: 220px; background: #213c57; }
+.merchant-fleet img { object-position: center 57%; }
+@media (max-width: 1000px) {
+  .merchant-workspace { grid-template-columns: 182px minmax(0, 1fr); }
+  .merchant-overview-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .merchant-workspace, .merchant-command { grid-template-columns: minmax(0, 1fr); }
+  .merchant-rail { position: static; min-height: 0; padding: 12px; }
+  .merchant-rail nav { display: flex; overflow-x: auto; }
+  .merchant-rail nav button { flex-shrink: 0; }
+  .merchant-fleet { min-height: 175px; }
+}
+@media print {
+  .merchant-workspace { display: block; background: white; }
+  .merchant-body { padding: 0; }
+}
