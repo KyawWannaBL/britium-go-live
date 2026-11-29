@@ -130,6 +130,8 @@ type Pickup = {
   workflow_stage: string;
 };
 
+type RegistrationGridTarget = { pickup_id:string; parcel_sequence:number; delivery_way_id:string };
+
 type ParcelRow = {
   registrationExists?: boolean;
   registrationVersion?: string;
@@ -1584,6 +1586,9 @@ export default function DataEntryFinancialV2Page() {
   const [staffProgressLoading,setStaffProgressLoading]=useState(false);
   const [staffProgressMessage,setStaffProgressMessage]=useState("");
   const [gridSearch,setGridSearch]=useState("");
+  const [gridOpening,setGridOpening]=useState(false);
+  const gridTargetRef=useRef<RegistrationGridTarget|null>(null);
+  const retainedRowsByPickup=useRef(new Map<string,ParcelRow[]>());
   const [mapFocusMode,setMapFocusMode]=useState(false);
   const [gridFilter,setGridFilter]=useState<"ALL"|"REGISTERED"|"PENDING">("ALL");
   // Recycled editor model: render one editable parcel form at a time.
@@ -1649,8 +1654,10 @@ export default function DataEntryFinancialV2Page() {
   const [dailyRegistered,setDailyRegistered]=useState<any[]>([]);
   const [dailyGridBusy,setDailyGridBusy]=useState(false);
   const [dailyGridError,setDailyGridError]=useState("");
+  const dailyGridRevision=useRef(0);
   const refreshDailyGrid=useCallback(async()=>{
     if(!dailyGridDate)return;
+    const revision=++dailyGridRevision.current;
     setDailyGridBusy(true);setDailyGridError("");
     try{
       const start=new Date(dailyGridDate+"T00:00:00+06:30").toISOString();
@@ -1665,10 +1672,15 @@ export default function DataEntryFinancialV2Page() {
         gathered.push(...batch);
         if(batch.length<500)break;
       }
+      if(revision!==dailyGridRevision.current)return;
       setDailyRegistered(gathered);
       if(!gathered.length)setDailyGridError("No saved registrations exist for this Myanmar date. Choose the actual registration date to view all merchants.");
-    }catch(error:any){setDailyGridError(error?.message||"Daily registration records could not be loaded.");setDailyRegistered([]);}
-    finally{setDailyGridBusy(false);}
+    }catch(error:any){
+      if(revision===dailyGridRevision.current){
+        setDailyGridError(error?.message||"Daily registration records could not be loaded.");
+        setDailyRegistered([]);
+      }
+    }finally{if(revision===dailyGridRevision.current)setDailyGridBusy(false);}
   },[dailyGridDate]);
   // The selected pickup can have historical registrations on a different day.
   // Default the global grid to the most recent actual registration day, not the browser clock.
@@ -1687,9 +1699,9 @@ export default function DataEntryFinancialV2Page() {
   useEffect(()=>{void refreshDailyGrid();},[refreshDailyGrid]);
   const registrationGridRows=useMemo(()=>{
     const query=gridSearch.trim().toLowerCase();
-    const selected=rows.map((row,index)=>({row,index}));
-    const selectedIds=new Set(selected.filter(item=>item.row.saved).map(item=>item.row.delivery_way_id));
-    const allRegistered=dailyRegistered.filter(item=>!selectedIds.has(item.delivery_way_id)).map(item=>({index:-1,row:{
+    const selected=rowsPickupId===selectedPickupId?rows.map((row,index)=>({row,index})):[];
+    const selectedKeys=new Set(selected.map(({row})=>row.pickup_id+":"+row.parcel_sequence));
+    const allRegistered=dailyRegistered.filter(item=>!selectedKeys.has(item.pickup_id+":"+item.parcel_sequence)).map(item=>({index:-1,row:{
       pickup_id:item.pickup_id,parcel_sequence:Number(item.parcel_sequence)||0,delivery_way_id:item.delivery_way_id,
       sourceMerchantName:item.merchant_id||((item.delivery_way_id||"").split("-")[1])||"—",recipient_name:item.recipient_name||"",recipient_phone:item.contact_no_1||"",
       township:item.township||"",delivery_address:item.recipient_address||"",item_price:item.item_price??0,
@@ -1705,8 +1717,8 @@ export default function DataEntryFinancialV2Page() {
         return [
           row.delivery_way_id||canonicalWayId(row.pickup_id,row.parcel_sequence),
           row.sourceMerchantName,
-          selectedPickup?.merchant_id,
-          selectedPickup?.merchant_name,
+          row.pickup_id===selectedPickupId?selectedPickup?.merchant_id:undefined,
+          row.pickup_id===selectedPickupId?selectedPickup?.merchant_name:undefined,
           row.recipient_name,
           row.recipient_phone,
           row.township,
@@ -1719,8 +1731,40 @@ export default function DataEntryFinancialV2Page() {
         if(a.row.saved!==b.row.saved) return a.row.saved?-1:1;
         return a.row.parcel_sequence-b.row.parcel_sequence;
       });
-  },[rows,dailyRegistered,gridSearch,gridFilter,selectedPickup?.merchant_id,selectedPickup?.merchant_name]);
-  const registeredRowCount=useMemo(()=>dailyRegistered.length,[dailyRegistered]);
+  },[rows,rowsPickupId,selectedPickupId,dailyRegistered,gridSearch,gridFilter,selectedPickup?.merchant_id,selectedPickup?.merchant_name]);
+  const registeredRowCount=dailyRegistered.length;
+  const activeWorkspace=rowsPickupId===selectedPickupId;
+  const gridSwitchBusy=gridOpening||loadingRows||bulkSaving||bulkCalculating||waybillBusy||locationReviewBusy||addingRegistration
+    ||rows.some(row=>row.checking||row.calculating||row.photoReviewBusy||row.historyLookupStatus==="CHECKING");
+
+  async function openRegistrationRow(row:RegistrationGridTarget,index:number){
+    if(gridSwitchBusy) return;
+    if(index>=0){setPageIndex(index);return;}
+    if(!row.pickup_id||row.parcel_sequence<1)return;
+    if(row.pickup_id===selectedPickupId){
+      setMessage("This parcel is missing from the loaded pickup. Refresh its registration before editing.");
+      return;
+    }
+    setGridOpening(true);
+    setMessage("");
+    try{
+      if(!pickups.some(pickup=>pickup.pickup_id===row.pickup_id)){
+        const result=await (supabase as any).from("be_portal_pickup_requests")
+          .select("pickup_id,merchant_id,merchant_code,merchant_name,pickup_township,pickup_city,expected_parcels,parcel_count,pickup_date,created_at,pickup_status,workflow_stage,payment_method")
+          .eq("pickup_id",row.pickup_id).maybeSingle();
+        if(result.error)throw result.error;
+        const pickup=normalizePickup(result.data&&{...result.data,township:result.data.pickup_township,city:result.data.pickup_city});
+        if(!pickup)throw new Error("The pickup is unavailable in your Data Entry scope.");
+        setPickups(current=>current.some(item=>item.pickup_id===pickup.pickup_id)?current:[...current,pickup]);
+      }
+      gridTargetRef.current=row;
+      setSelectedPickupId(row.pickup_id);
+    }catch(error:any){
+      setMessage(error?.message||"Unable to open this registration in the form.");
+    }finally{
+      setGridOpening(false);
+    }
+  }
 
   const updateRow=useCallback((index:number,patch:Partial<ParcelRow>)=>{
     setRows(current=>{
@@ -1990,6 +2034,11 @@ export default function DataEntryFinancialV2Page() {
     })));
     const observedCount=resolvedProofs.reduce((maximum:number,item:any)=>Math.max(maximum,positiveInt(item.parcel_sequence)),0);
     const count = authorizedParcelCount(pickup,observedCount);
+    const details=proofResponses.find(result=>result.source==="be_data_entry_parcel_details")?.response.data||[];
+    const evidenceBySequence=new Map<number,any>(resolvedProofs.filter(item=>item.__authoritative)
+      .map(item=>[positiveInt(item.parcel_sequence),item]));
+    const savedBySequence=new Map<number,any>(details.filter((item:any)=>item.saved_at)
+      .map((item:any)=>[positiveInt(item.parcel_sequence),item]));
     const nextRows=Array.from({length:count},(_,offset)=>{
       const sequence=offset+1;
       const proof=resolvedProofs
@@ -2009,9 +2058,24 @@ export default function DataEntryFinancialV2Page() {
           return merged;
         },{});
       const registration=registrationStates.find((entry:any)=>positiveInt(entry.parcel_sequence)===sequence);
+      const saved=savedBySequence.get(sequence);
       const merchantShipment=merchantManifest[offset];
       // Saved registrations and verified rider details take precedence over merchant declarations.
-      if(merchantShipment&&!registration){
+      const useMerchantShipment=merchantShipment&&!registration&&!saved;
+      if(saved){
+        // Saved registration fields are shared by the daily grid and editor. Proof supplies the photo and review.
+        Object.assign(proof,{
+          delivery_way_id:saved.delivery_way_id,merchant_id:saved.merchant_id,
+          recipient_name:saved.recipient_name,recipient_phone:saved.contact_no_1,contact_no_1:saved.contact_no_1,
+          township:saved.township,recipient_address:saved.recipient_address,delivery_address:saved.recipient_address,
+          actual_weight_kg:saved.weight_kg,parcel_weight_kg:saved.weight_kg,weight_kg:saved.weight_kg,
+          item_price:saved.item_price,delivery_charges:saved.delivery_charges,delivery_fee:saved.delivery_fee,
+          customer_tier:saved.customer_tier,service_type:saved.service_type,amount_entry_type:saved.amount_entry_type,
+          merchant_stated_total_amount:saved.merchant_stated_total_amount,financial_quote:saved.financial_quote,
+          cbm_surcharge:saved.cbm_surcharge,other_surcharge:saved.other_surcharge,remark:saved.remark,remarks:saved.remarks,
+          saved_at:saved.saved_at,
+        });
+      }else if(useMerchantShipment){
         proof.recipient_name ||= merchantShipment.recipient_name;
         proof.recipient_phone ||= merchantShipment.recipient_phone;
         proof.township ||= merchantShipment.township;
@@ -2022,7 +2086,12 @@ export default function DataEntryFinancialV2Page() {
         }
       }
       const row=parcelRowFromProof(pickup,nextTierAccess,proof,sequence);
-      if(merchantShipment&&!registration){
+      if(saved){
+        const evidence=evidenceBySequence.get(sequence);
+        row.evidenceWeightKg=evidence?.actual_weight_kg??evidence?.parcel_weight_kg??evidence?.weight_kg??row.weight_kg;
+        row.calculation={...row.calculation,cod_amount:saved.cod_amount??row.calculation?.cod_amount,
+          weight_surcharge:saved.weight_surcharge??row.calculation?.weight_surcharge??Math.max(0,num(saved.surcharge)-num(row.cbm_surcharge)-num(row.other_surcharge))};
+      }else if(useMerchantShipment){
         if(row.weight_kg==="")row.weight_kg=merchantShipment.weight_kg;
         row.message=[row.message,"Review merchant-submitted shipment details before saving."].filter(Boolean).join(" ");
       }
@@ -2082,18 +2151,26 @@ export default function DataEntryFinancialV2Page() {
     })};
   }
 
-  async function loadPickupRows(pickup:Pickup,background=false){
+  async function loadPickupRows(pickup:Pickup,background=false,target?:RegistrationGridTarget,retained:ParcelRow[]=[],onLoaded?:()=>void){
     const revision=++workspaceLoadRevision.current;
     if(!background)setLoadingRows(true); setMessage("");
     try{
       const workspace=await fetchPickupWorkspace(pickup);
       if(revision!==workspaceLoadRevision.current) return;
+      const index=target?workspace.rows.findIndex(row=>row.parcel_sequence===target.parcel_sequence&&row.delivery_way_id===target.delivery_way_id):-1;
+      if(target&&index<0)throw new Error("This parcel is no longer in the loaded pickup. Refresh the Registration Grid and try again.");
       setTierAccess(workspace.tierAccess);
-      setRows(current=>workspace.rows.map(fresh=>{
-        const previous=current.find(row=>row.pickup_id===fresh.pickup_id && row.parcel_sequence===fresh.parcel_sequence);
-        return previous&&!previous.saved?mergePickupEvidence(previous,fresh):fresh;
-      }));
+      setRows(current=>{
+        const previousBySequence=new Map([...retained,...current.filter(row=>row.pickup_id===pickup.pickup_id)]
+          .map(row=>[row.parcel_sequence,row]));
+        return workspace.rows.map(fresh=>{
+          const previous=previousBySequence.get(fresh.parcel_sequence);
+          return previous&&!previous.saved&&!fresh.waybillPublished?mergePickupEvidence(previous,fresh):fresh;
+        });
+      });
       setRowsPickupId(pickup.pickup_id);
+      if(index>=0)setPageIndex(index);
+      onLoaded?.();
     }catch(error:any){if(revision===workspaceLoadRevision.current)setMessage(error?.message||"Unable to load pickup proof rows.");}
     finally{if(revision===workspaceLoadRevision.current)setLoadingRows(false);}
   }
@@ -2114,6 +2191,7 @@ export default function DataEntryFinancialV2Page() {
       setRows(current=>current.map(clear));
       setBulkImportDrafts(current=>Object.fromEntries(Object.entries(current).map(([id,draft]:[string,any])=>[id,{...draft,rows:draft.rows.map(clear)}])));
       setPickups(current=>current.map(pickup=>pickup.pickup_id===row.pickup_id?{...pickup,registered_parcels:Math.max(0,pickup.registered_parcels-1)}:pickup));
+      void refreshDailyGrid();
     }catch(error:any){setRows(current=>current.map(candidate=>matches(candidate)?{...candidate,checking:false,message:error?.message||"Unable to delete registration."}:candidate));}
     finally{registrationMutations.current.delete(key);}
   }
@@ -2412,6 +2490,7 @@ export default function DataEntryFinancialV2Page() {
         message:"Saved successfully with backend calculation and audit lineage."
       });
       setPickups((current)=>current.map((pickup)=>pickup.pickup_id===row.pickup_id?{...pickup,registered_parcels:Math.max(pickup.registered_parcels,row.parcel_sequence)}:pickup));
+      void refreshDailyGrid();
       return true;
     }catch(error:any){
       updateRow(index,{checking:false,message:error?.message||"Save failed."});
@@ -2429,6 +2508,7 @@ export default function DataEntryFinancialV2Page() {
   }
 
   async function calculateAll(){
+    if(!activeWorkspace||loadingRows||gridOpening)return;
     if(!rows.length || bulkCalculating) return;
     setBulkCalculating(true);
     setBulkMessage("");
@@ -2617,7 +2697,7 @@ export default function DataEntryFinancialV2Page() {
   }
 
   async function saveAll(){
-    if(bulkSaving) return;
+    if(!activeWorkspace||loadingRows||gridOpening||bulkSaving)return;
     setMessage("");
     setBulkSaving(true);
     setBulkMessage("");
@@ -2637,6 +2717,7 @@ export default function DataEntryFinancialV2Page() {
       setBulkMessage(error?.message||"Save All failed. Successfully committed batches remain saved; retry to continue with unsaved rows only.");
     }finally{
       setBulkSaving(false);
+      void refreshDailyGrid();
     }
   }
 
@@ -3050,7 +3131,7 @@ export default function DataEntryFinancialV2Page() {
   }
 
   async function createAndGenerateWaybill(onlySequence?:number){
-    if(!selectedPickupId || waybillBusy || bulkSaving || bulkCalculating) return;
+    if(!selectedPickupId || !activeWorkspace || loadingRows || gridOpening || waybillBusy || bulkSaving || bulkCalculating) return;
 
     setWaybillBusy(true);
     setWaybillMessage("");
@@ -3143,6 +3224,7 @@ export default function DataEntryFinancialV2Page() {
       );
     }finally{
       setWaybillBusy(false);
+      void refreshDailyGrid();
     }
   }
 
@@ -3525,6 +3607,17 @@ export default function DataEntryFinancialV2Page() {
   useEffect(()=>{
     let refreshTimer:number|undefined;
     let evidenceTimer:number|undefined;
+    let registrationTimer:number|undefined;
+    const scheduleRegistrationRefresh=(event:any)=>{
+      scheduleProgressRefresh();
+      const changed=event.new?.pickup_id||event.old?.pickup_id;
+      if(changed&&changed===selectedPickupId){
+        if(evidenceTimer)window.clearTimeout(evidenceTimer);
+        evidenceTimer=window.setTimeout(()=>setEvidenceReloadToken(token=>token+1),350);
+      }
+      if(registrationTimer)window.clearTimeout(registrationTimer);
+      registrationTimer=window.setTimeout(()=>{void refreshDailyGrid();},350);
+    };
     const scheduleProgressRefresh=()=>{
       if(refreshTimer) window.clearTimeout(refreshTimer);
       refreshTimer=window.setTimeout(()=>{void loadStaffProgress(progressDate);},350);
@@ -3535,27 +3628,41 @@ export default function DataEntryFinancialV2Page() {
         if(evidenceTimer) window.clearTimeout(evidenceTimer);
         evidenceTimer=window.setTimeout(()=>setEvidenceReloadToken(token=>token+1),350);
       })
-      .on("postgres_changes",{event:"*",schema:"public",table:"be_data_entry_parcel_details"},scheduleProgressRefresh)
+      .on("postgres_changes",{event:"*",schema:"public",table:"be_data_entry_parcel_details"},scheduleRegistrationRefresh)
       .on("postgres_changes",{event:"*",schema:"public",table:"be_data_entry_pending_drafts"},scheduleProgressRefresh)
       .on("postgres_changes",{event:"*",schema:"public",table:"be_portal_pickup_requests"},scheduleProgressRefresh)
       .subscribe();
     return ()=>{
       if(refreshTimer) window.clearTimeout(refreshTimer);
       if(evidenceTimer) window.clearTimeout(evidenceTimer);
+      if(registrationTimer) window.clearTimeout(registrationTimer);
       (supabase as any).removeChannel(channel);
     };
-  },[progressDate,selectedPickupId]);
+  },[progressDate,selectedPickupId,refreshDailyGrid]);
   useEffect(()=>{setPageIndex(0);},[selectedPickupId]);
   useEffect(()=>{
+    if(rowsPickupId&&rowsPickupId!==selectedPickupId){
+      const unsaved=rows.filter(parcel=>parcel.pickup_id===rowsPickupId&&!parcel.saved);
+      if(unsaved.length)retainedRowsByPickup.current.set(rowsPickupId,unsaved);
+      else retainedRowsByPickup.current.delete(rowsPickupId);
+    }
     if(bulkUploadSelected){workspaceLoadRevision.current++;setRows([]);setRowsPickupId("");return;}
     const draft=bulkImportDrafts[selectedPickupId];
-    if(draft){
+    if(draft&&rowsPickupId!==selectedPickupId){
       setTierAccess(draft.tierAccess);
       setRows(draft.rows);
       setRowsPickupId(draft.pickupId);
       setLoadingRows(false);
     }
-    if(selectedPickup) void loadPickupRows(selectedPickup,rowsPickupId===selectedPickupId);
+    const target=gridTargetRef.current?.pickup_id===selectedPickupId?gridTargetRef.current??undefined:undefined;
+    if(!target)gridTargetRef.current=null;
+    if(selectedPickup){
+      const retained=retainedRowsByPickup.current.get(selectedPickupId);
+      void loadPickupRows(selectedPickup,rowsPickupId===selectedPickupId,target,retained,()=>{
+        if(gridTargetRef.current===target)gridTargetRef.current=null;
+        retainedRowsByPickup.current.delete(selectedPickupId);
+      });
+    }
     else {workspaceLoadRevision.current++;setRows([]);setRowsPickupId("");}
     return ()=>{workspaceLoadRevision.current++;};
   },[selectedPickupId,evidenceReloadToken]);
@@ -3616,15 +3723,14 @@ export default function DataEntryFinancialV2Page() {
 
   const workspace=(
     <div data-data-entry-split-workspace-v82="true" data-data-entry-reference-layout="true" className="min-w-0">
-      {loadingRows?<div className="rounded-2xl border border-[#1a3a5c] bg-[#0b2236] p-10 text-center"><Loader2 className="mr-3 inline animate-spin text-[#f6b84b]"/>Loading pickup proof rows…</div>:
-      rows.length?
       <div className={`grid min-w-0 gap-2 ${mapFocusMode ? "grid-cols-1" : fullRegistration?"lg:grid-cols-[minmax(450px,42%)_minmax(0,58%)]":"lg:h-[calc(100vh-220px)] lg:min-h-[610px] lg:grid-cols-[minmax(430px,43%)_minmax(0,57%)]"}`}>
-        <aside className={mapFocusMode ? "min-w-0" : "min-w-0 lg:min-h-0 lg:overflow-y-auto lg:pr-1"}>
+        {loadingRows || gridOpening ? <div role="status" className="rounded-2xl border border-[#1a3a5c] bg-[#0b2236] p-10 text-center"><Loader2 className="mr-3 inline animate-spin text-[#f6b84b]"/>Loading pickup proof rows…</div> :
+        activeWorkspace && rows.length ? <aside className={mapFocusMode ? "min-w-0" : "min-w-0 lg:min-h-0 lg:overflow-y-auto lg:pr-1"}>
           <div className="mb-3 rounded-2xl border border-[#f6b84b]/35 bg-[#0b2236] p-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <div className="text-[10px] font-black uppercase tracking-[0.18em] text-[#f6b84b]">Process Waybill · Recycled Data Entry</div>
-                <div className="mt-1 text-[11px] text-[#8db4ce]">One reusable form is kept on screen. Saving a parcel updates the registration grid immediately.</div>
+                <div className="mt-1 text-[11px] text-[#8db4ce]">Use Save to persist changes made in the form or in the selected grid row.</div>
               </div>
               <div className="rounded-lg border border-cyan-300/30 bg-[#061524] px-3 py-2 text-[10px] font-black text-cyan-100">
                 {pageStart+1} / {rows.length}
@@ -3671,7 +3777,7 @@ export default function DataEntryFinancialV2Page() {
             fullMode={fullRegistration}
             onMapFocusChange={setMapFocusMode}
           />)}
-        </aside>
+        </aside> : <div className="rounded-2xl border border-dashed border-[#31506a] bg-[#0b2236] p-10 text-center text-sm text-[#8db4ce]">Select a registration, choose a pickup, or upload a batch to start Data Entry.</div>}
 
 {mapFocusMode ? (
         <div className="hidden" aria-hidden="true" />
@@ -3683,12 +3789,12 @@ export default function DataEntryFinancialV2Page() {
                 <div className="text-[10px] font-black uppercase tracking-[0.18em] text-[#f6b84b]">{fullRegistration?"REGISTERED DATA / စာရင်းသွင်းပြီး":"Registration Grid"}</div>
                 <div className="mt-1 text-[11px] text-[#8db4ce]">Day {dailyGridDate} · All merchants registered: {registeredRowCount} · Selected pickup: {rows.filter(row=>row.saved).length}/{rows.length}</div>
               </div>
-              <div className="text-[9px] italic text-[#7aa7c6]">Grid auto-updates from the recycled form.</div>
+              <div className="text-[9px] italic text-[#7aa7c6]">Open a Way ID to edit its parcel. Recipient name and phone can also be edited here.</div>
             </div>
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-white"><label htmlFor="all-merchant-grid-date">Registration day (Myanmar)</label><input id="all-merchant-grid-date" type="date" className="rounded border border-[#31506a] bg-white px-2 py-1 text-black" value={dailyGridDate} onChange={e=>setDailyGridDate(e.target.value)}/><button type="button" onClick={()=>void refreshDailyGrid()} className="rounded border border-cyan-400/40 px-3 py-1 text-cyan-100">Refresh all merchants</button>{dailyGridBusy?<span>Loading…</span>:null}{dailyGridError?<span className="text-rose-300">{dailyGridError}</span>:null}</div>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-white"><label htmlFor="all-merchant-grid-date">Registration day (Myanmar)</label><input id="all-merchant-grid-date" type="date" className="rounded border border-[#31506a] bg-white px-2 py-1 text-black" value={dailyGridDate} onChange={e=>setDailyGridDate(e.target.value)}/><button type="button" onClick={()=>{void refreshDailyGrid();setEvidenceReloadToken(token=>token+1);}} className="rounded border border-cyan-400/40 px-3 py-1 text-cyan-100">Refresh all merchants</button>{dailyGridBusy?<span>Loading…</span>:null}{dailyGridError?<span className="text-rose-300">{dailyGridError}</span>:null}</div>
             {!fullRegistration?<div className="mt-3 flex flex-wrap items-center gap-2">
               <input className={`${inputClass} min-w-[220px] flex-1`} value={gridSearch} onChange={(event)=>setGridSearch(event.target.value)} placeholder="Search Way ID, recipient, phone, township, address…"/>
-              {(["ALL","REGISTERED","PENDING"] as const).map((filter)=><button key={filter} type="button" onClick={()=>setGridFilter(filter)} className={`rounded-lg border px-3 py-2 text-[10px] font-black ${gridFilter===filter?"border-[#f6b84b] bg-[#f6b84b]/15 text-[#ffd36f]":"border-[#31506a] bg-[#071b2b] text-[#9cc2d9]"}`}>{filter}{filter==="REGISTERED"?` (${registeredRowCount})`:filter==="PENDING"?` (${Math.max(rows.length-registeredRowCount,0)})`:""}</button>)}
+              {(["ALL","REGISTERED","PENDING"] as const).map((filter)=><button key={filter} type="button" onClick={()=>setGridFilter(filter)} className={`rounded-lg border px-3 py-2 text-[10px] font-black ${gridFilter===filter?"border-[#f6b84b] bg-[#f6b84b]/15 text-[#ffd36f]":"border-[#31506a] bg-[#071b2b] text-[#9cc2d9]"}`}>{filter}{filter==="REGISTERED"?` (${registeredRowCount})`:filter==="PENDING"?` (${(activeWorkspace?rows.filter(row=>!row.saved).length:0)})`:""}</button>)}
             </div>:null}
           </div>
 
@@ -3712,25 +3818,41 @@ export default function DataEntryFinancialV2Page() {
               <tbody>
                 {registrationGridRows.map(({row,index})=>{
                   const selected=index>=0&&index===pageStart;
+                  const editable=selected&&!row.waybillPublished&&!row.skipped;
+                  const wayId=row.delivery_way_id||canonicalWayId(row.pickup_id,row.parcel_sequence);
                   const surcharge=num(row.cbm_surcharge)+num(row.other_surcharge)+num(row.calculation?.weight_surcharge);
                   const finalCod=row.calculation?.cod_amount ?? (row.amount_entry_type==="EXACT_COLLECTION_AMOUNT"?row.merchant_stated_total_amount:"");
                   const status=row.saved?"REGISTERED":row.skipped?"PENDING":"DRAFT";
                   return <tr
                     key={row.pickup_id+":"+row.parcel_sequence}
-                    onClick={()=>{if(index>=0)setPageIndex(index);}}
+                    onClick={()=>void openRegistrationRow(row,index)}
                     className={`border-b border-slate-200 ${selected?"bg-sky-100":row.saved?"bg-emerald-50":"bg-white hover:bg-slate-50"}`}
                   >
                     <td className="px-3 py-2 font-black text-slate-500">{row.parcel_sequence}</td>
-                    <td className="whitespace-nowrap px-3 py-2 font-black text-sky-800">{row.delivery_way_id||canonicalWayId(row.pickup_id,row.parcel_sequence)}</td>
-                    <td className="max-w-[160px] truncate px-3 py-2">{row.sourceMerchantName||selectedPickup?.merchant_id||selectedPickup?.merchant_name||"—"}</td>
-                    <td className="max-w-[160px] truncate px-3 py-2 font-semibold">{row.recipient_name||"—"}</td>
-                    <td className="whitespace-nowrap px-3 py-2">{row.recipient_phone||"—"}</td>
+                    <td className="whitespace-nowrap px-3 py-2 font-black text-sky-800">
+                      <button type="button" aria-current={selected?"true":undefined} disabled={gridSwitchBusy}
+                        onClick={event=>{event.stopPropagation();void openRegistrationRow(row,index);}} className="hover:underline disabled:opacity-60">{wayId}</button>
+                    </td>
+                    <td className="max-w-[160px] truncate px-3 py-2">{row.sourceMerchantName||(index>=0?(selectedPickup?.merchant_id||selectedPickup?.merchant_name):"")||"—"}</td>
+                    <td className="max-w-[160px] truncate px-3 py-2 font-semibold">{editable?
+                      <label onClick={event=>event.stopPropagation()}><span className="sr-only">Grid recipient name</span>
+                        <BufferedDataEntryInput className="w-full rounded border border-sky-300 bg-white px-2 py-1" value={row.recipient_name}
+                          disabled={gridSwitchBusy} onCommit={value=>updateRow(index,{recipient_name:value})}/>
+                      </label>:row.recipient_name||"—"}</td>
+                    <td className="whitespace-nowrap px-3 py-2">{editable?
+                      <label onClick={event=>event.stopPropagation()}><span className="sr-only">Grid recipient phone</span>
+                        <BufferedDataEntryInput className="w-full rounded border border-sky-300 bg-white px-2 py-1" value={row.recipient_phone}
+                          disabled={gridSwitchBusy} onCommit={value=>{
+                            updateRow(index,{recipient_phone:value,historyLookupStatus:"CHECKING",historyMatchCount:0,historyMatchWayId:""});
+                            void lookupPhoneHistory(index,value);
+                          }}/>
+                      </label>:row.recipient_phone||"—"}</td>
                     <td className="max-w-[150px] truncate px-3 py-2">{row.township||"—"}</td>
                     <td className="max-w-[280px] truncate px-3 py-2" title={row.delivery_address}>{row.delivery_address||"—"}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right">{money(row.item_price)}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right">{money(row.delivery_charges)}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right">{row.weight_kg===""?"—":Number(row.weight_kg).toLocaleString("en-US")}</td>
-                    {!fullRegistration?<><td className="whitespace-nowrap px-3 py-2 text-right">{surcharge?money(surcharge):"—"}</td><td className="whitespace-nowrap px-3 py-2 text-right font-black text-slate-900">{money(finalCod)}</td><td className="px-3 py-2"><span className={`rounded-full border px-2 py-1 text-[9px] font-black ${row.saved?"border-emerald-300 bg-emerald-100 text-emerald-800":row.skipped?"border-amber-300 bg-amber-100 text-amber-800":"border-slate-300 bg-slate-100 text-slate-700"}`}>{status}</span></td><td className="px-3 py-2"><button type="button" onClick={()=>{if(index>=0)setPageIndex(index);}} disabled={index<0} className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 font-black text-sky-800">{index<0?"VIEW ONLY":selected?"EDITING":"OPEN"}</button></td></>:null}
+                    {!fullRegistration?<><td className="whitespace-nowrap px-3 py-2 text-right">{surcharge?money(surcharge):"—"}</td><td className="whitespace-nowrap px-3 py-2 text-right font-black text-slate-900">{money(finalCod)}</td><td className="px-3 py-2"><span className={`rounded-full border px-2 py-1 text-[9px] font-black ${row.saved?"border-emerald-300 bg-emerald-100 text-emerald-800":row.skipped?"border-amber-300 bg-amber-100 text-amber-800":"border-slate-300 bg-slate-100 text-slate-700"}`}>{status}</span></td><td className="px-3 py-2"><button type="button" onClick={event=>{event.stopPropagation();void openRegistrationRow(row,index);}} disabled={gridSwitchBusy} className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 font-black text-sky-800">{selected?(row.waybillPublished?"VIEWING":"EDITING"):"OPEN IN FORM"}</button></td></>:null}
                   </tr>;
                 })}
                 {!registrationGridRows.length?<tr><td colSpan={fullRegistration?10:14} className="px-4 py-10 text-center text-sm font-semibold text-slate-500">No registration rows match the current search/filter.</td></tr>:null}
@@ -3740,7 +3862,6 @@ export default function DataEntryFinancialV2Page() {
         </section>
       )}
       </div>
-      :<div className="rounded-2xl border border-dashed border-[#31506a] bg-[#0b2236] p-10 text-center text-sm text-[#8db4ce]">Select a pickup request or upload a batch to start Data Entry.</div>}
     </div>
   );
 
@@ -3760,8 +3881,8 @@ export default function DataEntryFinancialV2Page() {
             <button type="button" className="rounded-lg border border-slate-600 bg-[#112240] px-2.5 py-2 text-[11px] font-bold text-amber-300" onClick={()=>setToolDrawer("CONTRACT")}>Contract &amp; Qty</button>
             <button type="button" className="rounded-lg border border-slate-600 bg-[#112240] px-2.5 py-2 text-[11px] font-bold text-sky-300" onClick={()=>setToolDrawer("BATCH")}>Batch &amp; Excel</button>
             <button type="button" data-registration-export-shortcut="true" className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-400 px-3 py-2 text-[11px] font-black text-[#04111d] hover:bg-cyan-300" onClick={()=>setToolDrawer("EXPORT")}><Download size={14}/>Download Registration Excel</button>
-            <button type="button" data-address-action className="rounded-lg border border-emerald-500/50 bg-emerald-500/10 px-2.5 py-2 text-[11px] font-black text-emerald-300 disabled:opacity-40" disabled={!rows.length||bulkCalculating||bulkSaving||waybillBusy} onClick={()=>void calculateAll()}><Calculator size={13} className="mr-1 inline"/>Calc All</button>
-            <button type="button" data-address-action className="rounded-lg bg-emerald-500 px-3 py-2 text-[11px] font-black text-[#06101e] disabled:opacity-40" disabled={!rows.length||bulkSaving||bulkCalculating||waybillBusy} onClick={()=>void saveAll()}><Save size={13} className="mr-1 inline"/>Save All</button>
+            <button type="button" data-address-action className="rounded-lg border border-emerald-500/50 bg-emerald-500/10 px-2.5 py-2 text-[11px] font-black text-emerald-300 disabled:opacity-40" disabled={!activeWorkspace||!rows.length||loadingRows||gridOpening||bulkCalculating||bulkSaving||waybillBusy} onClick={()=>void calculateAll()}><Calculator size={13} className="mr-1 inline"/>Calc All</button>
+            <button type="button" data-address-action className="rounded-lg bg-emerald-500 px-3 py-2 text-[11px] font-black text-[#06101e] disabled:opacity-40" disabled={!activeWorkspace||!rows.length||loadingRows||gridOpening||bulkSaving||bulkCalculating||waybillBusy} onClick={()=>void saveAll()}><Save size={13} className="mr-1 inline"/>Save All</button>
           </div>
         </header>
 
@@ -3906,7 +4027,7 @@ export default function DataEntryFinancialV2Page() {
               }
               GENERATE COMPLETED WAYBILLS
             </button>
-            <button type="button" data-address-action onClick={()=>{const row=rows[pageStart];if(row) void createAndGenerateWaybill(row.parcel_sequence);}} disabled={!rows[pageStart]||waybillBusy||bulkSaving||bulkCalculating} className="rounded-lg border border-emerald-300/50 bg-emerald-700 px-4 py-2.5 text-[11px] font-black text-white disabled:opacity-50">GENERATE CURRENT PARCEL WAYBILL</button>
+            <button type="button" data-address-action onClick={()=>{const row=rows[pageStart];if(row) void createAndGenerateWaybill(row.parcel_sequence);}} disabled={!activeWorkspace||!rows[pageStart]||loadingRows||gridOpening||waybillBusy||bulkSaving||bulkCalculating} className="rounded-lg border border-emerald-300/50 bg-emerald-700 px-4 py-2.5 text-[11px] font-black text-white disabled:opacity-50">GENERATE CURRENT PARCEL WAYBILL</button>
             <button type="button" onClick={()=>setFullRegistration(true)} disabled={!rows.length} className="inline-flex items-center gap-2 rounded-lg bg-[#f6b84b] px-4 py-2.5 text-[11px] font-black text-[#061524] disabled:opacity-50"><Maximize2 size={14}/>စာရင်းသွင်းမျက်နှာပြင် အပြည့်</button>
             <DataEntryOsBulkImport
               pickups={pickups as OsBulkPickup[]}
