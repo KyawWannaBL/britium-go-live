@@ -1,0 +1,44 @@
+.cs-waybill-table {
+  table-layout: fixed;
+  min-width: 1180px;
+}
+
+.cs-waybill-table th,
+.cs-waybill-table td {
+  padding: 8px 12px;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.cs-waybill-table th {
+  background: #17334c !important;
+  color: #f6cd82 !important;
+  font-size: 0.75rem;
+}
+
+.cs-waybill-pricing {
+  display: grid;
+  gap: 3px;
+  color: #cbd5e1;
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cs-waybill-price-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+}
+
+.cs-waybill-price-line > span {
+  border-radius: 4px;
+  padding: 2px 5px;
+  background: #081d30;
+  white-space: nowrap;
+}
+
+.cs-waybill-price-line strong {
+  color: #eef8ff;
+}

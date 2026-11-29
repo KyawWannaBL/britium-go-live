@@ -2,6 +2,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { ArrowUpRight, CalendarDays, FilePenLine, Phone } from "lucide-react";
 import { approvedRecipientAddress } from "@/lib/recipientAddress";
 import type { CustomerServiceParcelRow } from "./customerVoiceTypes";
+import "./customerServiceWaybill.css";
 
 export const waybillReference = (row: CustomerServiceParcelRow) => row.waybill_no || row.delivery_way_id;
 export const waybillStatus = (row: CustomerServiceParcelRow) => row.parcel_status || row.operation_status || "UNKNOWN";
@@ -21,6 +22,27 @@ export function WaybillStatus({ row }: { row: CustomerServiceParcelRow }) {
   return <span className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-bold ${tone}`}>{statusLabel(status)}</span>;
 }
 
+function waybillWeight(row: CustomerServiceParcelRow) {
+  return row.weight_kg == null || row.weight_kg === "" ? "—" : `${row.weight_kg} kg`;
+}
+
+function WaybillPricing({ row }: { row: CustomerServiceParcelRow }) {
+  return <div className="cs-waybill-pricing">
+    <div className="cs-waybill-price-line">
+      <span>Item <strong>{amount(row.item_price)}</strong></span>
+      <span>Delivery (OS) <strong>{amount(row.declared_delivery_fee)}</strong></span>
+    </div>
+    <div className="cs-waybill-price-line">
+      <span>COD (OS) <strong>{amount(row.declared_cod)}</strong></span>
+      <span className="cs-waybill-tariffs">Std <strong>{amount(row.standard_delivery_fee)}</strong><span aria-hidden="true"> · </span>Max <strong>{amount(row.maximum_delivery_fee)}</strong></span>
+    </div>
+    <div className="cs-waybill-price-line">
+      <span>Weight <strong>{waybillWeight(row)}</strong></span>
+      <span>Surcharge <strong>{amount(row.surcharge)}</strong></span>
+    </div>
+  </div>;
+}
+
 const pricing = (row: CustomerServiceParcelRow) => [
   ["Item price", amount(row.item_price)],
   ["Delivery fee (merchant)", amount(row.declared_delivery_fee)],
@@ -28,43 +50,67 @@ const pricing = (row: CustomerServiceParcelRow) => [
   ["Final COD", amount(row.cod_amount)],
   ["Standard delivery", amount(row.standard_delivery_fee)],
   ["Maximum delivery", amount(row.maximum_delivery_fee)],
-  ["Weight", row.weight_kg == null || row.weight_kg === "" ? "—" : `${row.weight_kg} kg`],
+  ["Weight", waybillWeight(row)],
   ["Surcharge", amount(row.surcharge)],
 ];
 
+const waybillColumns = [
+  ["Waybill & pickup", "10%"],
+  ["Status & merchant", "12%"],
+  ["Recipient & phone", "13%"],
+  ["Town, destination & address", "25%"],
+  ["Pricing & delivery", "28%"],
+  ["Final COD & remarks", "12%"],
+] as const;
+
+function recipientPhones(value?: string | null) {
+  return value?.trim().replace(/^["“]|["”]$/g, "")
+    .split(/(?:[,;/\r\n]+|\s+(?=(?:\+?95|09)[\s-]*[0-9]))/u)
+    .map(phone => phone.trim()).filter(Boolean) ?? [];
+}
+
 export function CustomerServiceWaybillTable({ rows, onOpen }: { rows: CustomerServiceParcelRow[]; onOpen: (row: CustomerServiceParcelRow) => void }) {
-  return <table className="w-full min-w-[1050px] border-collapse text-left text-sm">
-    <thead className="sticky top-0 z-10 bg-[#17334c] text-xs uppercase tracking-wide text-[#f6cd82]">
-      <tr>{["Waybill & pickup", "Status & merchant", "Recipient & phone", "Town, destination & address", "Pricing & delivery", "Final COD & remarks"].map((title) =>
-        <th key={title} scope="col" className="p-3">{title}</th>)}</tr>
+  return <table className="cs-waybill-table w-full border-collapse text-left">
+    <colgroup>{waybillColumns.map(([title, width]) => <col key={title} style={{ width }}/>)}</colgroup>
+    <thead className="sticky top-0 z-10 text-xs uppercase tracking-wide">
+      <tr>{waybillColumns.map(([title]) => <th key={title} scope="col">{title}</th>)}</tr>
     </thead>
     <tbody>
-      {rows.map((row) => <tr key={row.delivery_way_id} onClick={() => onOpen(row)} className="cursor-pointer border-t border-[#26435a] align-top hover:bg-[#143047]">
-        <td className="p-3">
-          <button type="button" onClick={event => { event.stopPropagation(); onOpen(row); }} className="font-black text-[#f6cd82] hover:underline">{waybillReference(row)}</button>
-          <div className="mt-1 flex items-center gap-1 whitespace-nowrap text-xs text-slate-300"><CalendarDays size={13}/> {text(row.pickup_date)}</div>
-        </td>
-        <td className="p-3">
-          <WaybillStatus row={row}/>
-          <div className="mt-1 font-semibold">{text(row.merchant_name)}</div>
-          {row.open_voice_count > 0 && <div className="mt-1 text-xs text-sky-200">{row.open_voice_count} open · {row.escalation_flag ? "Escalated" : "Customer Voice"}</div>}
-        </td>
-        <td className="p-3"><div className="font-semibold">{text(row.recipient_name)}</div><div className="mt-1 flex items-center gap-1 text-slate-300"><Phone size={13}/> {text(row.recipient_phone)}</div></td>
-        <td className="max-w-64 p-3">
-          <div className="font-semibold text-sky-200">{text(row.township)}</div>
-          {row.destination && <div className="text-xs text-slate-300">{row.destination}</div>}
-          <div className="mt-1 break-words text-slate-300">{address(row)}</div>
-        </td>
-        <td className="max-w-72 p-3"><div className="flex flex-wrap gap-1">
-          {pricing(row).filter(([label]) => label !== "Final COD").map(([label, value]) =>
-            <span key={label} className="rounded-md border border-[#31506a] bg-[#081d30] px-1.5 py-0.5 text-[11px] text-slate-200">{label} <strong>{value}</strong></span>)}
-        </div></td>
-        <td className="max-w-48 p-3">
-          <strong className="whitespace-nowrap text-emerald-200">{amount(row.cod_amount)}</strong>
-          <div className="my-1 line-clamp-2 whitespace-pre-line break-words text-xs text-slate-300">{text(row.remarks)}</div>
-          <button type="button" onClick={event => { event.stopPropagation(); onOpen(row); }} className="inline-flex items-center gap-1 text-xs font-bold text-[#f6cd82] hover:underline">QR & details <ArrowUpRight size={13}/></button>
-        </td>
-      </tr>)}
+      {rows.map((row) => {
+        const deliveryAddress = address(row);
+        const phones = recipientPhones(row.recipient_phone);
+        const remarks = text(row.remarks);
+        return <tr key={row.delivery_way_id} onClick={() => onOpen(row)} className="cursor-pointer border-t border-[#26435a] align-top hover:bg-[#143047]">
+          <td>
+            <button type="button" onClick={event => { event.stopPropagation(); onOpen(row); }} className="block text-left font-black text-[#f6cd82] hover:underline">{waybillReference(row)}</button>
+            <div className="mt-1 flex items-center gap-1 whitespace-nowrap text-xs text-slate-300"><CalendarDays size={13} className="shrink-0"/> {text(row.pickup_date)}</div>
+          </td>
+          <td>
+            <WaybillStatus row={row}/>
+            <div className="mt-1 font-semibold">{text(row.merchant_name)}</div>
+            {row.open_voice_count > 0 && <div className="mt-1 text-xs text-sky-200">{row.open_voice_count} open · {row.escalation_flag ? "Escalated" : "Customer Voice"}</div>}
+          </td>
+          <td>
+            <div className="font-semibold">{text(row.recipient_name)}</div>
+            <div className="mt-1 flex items-start gap-1 text-slate-300">
+              <Phone size={13} className="mt-0.5 shrink-0"/>
+              <span>{phones.length ? phones.map((phone, index) => <span className="block" key={index}>{phone}</span>) : "—"}</span>
+            </div>
+          </td>
+          <td>
+            <div className="text-xs"><strong className="text-sky-200">{text(row.township)}</strong>{row.destination && <span className="text-slate-300"> · {row.destination}</span>}</div>
+            <div className="mt-1 line-clamp-2 text-slate-300" title={deliveryAddress}>{deliveryAddress}</div>
+          </td>
+          <td>
+            <WaybillPricing row={row}/>
+          </td>
+          <td>
+            <strong className="text-emerald-200">{amount(row.cod_amount)}</strong>
+            <div className="my-1 line-clamp-2 whitespace-pre-line text-xs text-slate-300" title={remarks}>{remarks}</div>
+            <button type="button" onClick={event => { event.stopPropagation(); onOpen(row); }} className="inline-flex items-center gap-1 text-left text-xs font-bold text-[#f6cd82] hover:underline">QR & details <ArrowUpRight size={13} className="shrink-0"/></button>
+          </td>
+        </tr>;
+      })}
     </tbody>
   </table>;
 }
@@ -93,8 +139,8 @@ export function CustomerServiceWaybillDetails({ row, onAmend }: { row: CustomerS
         <section className={card}><h3 className={label}>Routing</h3><div className="mt-2">Town {text(row.township)}</div><div>Destination {text(row.destination)}</div>{row.provider && <div>Provider {row.provider}</div>}</section>
         <section className={`${card} sm:col-span-2`}><h3 className={label}>Full delivery address</h3><p className="mt-2 break-words">{address(row)}</p></section>
         <section className={`${card} sm:col-span-2`}><h3 className={label}>Financial & weight breakdown</h3>
-          <dl className="mt-2 grid grid-cols-2 gap-3 lg:grid-cols-4">{pricing(row).map(([name, value]) =>
-            <div key={name}><dt className="text-xs text-slate-300">{name}</dt><dd className={`font-bold ${name === "Final COD" ? "text-emerald-200" : ""}`}>{value}</dd></div>)}</dl>
+          <dl className="mt-2 grid grid-cols-2 gap-3 lg:grid-cols-4">{pricing(row).map(([label, value]) =>
+            <div key={label}><dt className="text-xs text-slate-300">{label}</dt><dd className={`font-bold ${label === "Final COD" ? "text-emerald-200" : ""}`}>{value}</dd></div>)}</dl>
         </section>
         <section className={`${card} sm:col-span-2`}><h3 className={label}>General remarks</h3><p className="mt-2 whitespace-pre-line break-words">{row.remarks?.trim() || "No general remarks recorded."}</p></section>
       </div>
