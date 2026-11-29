@@ -1,18 +1,35 @@
 import { useEffect, useRef, useState } from 'react';
+import { Ellipsis, Info, KeyRound, Pencil, RefreshCw, Search, UserPlus } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 
-type Props = {workforceType?:'rider'|'driver'|'helper';workforceCode?:string;branchCode?:string;merchantCode?:string;employeeCode?:string;name?:string;email?:string;phone?:string;defaultOpen?:boolean};
-type Account = {auth_user_id:string;full_name:string;email:string;phone_number?:string;role_code?:string;role?:string;status:string;active?:boolean;is_active?:boolean;worker_code?:string};
+type Props = {workforceType?:'rider'|'driver'|'helper';workforceCode?:string;branchCode?:string;merchantCode?:string;employeeCode?:string;name?:string;email?:string;phone?:string;defaultOpen?:boolean;heading?:string};
+type Account = {user_id?:string;auth_user_id:string|null;full_name:string;email:string;phone_number?:string;role_code?:string;role?:string;status:string;active?:boolean;is_active?:boolean;worker_code?:string};
 const administrators=new Set(['admin','superadmin','super-admin','app-owner','sys']);
 const roles=['rider','driver','helper','customer-service','data-entry','warehouse','dispatch','supervisor','finance','marketing','business-development','branch-manager'];
 const inputClass='w-full rounded-lg border border-[#1a3a5c] bg-[#061524] p-2 text-sm';
 const buttonClass='rounded-lg border border-[#1a3a5c] px-3 py-2 text-xs font-bold disabled:opacity-50';
 
-export default function AccountAccessPanel({merchantCode,employeeCode,workforceType,workforceCode,branchCode='',name='',email='',phone='',defaultOpen=false}:Props){
+const statusLabels = { all: 'All accounts', active: 'Active', blocked: 'Blocked', unassigned: 'Unassigned' } as const;
+type AccountFilter = keyof typeof statusLabels;
+const statusColors = { active: 'text-emerald-300', blocked: 'text-amber-300', unassigned: 'text-[#9bb3c7]' };
+const pageSize = 8;
+
+function accountStatus(account: Account): Exclude<AccountFilter, 'all'> {
+ const status = account.status?.toLowerCase();
+ if (!account.auth_user_id || status === 'unassigned') return 'unassigned';
+ return account.active !== false && account.is_active !== false && ['active', 'enabled'].includes(status) ? 'active' : 'blocked';
+}
+
+
+export default function AccountAccessPanel({merchantCode,employeeCode,workforceType,workforceCode,branchCode='',name='',email='',phone='',defaultOpen=false,heading='Account Management'}:Props){
  const {role}=useAuth();const allowed=administrators.has(String(role||'').toLowerCase().replace(/[ _]+/g,'-'));
  const [open,setOpen]=useState(defaultOpen),[rows,setRows]=useState<Account[]>([]),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[editing,setEditing]=useState<Account|null>(null),[creating,setCreating]=useState(false);
  const [form,setForm]=useState({full_name:name,email,phone,password:'',role:merchantCode?'merchant':workforceType||'rider',branch_code:branchCode,link_type:merchantCode?'merchant':'employee',link_code:merchantCode||employeeCode||''});
+ const [search,setSearch]=useState('');
+ const [filter,setFilter]=useState<AccountFilter>('all');
+ const [page,setPage]=useState(0);
+ const workspace=defaultOpen&&!merchantCode&&!employeeCode&&!workforceCode;
  const pending=useRef(false),generation=useRef(0);
  const formHeading=useRef<HTMLHeadingElement>(null);
  const scope=workforceCode&&workforceType?{workforce_type:workforceType,workforce_code:workforceCode}:merchantCode?{merchant_code:merchantCode}:employeeCode?{employee_code:employeeCode}:{};
@@ -22,10 +39,10 @@ export default function AccountAccessPanel({merchantCode,employeeCode,workforceT
   if(!data?.success)throw new Error(data?.error||'Account action failed.');return data;
  }
  async function load(){
-  if(pending.current)return;pending.current=true;setBusy(true);setMessage('');const current=++generation.current;
+  if(pending.current)return;setBusy(true);setMessage('');const current=++generation.current;
   try{const data=await request({action:'list_accounts',...scope});if(current===generation.current)setRows(data.rows||[]);}
   catch(error:any){if(current===generation.current)setMessage(error?.message||'Unable to load login access.');}
-  finally{pending.current=false;if(current===generation.current)setBusy(false);}
+  finally{if(current===generation.current)setBusy(false);}
  }
  useEffect(()=>{if(open&&allowed)void load();return()=>{generation.current++;};},[open,allowed,merchantCode,employeeCode,workforceType,workforceCode]);
  useEffect(()=>{if(creating||editing)formHeading.current?.focus();},[creating,editing]);
@@ -40,16 +57,63 @@ export default function AccountAccessPanel({merchantCode,employeeCode,workforceT
   void mutate({action:'create_account',...linked,full_name:form.full_name.trim(),email:form.email.trim(),phone:form.phone,password:form.password,role:('merchant_code'in linked)?'merchant':workforceType||form.role,branch_code:form.branch_code.trim()});
  }
  if(!allowed)return defaultOpen?<p className="rounded-xl border border-[#1a3a5c] p-4 text-sm text-[#9cc2d9]">Login access is managed by an authorized administrator. Merchant and employee master records are managed from their respective screens.</p>:null;
- return <section className="mt-3 rounded-xl border border-[#1a3a5c] bg-[#0b2236] p-3 text-[#eef8ff]">
-  <button type="button" className={buttonClass} onClick={()=>setOpen(v=>!v)} aria-expanded={open}>{open?'Hide login access':'Login access'}</button>
-  {open&&<div className="mt-3 space-y-3">
-   <p className="text-xs text-[#9cc2d9]">Manage the linked sign-in account. Removing login access keeps merchant, employee and operational history.</p>
-   <div className="flex flex-wrap gap-2"><button type="button" disabled={busy} className={buttonClass} onClick={()=>void load()}>Refresh logins</button><button type="button" disabled={busy||Boolean((merchantCode||employeeCode||workforceCode)&&rows.length)} className={buttonClass} onClick={()=>{setCreating(true);setEditing(null);setForm(f=>({...f,full_name:name,email,phone,password:''}));}}>Create login</button></div>
-   {message&&<p role="status" className="rounded-lg border border-[#f6b84b]/40 p-3 text-sm text-[#f6b84b]">{message}</p>}
-   {busy&&<p className="text-xs" aria-live="polite">Updating login access…</p>}
-   {!busy&&!rows.length&&<p className="text-xs text-[#9cc2d9]">No linked login accounts found.</p>}
-   {(creating||editing)&&<div className="space-y-3 rounded-xl border border-[#4ea8de]/50 p-3">
+ const counts={all:rows.length,active:0,blocked:0,unassigned:0};
+ for(const account of rows) counts[accountStatus(account)]++;
+ const query=search.trim().toLowerCase();
+ const matchingRows=workspace?rows.filter(account=>
+  (filter==='all'||filter===accountStatus(account))&&
+  [account.full_name,account.email,account.role_code,account.role,account.worker_code,account.auth_user_id,account.user_id]
+   .some(value=>String(value??'').toLowerCase().replace(/[_-]/g,' ').includes(query.replace(/[_-]/g,' ')))
+ ):rows;
+ const lastPage=Math.max(0,Math.ceil(matchingRows.length/pageSize)-1);
+ const shownPage=Math.min(page,lastPage);
+ const shownRows=workspace?matchingRows.slice(shownPage*pageSize,(shownPage+1)*pageSize):matchingRows;
+
+ function openAccount(account: Account){
+  setEditing(account);
+  setCreating(false);
+  setForm(current=>({...current,full_name:account.full_name||'',phone:account.phone_number||'',password:''}));
+ }
+
+ return <>
+  {workspace&&<header className="flex flex-wrap items-center justify-between gap-5 rounded-2xl border border-[#1d405b] bg-[#0d283d] px-5 py-6 sm:px-7">
+   <div>
+    <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">{heading}</h1>
+    <p className="mt-2 text-sm text-[#a2bacd]">Manage linked sign-in accounts, passwords and login access.</p>
+   </div>
+   <dl className="grid grid-cols-3 divide-x divide-[#21485f] rounded-xl border border-[#21485f] bg-[#0a2132]">
+    {([['Total accounts',counts.all],['Active',counts.active],['Needs review',counts.unassigned]] as const).map(([label,count])=>
+     <div key={label} className="min-w-24 px-3 py-2 sm:px-4"><dt className="text-xs font-medium text-[#9bb3c7]">{label}</dt><dd className="text-xl font-bold text-white">{count}</dd></div>
+    )}
+   </dl>
+  </header>}
+  <section className={workspace?'rounded-2xl border border-[#1d405b] bg-[#0a2132] text-[#eef8ff]':'mt-3 rounded-xl border border-[#1a3a5c] bg-[#0b2236] p-3 text-[#eef8ff]'}>
+   {!workspace&&<button type="button" className={buttonClass} onClick={()=>setOpen(value=>!value)} aria-expanded={open}>{open?'Hide login access':'Login access'}</button>}
+   {open&&<div className={workspace?'px-4 pb-4 sm:px-5':'mt-3 space-y-3'}>
+    <div className="flex flex-wrap items-end justify-between gap-3 py-4">
+     {workspace&&<div><h2 className="text-base font-bold text-white">Linked sign-in accounts</h2><p className="mt-1 text-xs text-[#9bb3c7]">Find an account and manage its access.</p></div>}
+     <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
+      {workspace&&<label className="relative min-w-48 flex-1 sm:max-w-lg">
+       <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#80a8c3]"/>
+       <input aria-label="Search accounts" placeholder="Search by name, email, role, or ID" className="w-full rounded-lg border border-[#28506b] bg-[#091d2d] py-2.5 pl-9 pr-3 text-sm placeholder:text-[#8ba7bd]" value={search} onChange={event=>{setSearch(event.target.value);setPage(0);}}/>
+      </label>}
+      <button type="button" disabled={busy} className={buttonClass+' inline-flex items-center gap-2 bg-[#0d2b41]'} onClick={()=>void load()}><RefreshCw size={15} aria-hidden="true"/>Refresh logins</button>
+      <button type="button" disabled={pending.current||Boolean(!workspace&&(merchantCode||employeeCode||workforceCode)&&rows.length)} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#f2bf59] px-4 py-2 text-sm font-bold text-[#071725] hover:bg-[#ffd383] disabled:opacity-50" onClick={()=>{setCreating(true);setEditing(null);setMessage('');setForm(current=>({...current,full_name:name,email,phone,password:''}));}}><UserPlus size={17} aria-hidden="true"/>{workspace?'Create account':'Create login'}</button>
+     </div>
+    </div>
+    {workspace&&<div className="flex flex-wrap items-center justify-between gap-2 border-y border-[#19394f] py-3">
+     <div className="flex flex-wrap gap-2" aria-label="Login status filters">
+      {(Object.keys(statusLabels) as AccountFilter[]).map(value=><button key={value} type="button" aria-pressed={filter===value} className={buttonClass+' rounded-full '+(filter===value?'border-[#997b46] bg-[#443721] text-[#f7d282]':'border-[#26516b] text-[#a7c1d3]')} onClick={()=>{setFilter(value);setPage(0);}}>{statusLabels[value]} · {counts[value]}</button>)}
+     </div>
+     <span className="text-xs text-[#9bb3c7]">{matchingRows.length} {matchingRows.length===1?'account':'accounts'}</span>
+    </div>}
+    <p className="my-3 flex items-start gap-2 rounded-lg border border-[#21485f] bg-[#0d293e] p-3 text-xs text-[#bbd5e6]"><Info size={15} className="shrink-0 text-sky-300" aria-hidden="true"/>Removing login access keeps the linked employee, merchant and operational history.</p>
+    {message&&<p role="status" className="my-3 rounded-lg border border-[#f6b84b]/40 p-3 text-sm text-[#f6b84b]">{message}</p>}
+    {busy&&<p className="my-3 text-xs" aria-live="polite">Updating login access…</p>}
+    {!busy&&!shownRows.length&&<p className="my-4 text-sm text-[#a2bacd]">{rows.length?'No accounts match your filters.':'No linked login accounts found.'}</p>}
+   {(creating||editing)&&<div className="my-4 space-y-4 rounded-xl border border-[#4ea8de]/50 bg-[#0d283d] p-4 sm:p-5">
     <h3 ref={formHeading} tabIndex={-1} className="font-bold">{creating?'Create linked login':'Edit login access'}</h3>
+    {creating&&<p className="text-sm text-[#a2bacd]">Choose an active merchant or employee master to link this login.</p>}
     <div className="grid gap-3 md:grid-cols-2">
      {creating&&!merchantCode&&!employeeCode&&!workforceCode&&<><label className="text-xs">Link type<select aria-label="Login link type" className={inputClass} disabled={busy} value={form.link_type} onChange={e=>setForm({...form,link_type:e.target.value})}><option value="employee">Employee</option><option value="merchant">Merchant</option></select></label><label className="text-xs">Saved master code<input aria-label="Saved master code" className={inputClass} disabled={busy} value={form.link_code} onChange={e=>setForm({...form,link_code:e.target.value})}/></label></>}
      <label className="text-xs">Name<input aria-label="Login name" className={inputClass} disabled={busy} value={form.full_name} onChange={e=>setForm({...form,full_name:e.target.value})}/></label>
@@ -59,17 +123,40 @@ export default function AccountAccessPanel({merchantCode,employeeCode,workforceT
      <label className="text-xs">{creating?'Temporary password':'New temporary password (for reset)'}<input aria-label="Temporary password" type="password" autoComplete="new-password" className={inputClass} disabled={busy} value={form.password} onChange={e=>setForm({...form,password:e.target.value})}/><span className="text-[#9cc2d9]">At least 12 characters. Share securely with the account holder.</span></label>
      {creating&&workforceCode&&<label className="text-xs">Branch code<input aria-label="Login branch" className={inputClass} disabled={busy} value={form.branch_code} onChange={e=>setForm({...form,branch_code:e.target.value})}/><span className="text-[#9cc2d9]">Login role: {workforceType}</span></label>}
     </div>
-    <div className="flex flex-wrap gap-2">{creating?<button type="button" className={buttonClass} disabled={busy||!form.full_name.trim()||!form.email.trim()||form.password.length<12||(!merchantCode&&!employeeCode&&!workforceCode&&!form.link_code.trim())} onClick={createLogin}>Create linked login</button>:<><button type="button" className={buttonClass} disabled={busy||!form.full_name.trim()} onClick={()=>void mutate({action:'update_account',user_id:editing!.auth_user_id,full_name:form.full_name.trim(),phone:form.phone})}>Save login</button><button type="button" className={buttonClass} disabled={busy||form.password.length<12} onClick={()=>void mutate({action:'reset_password',user_id:editing!.auth_user_id,password:form.password})}>Set temporary password</button></>}
+    <div className="flex flex-wrap gap-2">{creating?<button type="button" className={buttonClass+' bg-[#f2bf59] text-[#071725]'} disabled={busy||!form.full_name.trim()||!form.email.trim()||form.password.length<12||(!merchantCode&&!employeeCode&&!workforceCode&&!form.link_code.trim())} onClick={createLogin}>Create linked login</button>:<><button type="button" className={buttonClass} disabled={busy||!form.full_name.trim()} onClick={()=>void mutate({action:'update_account',user_id:editing!.auth_user_id,full_name:form.full_name.trim(),phone:form.phone})}>Save login</button><button type="button" className={buttonClass} disabled={busy||form.password.length<12} onClick={()=>void mutate({action:'reset_password',user_id:editing!.auth_user_id,password:form.password})}>Set temporary password</button></>}
      <button type="button" className={buttonClass} disabled={busy} onClick={()=>{setCreating(false);setEditing(null);setForm(f=>({...f,password:''}));}}>Cancel</button></div>
    </div>}
-   {rows.map(account=><div key={account.auth_user_id} className="rounded-lg border border-[#1a3a5c] p-3">
-    <div className="text-sm font-bold">{account.full_name} · {account.email}</div><div className="mt-1 text-xs text-[#9cc2d9]">{account.role_code||account.role} · {account.status} {account.worker_code&&`· ${account.worker_code}`}</div>
-    <div className="mt-2 flex flex-wrap gap-2"><button type="button" className={buttonClass} disabled={busy} onClick={()=>{setEditing(account);setCreating(false);setForm(f=>({...f,full_name:account.full_name||'',phone:account.phone_number||'',password:''}));}}>Edit login</button>
-     <button type="button" className={buttonClass} disabled={busy} onClick={()=>{setEditing(account);setCreating(false);setForm(f=>({...f,full_name:account.full_name||'',phone:account.phone_number||'',password:''}));}}>Reset password</button>
-     <button type="button" className={buttonClass} disabled={busy} onClick={()=>{const active=account.active!==false&&account.is_active!==false&&['active','enabled'].includes(String(account.status).toLowerCase());if(window.confirm(`${active?'Block':'Restore'} login access for ${account.email}?`))void mutate({action:active?'block_user':'unblock_user',user_id:account.auth_user_id});}}>{account.active!==false&&account.is_active!==false&&['active','enabled'].includes(String(account.status).toLowerCase())?'Block login':'Restore login'}</button>
-     <button type="button" className={buttonClass+' text-rose-300'} disabled={busy} onClick={()=>{if(window.confirm(`Remove login access for ${account.email}? Their operational history is retained.`))void mutate({action:'delete_account',user_id:account.auth_user_id});}}>Delete login</button>
-    </div>
-   </div>)}
-  </div>}
- </section>;
+    <ul className="divide-y divide-[#18384d]">
+     {shownRows.map(account=>{
+      const status=accountStatus(account);
+      const initials=(account.full_name||account.email||'?').split(/\s+/).slice(0,2).map(word=>word[0]).join('').toUpperCase();
+      return <li key={account.auth_user_id||account.user_id||account.email} className="grid items-center gap-x-4 gap-y-3 px-1 py-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+       <div className="flex min-w-0 items-center gap-3">
+        <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-xl border border-[#2a5c77] bg-[#13384e] text-xs font-bold text-[#c4e8fe]">{initials}</span>
+        <div className="min-w-0"><div className="break-words text-sm font-semibold">{account.full_name||'Unnamed account'}</div><div className="break-all text-xs text-[#9bb3c7]">{account.email}</div></div>
+       </div>
+       <div><div className="text-xs text-[#9bb3c7]">Role &amp; ID</div><div className="break-words text-sm">{account.role_code||account.role||'Unassigned'}{account.worker_code&&` · ${account.worker_code}`}</div></div>
+       <div><div className="text-xs text-[#9bb3c7]">Login status</div><span className={statusColors[status]+' inline-flex items-center gap-1.5 text-sm font-medium'}><span aria-hidden="true" className="size-1.5 rounded-full bg-current"/>{statusLabels[status]}</span></div>
+       {account.auth_user_id&&<div className="flex items-center gap-2">
+        <button type="button" title="Edit login" className={buttonClass+' bg-[#0d2b41]'} disabled={busy} onClick={()=>openAccount(account)}><Pencil size={15} aria-hidden="true"/><span className="sr-only">Edit login</span></button>
+        <button type="button" title="Reset password" className={buttonClass+' bg-[#0d2b41]'} disabled={busy} onClick={()=>openAccount(account)}><KeyRound size={15} aria-hidden="true"/><span className="sr-only">Reset password</span></button>
+        <details className="relative">
+         <summary title="More account actions" className={buttonClass+' cursor-pointer list-none bg-[#0d2b41] [&::-webkit-details-marker]:hidden'}><Ellipsis size={15} aria-hidden="true"/><span className="sr-only">More account actions</span></summary>
+         <div className="absolute right-0 z-10 mt-1 w-36 rounded-lg border border-[#28506b] bg-[#0d2b41] p-1 shadow-lg">
+          <button type="button" className="block w-full rounded px-2 py-2 text-left text-xs hover:bg-[#19394f] disabled:opacity-50" disabled={busy} onClick={()=>{if(window.confirm(`${status==='active'?'Block':'Restore'} login access for ${account.email}?`))void mutate({action:status==='active'?'block_user':'unblock_user',user_id:account.auth_user_id});}}>{status==='active'?'Block login':'Restore login'}</button>
+          <button type="button" className="block w-full rounded px-2 py-2 text-left text-xs text-rose-300 hover:bg-[#19394f] disabled:opacity-50" disabled={busy} onClick={()=>{if(window.confirm(`Remove login access for ${account.email}? Their operational history is retained.`))void mutate({action:'delete_account',user_id:account.auth_user_id});}}>Delete login</button>
+         </div>
+        </details>
+       </div>}
+      </li>;
+     })}
+    </ul>
+    {workspace&&lastPage>0&&<nav aria-label="Account pages" className="mt-2 flex items-center justify-end gap-3 border-t border-[#19394f] pt-3 text-sm">
+     <button type="button" className={buttonClass} disabled={shownPage===0} onClick={()=>setPage(shownPage-1)}>Previous</button>
+     <span className="text-xs text-[#a2bacd]">Page {shownPage+1} of {lastPage+1}</span>
+     <button type="button" className={buttonClass} disabled={shownPage===lastPage} onClick={()=>setPage(shownPage+1)}>Next</button>
+    </nav>}
+   </div>}
+  </section>
+ </>;
 }
