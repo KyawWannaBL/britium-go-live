@@ -6,7 +6,7 @@ import { scopeReadySequences } from "@/lib/waybillPublicationScope";
 import DeliveryAddressHistory from "@/components/DeliveryAddressHistory";
 import { revisedFeePolicyApplies } from "@/lib/revisedFeePolicy";
 import BufferedDataEntryInput from "@/components/BufferedDataEntryInput";
-import { formatRecipientAddress, mergeAddressLandmarks } from "@/lib/recipientAddress";
+import { approvedRecipientAddress, formatRecipientAddress, mergeAddressLandmarks } from "@/lib/recipientAddress";
 import { locationReadiness } from "@/lib/dataEntryLocationReadiness";
 import { calculateWithTimeoutRetry } from "@/lib/dataEntryCalculationRetry";
 import { consecutivePendingBatches } from "@/lib/dataEntryPendingBatches";
@@ -776,6 +776,7 @@ function RecipientAddressFields({ row, inputClass, disabled, onLabel, onFinal }:
   onLabel: (value: string) => void;
   onFinal: (value: string) => void;
 }) {
+  const approved = approvedRecipientAddress(row.delivery_address, row.township);
   return (
     <div className="space-y-2">
       <Field label="ပါဆယ်ပေါ်ရှိ လိပ်စာ / Address on parcel label">
@@ -788,6 +789,10 @@ function RecipientAddressFields({ row, inputClass, disabled, onLabel, onFinal }:
           <BufferedDataEntryInput multiline rows={2} className={inputClass} data-recipient-address-input
             value={row.delivery_address} disabled={disabled} onCommit={onFinal} />
         </label>
+        {approved && approved !== row.delivery_address && <div className="mt-2 text-xs">
+          <p className="mb-1 font-semibold">Refined address: {approved}</p>
+          {!disabled && <button type="button" className="rounded border border-amber-700 px-2 py-1 font-bold" onClick={() => onFinal(approved)}>Use refined address</button>}
+        </div>}
         <p className="mt-1 text-xs">
           {row.addressNeedsReview
             ? "Review the order and move any remaining directions into Remarks before saving."

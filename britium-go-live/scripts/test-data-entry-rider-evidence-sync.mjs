@@ -18,8 +18,7 @@ Function('require','module','exports',ts.transpileModule(fs.readFileSync(new URL
 const BufferedInput=bufferedModule.exports.default;
 const text=v=>String(v??'').trim(),positiveInt=v=>Math.max(0,parseInt(v)||0);
 const fresh={id:'verification-uuid',pickup_id:'P',parcel_sequence:1,actual_weight_kg:5,parcel_weight_kg:5,proof_photo_url:'new-photo',proof_check_status:'PENDING_REVIEW',verification_status:'PENDING_REVIEW'};
-const addressFormatter = {exports:{}};
-Function('exports',transpile(fs.readFileSync(new URL('../src/lib/recipientAddress.ts',import.meta.url),'utf8')))(addressFormatter.exports);
+const addressFormatter = {exports: await import('../src/lib/recipientAddress.ts')};
 const addressEnv = {...addressFormatter.exports};
 for(const name of ['addressLabelPatch','prepareDraftAddress','mergePickupEvidence']) addressEnv[name] = production(name,addressEnv);
 function workspaceEnv(draft,authoritative=fresh,otherSources={}){
@@ -154,7 +153,8 @@ test('photo review cannot approve a modern row without current photo evidence',a
 
 test('the final address editor keeps the merchant wording while saving only the corrected address and remarks', () => {
  const AddressFields = production('RecipientAddressFields', {
-  React, BufferedDataEntryInput: BufferedInput, Field: ({ children }) => React.createElement('label', null, children),
+  React, approvedRecipientAddress: addressEnv.approvedRecipientAddress,
+  BufferedDataEntryInput: BufferedInput, Field: ({ children }) => React.createElement('label', null, children),
  });
  const serialize = production('payload', { canonicalWayId: (id, sequence) => id + '-' + sequence, isExact: () => false });
  const original = 'Yangon, No. 145, 58th Street, behind the clinic';

@@ -55,6 +55,17 @@ export interface CustomerServiceParcelRow {
   postal_code?: string | null;
   branch_code?: string | null;
   merchant_name?: string | null;
+  pickup_date?: string | null;
+  destination?: string | null;
+  provider?: string | null;
+  remarks?: string | null;
+  item_price?: string | number | null;
+  declared_delivery_fee?: string | number | null;
+  declared_cod?: string | number | null;
+  standard_delivery_fee?: string | number | null;
+  maximum_delivery_fee?: string | number | null;
+  weight_kg?: string | number | null;
+  surcharge?: string | number | null;
   parcel_status?: string | null;
   warehouse_status?: string | null;
   operation_status?: string | null;
@@ -94,6 +105,8 @@ export interface CustomerServiceParcelQueue {
     urgent: number;
   };
   rows: CustomerServiceParcelRow[];
+  townships?: string[];
+  statuses?: string[];
 }
 
 export interface CreateCustomerVoiceInput {

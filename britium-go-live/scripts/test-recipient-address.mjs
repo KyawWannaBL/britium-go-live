@@ -43,3 +43,15 @@ test("replaces only generated remarks and preserves operator edits and fee instr
   assert.equal(mergeAddressLandmarks("Near the blue school gate", ["Near the school"], ["Opposite the market"]),
     "Near the blue school gate\nOpposite the market");
 });
+
+test("applies the approved registration examples and retains their refined formatting", async () => {
+  const { approvedAddressExamples, approvedRecipientAddress } = await import("../src/lib/recipientAddressExamples.ts");
+  assert.equal(approvedAddressExamples.length, 20);
+  for (const [original, refined, towns] of approvedAddressExamples) {
+    const [township] = towns.split("|");
+    assert.deepEqual(formatRecipientAddress(original, township), { address: refined, landmarks: [], needsReview: false });
+    assert.equal(formatRecipientAddress(refined, township).address, refined);
+    assert.equal(approvedRecipientAddress(original, "Different township"), undefined);
+  }
+  assert.equal(approvedRecipientAddress("အမှတ် (၃၆)၊ (၁၆၅) လမ်း (လမ်းရှည်)၊ တာမွေမြို့နယ်", "တာမွေ"), undefined);
+});

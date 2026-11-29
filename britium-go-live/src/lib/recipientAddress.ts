@@ -1,3 +1,6 @@
+import { approvedRecipientAddress } from "./recipientAddressExamples.ts";
+export { approvedRecipientAddress } from "./recipientAddressExamples.ts";
+
 const room = /^(?:(?:room|rm|unit|apt|suite)\b\.?|အခန်း(?:အမှတ်)?)\s*[:#.-]?\s*/i;
 const premises = /^(?:(?:house|building|bldg|flat|apartment|tower|floor|no)\b\.?|အိမ်အမှတ်|အမှတ်|တိုက်|အဆောင်)|(?:[၀-၉\d]+\s*ထပ်|အိမ်ရာ|တိုက်ခန်း|\bfloor)$/i;
 const ward = /\b(?:ward|quarter|block|village)\b|ရပ်ကွက်|ကျေးရွာ|ရပ်စု|ဘလောက်/i;
@@ -43,6 +46,8 @@ function isStreetReference(value: string) {
 }
 
 export function formatRecipientAddress(label: string, knownTownship = "") {
+  const approved = approvedRecipientAddress(label, knownTownship);
+  if (approved) return { address: approved, landmarks: [] as string[], needsReview: false };
   const rooms: string[] = [];
   const buildings: string[] = [];
   const streets: string[] = [];

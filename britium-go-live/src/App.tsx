@@ -227,7 +227,10 @@ function AuthLayout() {
   const location = useLocation();
 
   if (loading) return <PageLoader />;
-  if (!session) return <Navigate to="/" replace />;
+  if (!session) {
+    const way = location.pathname === "/cs-portal" ? new URLSearchParams(location.search).get("way") : null;
+    return <Navigate to="/" replace state={way ? { from: "/cs-portal?way=" + encodeURIComponent(way) } : undefined} />;
+  }
   if (!profile?.authorized || !canRoleOpenPath(profile.role, location.pathname)) {
     return <Navigate to={defaultPortalForRole(profile?.role)} replace />;
   }

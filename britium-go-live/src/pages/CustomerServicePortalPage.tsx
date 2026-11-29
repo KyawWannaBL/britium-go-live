@@ -1,4 +1,7 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { CustomerServiceWaybillDetails, CustomerServiceWaybillTable, waybillReference } from "@/customerService/CustomerServiceWaybill";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -12,7 +15,6 @@ import {
   Search,
   Send,
   ShieldAlert,
-  X,
 } from "lucide-react";
 import {
   acknowledgeCustomerVoice,
@@ -20,6 +22,7 @@ import {
   confirmCustomerVoice,
   createCustomerVoice,
   escalateCustomerVoice,
+  csWaybillPageSize,
   loadCustomerServiceParcels,
   loadCustomerVoiceHistory,
   markCustomerVoiceSeen,
@@ -65,6 +68,17 @@ const ISSUE_TYPES: CustomerVoiceIssueType[] = [
 ];
 const CHANNELS: CustomerVoiceSourceChannel[] = ["PHONE","VIBER","MESSENGER","WALK_IN","EMAIL","OTHER"];
 const PRIORITIES: CustomerVoicePriority[] = ["low","medium","high","urgent"];
+const emptyWaybillFilters = { from: "", to: "", town: "", status: "" };
+
+function myanmarDateRange(period: "today" | "this" | "last") {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Yangon", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  if (period === "today") return { from: today, to: today };
+  const [year, month] = today.split("-").map(Number);
+  if (period === "this") return { from: today.slice(0, 7) + "-01", to: today };
+  const iso = (day: number) => new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10);
+  return { from: new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 10), to: iso(0) };
+}
+
 const DEPARTMENTS: CustomerVoiceDepartment[] = ["operations","data_entry","warehouse","finance","pickup_supervisor"];
 
 function safe(v: unknown, fallback = "-") {
@@ -73,14 +87,15 @@ function safe(v: unknown, fallback = "-") {
 }
 
 function money(v: unknown) {
-  const n = Number(v || 0);
+  if (v == null || v === "") return "—";
+  const n = Number(v);
   return Number.isFinite(n) ? `${n.toLocaleString()} Ks` : safe(v);
 }
 
 function dateText(v?: string | null) {
   if (!v) return "-";
   const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? v : d.toLocaleString();
+  return Number.isNaN(d.getTime()) ? v : d.toLocaleString("en-GB", { timeZone: "Asia/Yangon" });
 }
 
 function statusColor(status?: string | null) {
@@ -145,6 +160,12 @@ function ConfirmParcelRto({ wayId, onConfirmed }: { wayId: string; onConfirmed: 
 
 export default function CustomerServicePortalPage() {
   const { profile } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const scannedWay = searchParams.get("way")?.trim() || "";
+  const queueRequest = useRef(0);
+  const historyRequest = useRef(0);
+  const selectedWayRef = useRef("");
+  const amendmentNote = useRef<HTMLTextAreaElement>(null);
   const isSuperadmin = ["superadmin", "super_admin"].includes(
     String(profile?.role || "").trim().toLowerCase().replace(/[ _-]+/g, "_")
   );
@@ -157,7 +178,10 @@ export default function CustomerServicePortalPage() {
     rows: [],
   });
   const [query, setQuery] = useState("");
-  const [statusFilter,setStatusFilter]=useState("");
+  const [filters, setFilters] = useState(emptyWaybillFilters);
+  const [appliedFilters, setAppliedFilters] = useState(emptyWaybillFilters);
+  const [appliedSearch, setAppliedSearch] = useState("");
+  const [offset, setOffset] = useState(0);
   const [ownerFilter,setOwnerFilter]=useState("");
   const [voicesOnly,setVoicesOnly]=useState(false);
   const [loading, setLoading] = useState(false);
@@ -191,38 +215,65 @@ export default function CustomerServicePortalPage() {
   const [overrideDepartment, setOverrideDepartment] = useState<CustomerVoiceDepartment | "">("");
   const [overrideReason, setOverrideReason] = useState("");
 
-  async function load(search = query) {
+  async function load(search = appliedSearch, nextFilters = appliedFilters, nextOffset = offset) {
+    if (nextFilters.from && nextFilters.to && nextFilters.from > nextFilters.to) {
+      setError("The pickup end date must be on or after the start date.");
+      return;
+    }
+    const request = ++queueRequest.current;
     setLoading(true);
     setError("");
     try {
-      const result = await loadCustomerServiceParcels(search);
+      const result = await loadCustomerServiceParcels(search, { ...nextFilters, offset: nextOffset });
+      if (request !== queueRequest.current) return;
       setQueue(result);
-      if (selectedParcel) {
-        const refreshed = result.rows.find((r) => r.delivery_way_id === selectedParcel.delivery_way_id);
-        if (refreshed) setSelectedParcel(refreshed);
-      }
+      setAppliedSearch(search);
+      setAppliedFilters(nextFilters);
+      setOffset(nextOffset);
     } catch (e: any) {
-      setError(e?.message || "Could not load Customer Service parcel queue.");
+      if (request === queueRequest.current) setError(e?.message || "Could not load Customer Service parcel queue.");
     } finally {
-      setLoading(false);
+      if (request === queueRequest.current) setLoading(false);
     }
   }
 
   async function loadHistory(row: CustomerServiceParcelRow) {
+    const request = ++historyRequest.current;
     setHistoryLoading(true);
-    setError("");
     try {
       const result = await loadCustomerVoiceHistory(row.delivery_way_id);
-      setHistory(result);
+      if (request === historyRequest.current) setHistory(result);
     } catch (e: any) {
+      if (request !== historyRequest.current) return;
       setError(e?.message || "Could not load Customer Voice history.");
       setHistory(null);
     } finally {
-      setHistoryLoading(false);
+      if (request === historyRequest.current) setHistoryLoading(false);
     }
   }
 
   useEffect(() => { void load(""); }, []);
+
+  useEffect(() => {
+    if (!scannedWay) return;
+    let active = true;
+    if (scannedWay.length > 128) {
+      setError("This waybill link is invalid.");
+      return;
+    }
+    void loadCustomerServiceParcels("", { way: scannedWay }).then((result) => {
+      if (!active) return;
+      const row = result.rows[0];
+      if (row && (result.summary.total_records === 1 || row.delivery_way_id.toUpperCase() === scannedWay.toUpperCase())) {
+        void openParcel(row);
+      } else {
+        setError("No single authorized parcel matched this waybill.");
+      }
+    }).catch((error: any) => {
+      if (active) setError(error?.message || "Could not load the scanned waybill.");
+    });
+    return () => { active = false; };
+  }, [scannedWay]);
 
   useEffect(() => {
     if (!selectedWay) return;
@@ -249,7 +300,12 @@ export default function CustomerServicePortalPage() {
   }, [selectedWay, todayInMyanmar]);
 
   async function openParcel(row: CustomerServiceParcelRow) {
+    selectedWayRef.current = row.delivery_way_id;
     setSelectedParcel(row);
+    setHistory(null);
+    setVoiceText("");
+    setIssueType("INQUIRY");
+    setDueAt("");
     setNotice("");
     setActionNote("");
     setEscalationReason("");
@@ -257,9 +313,45 @@ export default function CustomerServicePortalPage() {
     await loadHistory(row);
   }
 
+  function closeParcel() {
+    if (rebookBusy || busy) return;
+    selectedWayRef.current = "";
+    historyRequest.current++;
+    setSelectedParcel(null);
+    if (scannedWay) setSearchParams({}, { replace: true });
+  }
+
   async function refreshSelected() {
     if (!selectedParcel) return;
-    await Promise.all([load(query), loadHistory(selectedParcel)]);
+    const wayId = selectedParcel.delivery_way_id;
+    await Promise.all([
+      load(),
+      loadHistory(selectedParcel),
+      loadCustomerServiceParcels("", { way: wayId }).then(({ rows }) => {
+        if (selectedWayRef.current === wayId && rows[0]) setSelectedParcel(rows[0]);
+      }).catch(() => {
+        if (selectedWayRef.current === wayId) setError("Could not refresh the parcel details.");
+      }),
+    ]);
+  }
+
+  function submitSearch() {
+    const lookup = query.trim();
+    if (lookup.startsWith(window.location.origin + "/cs-portal?")) {
+      const way = new URL(lookup).searchParams.get("way")?.trim();
+      if (way) {
+        setSearchParams({ way });
+        return;
+      }
+    }
+    void load(lookup, filters, 0);
+  }
+
+  function setDatePreset(period: "today" | "this" | "last" | "all") {
+    const dateRange = period === "all" ? { from: "", to: "" } : myanmarDateRange(period);
+    const next = { ...filters, ...dateRange };
+    setFilters(next);
+    void load(query, next, 0);
   }
 
   const activeVoice = history?.voices?.[0] || null;
@@ -349,7 +441,7 @@ export default function CustomerServicePortalPage() {
       setRebookDate(data.requested_delivery_date);
       setRebookConfirmation("");
       setAppointmentFeedback({ error: false, text: `Customer-confirmed appointment saved for ${data.requested_delivery_date} (Myanmar time).` });
-      await load();
+      await refreshSelected();
     } catch (error) {
       setAppointmentFeedback({ error: true, text: error instanceof Error ? error.message : "The appointment could not be saved." });
     } finally {
@@ -358,9 +450,11 @@ export default function CustomerServicePortalPage() {
   }
 
   const s = queue.summary;
-  const statusOptions=useMemo(()=>Array.from(new Set(queue.rows.map(row=>safe(row.parcel_status||row.operation_status,"UNKNOWN")))).sort(),[queue.rows]);
-  const ownerOptions=useMemo(()=>Array.from(new Set(queue.rows.map(row=>safe(row.current_owner_department,"unassigned")))).sort(),[queue.rows]);
-  const visibleRows=useMemo(()=>queue.rows.filter(row=>(!statusFilter||safe(row.parcel_status||row.operation_status,"UNKNOWN")===statusFilter)&&(!ownerFilter||safe(row.current_owner_department,"unassigned")===ownerFilter)&&(!voicesOnly||Number(row.open_voice_count||0)>0)),[queue.rows,statusFilter,ownerFilter,voicesOnly]);
+  const ownerOptions = useMemo(() => Array.from(new Set(queue.rows.map(row => safe(row.current_owner_department, "unassigned")))).sort(), [queue.rows]);
+  const visibleRows = useMemo(() => queue.rows.filter(row =>
+    (!ownerFilter || safe(row.current_owner_department, "unassigned") === ownerFilter)
+      && (!voicesOnly || Number(row.open_voice_count || 0) > 0),
+  ), [queue.rows, ownerFilter, voicesOnly]);
 
   return (
     <main data-be-page="cs-portal-v41" style={{ minHeight: "100vh", background: C.bg, color: C.text, padding: 20, overflow: "auto" }}>
@@ -372,9 +466,9 @@ export default function CustomerServicePortalPage() {
           <button onClick={() => void load()} disabled={loading} style={{ background: C.gold, border: 0, borderRadius: 12, padding: "10px 14px", fontWeight: 900, cursor: "pointer" }}><RefreshCw size={15}/> {loading ? "Loading..." : "Refresh"}</button>
           <div style={{ position: "relative", flex: 1, minWidth: 260 }}>
             <Search size={16} style={{ position: "absolute", left: 12, top: 12, color: C.sub }}/>
-            <input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void load(query); }} placeholder="Search Way ID, pickup, customer, phone, township, rider..." style={{ width: "100%", padding: "11px 12px 11px 36px", borderRadius: 12, border: `1px solid ${C.border}`, background: C.bg, color: C.text }}/>
+            <input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") submitSearch(); }} placeholder="Search Way ID, pickup, merchant, recipient, phone, township, rider…" style={{ width: "100%", padding: "11px 12px 11px 36px", borderRadius: 12, border: `1px solid ${C.border}`, background: C.bg, color: C.text }}/>
           </div>
-          <button onClick={() => void load(query)} disabled={loading} style={{ border: `1px solid ${C.border}`, background: C.panel2, color: C.text, borderRadius: 12, padding: "10px 16px", cursor: "pointer" }}>Search</button>
+          <button onClick={submitSearch} disabled={loading} style={{ border: `1px solid ${C.border}`, background: C.panel2, color: C.text, borderRadius: 12, padding: "10px 16px", cursor: "pointer" }}>Search</button>
         </div>
       </section>
 
@@ -382,49 +476,62 @@ export default function CustomerServicePortalPage() {
       {notice && <div style={{ color: C.green, border: `1px solid ${C.green}`, borderRadius: 12, padding: 12, marginBottom: 12 }}>{notice}</div>}
 
       <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))", gap: 12, marginBottom: 16 }}>
-        {[["Total Parcels",s.total_records],["Open Voices",s.open_voices],["Escalated",s.escalated],["Urgent",s.urgent]].map(([label,value]) => (
+        {[["Matched waybills",s.total_records],["Open voices on page",s.open_voices],["Escalated on page",s.escalated],["Urgent on page",s.urgent]].map(([label,value]) => (
           <div key={String(label)} style={{ background: C.panel, border: `1px solid ${C.border}`, borderRadius: 16, padding: 14 }}><div style={{ color: C.sub, fontSize: 12 }}>{label}</div><strong style={{ color: C.gold, fontSize: 22 }}>{value}</strong></div>
         ))}
       </section>
 
-      <section aria-label="Customer Service queue filters" style={{display:"flex",flexWrap:"wrap",alignItems:"end",gap:10,marginBottom:14}}>
-        <label style={{fontSize:12,color:C.sub}}>Parcel status<select aria-label="Filter parcel status" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)} style={{display:"block",minHeight:40,padding:"8px 12px",minWidth:180,borderRadius:9,background:"#fff",color:"#061524"}}><option value="">All statuses</option>{statusOptions.map(x=><option key={x} value={x}>{x}</option>)}</select></label>
-        <label style={{fontSize:12,color:C.sub}}>Current owner<select aria-label="Filter current owner" value={ownerFilter} onChange={e=>setOwnerFilter(e.target.value)} style={{display:"block",minHeight:40,padding:"8px 12px",minWidth:180,borderRadius:9,background:"#fff",color:"#061524"}}><option value="">All owners</option>{ownerOptions.map(x=><option key={x} value={x}>{customerVoiceDepartmentLabel(x)}</option>)}</select></label>
-        <label style={{display:"inline-flex",alignItems:"center",gap:8,fontSize:12,color:C.sub,paddingBottom:10}}><input aria-label="Show only parcels with open voices" type="checkbox" checked={voicesOnly} onChange={e=>setVoicesOnly(e.target.checked)}/>Open voices only</label>
-        <button type="button" onClick={()=>{setStatusFilter("");setOwnerFilter("");setVoicesOnly(false);}} style={{minHeight:40,padding:"8px 12px",borderRadius:9,border:`1px solid ${C.border}`,color:C.text}}>Clear filters</button>
-        <span style={{fontSize:12,color:C.sub,paddingBottom:10}}>{visibleRows.length} of {queue.rows.length} loaded parcels</span>
+      <section aria-label="Customer Service queue filters" className="mb-4 space-y-3 rounded-2xl border border-[#28465e] bg-[#0b2236] p-3">
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="flex flex-wrap gap-1" aria-label="Pickup date presets">
+            {([["today", "Today"], ["this", "This month"], ["last", "Last month"], ["all", "All dates"]] as const).map(([period, label]) =>
+              <button key={period} type="button" disabled={loading} style={secondaryButton} onClick={() => setDatePreset(period)}>{label}</button>)}
+          </div>
+          <label className="text-xs text-slate-300">Pickup from<input type="date" className="block" style={fieldStyle} value={filters.from} onChange={event => setFilters({ ...filters, from: event.target.value })}/></label>
+          <label className="text-xs text-slate-300">Pickup through<input type="date" className="block" style={fieldStyle} value={filters.to} onChange={event => setFilters({ ...filters, to: event.target.value })}/></label>
+          <button type="button" style={secondaryButton} disabled={loading} onClick={() => void load(query, filters, 0)}>Apply dates</button>
+          <button type="button" style={secondaryButton} disabled={loading} onClick={() => {
+            setFilters(emptyWaybillFilters); setQuery(""); setOwnerFilter(""); setVoicesOnly(false);
+            void load("", emptyWaybillFilters, 0);
+          }}>Clear filters</button>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <select aria-label="Filter parcel status" value={filters.status} style={fieldStyle} onChange={event => {
+            const next = { ...filters, status: event.target.value };
+            setFilters(next); void load(query, next, 0);
+          }}><option value="">All statuses</option>{queue.statuses?.map(value => <option key={value}>{value}</option>)}</select>
+          <select aria-label="Filter township" value={filters.town} style={fieldStyle} onChange={event => {
+            const next = { ...filters, town: event.target.value };
+            setFilters(next); void load(query, next, 0);
+          }}><option value="">All townships</option>{queue.townships?.map(value => <option key={value}>{value}</option>)}</select>
+          <select aria-label="Filter current owner on this page" value={ownerFilter} style={fieldStyle} onChange={event => setOwnerFilter(event.target.value)}>
+            <option value="">All owners on page</option>{ownerOptions.map(value => <option key={value} value={value}>{customerVoiceDepartmentLabel(value)}</option>)}
+          </select>
+          <label className="flex items-center gap-2 text-sm text-slate-200"><input aria-label="Show only parcels with open voices on this page" type="checkbox" checked={voicesOnly} onChange={event => setVoicesOnly(event.target.checked)}/>Open voices on page</label>
+        </div>
       </section>
-      <section style={{ background: C.panel, border: `1px solid ${C.border}`, borderRadius: 20, padding: 14, overflowX: "auto",maxHeight:"70vh",overflowY:"auto" }}>
-        <table style={{ width: "100%", minWidth: 1450, borderCollapse: "collapse" }}>
-          <thead><tr style={{ background: C.gold, color: C.bg }}>
-            {["Waybill / Delivery Way ID","Status","Recipient","Phone","Township","Rider / Assignment","Open Voices","Current Owner","Latest Customer Voice","Escalation","Action"].map((h) => <th key={h} style={{ padding: 10, textAlign: "left" }}>{h}</th>)}
-          </tr></thead>
-          <tbody>{visibleRows.map((row) => (
-            <tr key={row.delivery_way_id} style={{ borderTop: `1px solid ${C.border}` }}>
-              <td style={{ padding: 10, color: C.gold, fontWeight: 900 }}>{safe(row.waybill_no || row.delivery_way_id)}</td>
-              <td style={{ padding: 10 }}><strong style={{ color: statusColor(row.parcel_status || row.operation_status) }}>{safe(row.parcel_status || row.operation_status)}</strong><div style={{ color: C.sub, fontSize: 11 }}>WH: {safe(row.warehouse_status)} • FIN: {safe(row.finance_status)}</div></td>
-              <td style={{ padding: 10 }}>{safe(row.recipient_name)}</td>
-              <td style={{ padding: 10 }}>{safe(row.recipient_phone)}</td>
-              <td style={{ padding: 10 }}>{safe(row.township)}</td>
-              <td style={{ padding: 10 }}>{safe(row.assigned_rider_code)} / {safe(row.assigned_rider_name)}<div style={{ color: C.sub, fontSize: 11 }}>{safe(row.vehicle_plate)} • {safe(row.wayplan_id)}</div></td>
-              <td style={{ padding: 10, fontWeight: 900 }}>{row.open_voice_count || 0}</td>
-              <td style={{ padding: 10 }}>{customerVoiceDepartmentLabel(row.current_owner_department)}</td>
-              <td style={{ padding: 10, maxWidth: 300 }}>{safe(row.latest_customer_voice)}</td>
-              <td style={{ padding: 10, color: row.escalation_flag ? C.red : C.sub }}>{row.escalation_flag ? "ESCALATED" : "-"}</td>
-              <td style={{ padding: 10 }}><button onClick={() => void openParcel(row)} style={{ border: `1px solid ${C.blue}`, background: "transparent", color: C.blue, borderRadius: 10, padding: "8px 12px", cursor: "pointer" }}>Open Parcel</button></td>
-            </tr>
-          ))}</tbody>
-        </table>
-        {!loading && visibleRows.length === 0 && <div style={{ color: C.sub, padding: 24, textAlign: "center" }}>No authorized parcel records found.</div>}
+      <section className="max-h-[70vh] overflow-auto rounded-2xl border border-[#28465e] bg-[#0b2236]" aria-label="Customer Service waybills" tabIndex={0}>
+        <CustomerServiceWaybillTable rows={visibleRows} onOpen={row => void openParcel(row)} />
+        {!loading && !visibleRows.length && <p className="p-6 text-center text-slate-300">No matching parcels on this page.</p>}
       </section>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-300">
+        <span aria-live="polite">{loading ? "Loading waybills…" : `${s.total_records.toLocaleString()} matched · ${visibleRows.length} shown on page ${Math.floor(offset / csWaybillPageSize) + 1}`}</span>
+        <div className="flex gap-2">
+          <button type="button" style={secondaryButton} disabled={loading || offset === 0} onClick={() => void load(appliedSearch, appliedFilters, offset - csWaybillPageSize)}>Previous</button>
+          <button type="button" style={secondaryButton} disabled={loading || offset + csWaybillPageSize >= s.total_records} onClick={() => void load(appliedSearch, appliedFilters, offset + csWaybillPageSize)}>Next</button>
+        </div>
+      </div>
 
       {selectedParcel && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.62)", zIndex: 1000, display: "flex", justifyContent: "flex-end" }} onClick={() => { if (!rebookBusy) setSelectedParcel(null); }}>
-          <aside onClick={(e) => e.stopPropagation()} style={{ width: "min(920px,96vw)", height: "100vh", overflowY: "auto", background: C.bg, borderLeft: `1px solid ${C.border}`, padding: 18 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
-              <div><div style={{ color: C.gold, fontSize: 12, fontWeight: 900 }}>PARCEL SUPPORT RECORD</div><h2 style={{ margin: "4px 0" }}>{selectedParcel.delivery_way_id}</h2></div>
-              <button onClick={() => { if (!rebookBusy) setSelectedParcel(null); }} style={{ background: "transparent", color: C.text, border: `1px solid ${C.border}`, borderRadius: 10, padding: 8 }}><X size={18}/></button>
-            </div>
+        <Dialog open onOpenChange={open => { if (!open) closeParcel(); }}>
+          <DialogContent className="max-h-[94dvh] max-w-5xl overflow-y-auto rounded-2xl border-[#31516c] bg-[#0b2236] p-4 text-[#eef8ff] sm:p-6" aria-describedby={undefined}>
+            <DialogTitle className="text-2xl font-black">Waybill details · {waybillReference(selectedParcel)}</DialogTitle>
+            <CustomerServiceWaybillDetails row={selectedParcel} onAmend={() => {
+              setIssueType("ADDRESS_CORRECTION");
+              amendmentNote.current?.focus();
+            }}/>
+            {error && <p role="alert" className="text-sm text-red-200">{error}</p>}
+            {notice && <p role="status" className="text-sm text-emerald-200">{notice}</p>}
 
             {canConfirmRto && !appointmentClosed && selectedWay && <ConfirmParcelRto
               key={selectedWay} wayId={selectedWay}
@@ -493,7 +600,7 @@ export default function CustomerServicePortalPage() {
                 <select value={priority} onChange={(e) => setPriority(e.target.value as CustomerVoicePriority)} style={fieldStyle}>{PRIORITIES.map((x) => <option key={x}>{x}</option>)}</select>
                 <input type="datetime-local" value={dueAt} onChange={(e) => setDueAt(e.target.value)} style={fieldStyle}/>
               </div>
-              <textarea rows={4} value={voiceText} onChange={(e) => setVoiceText(e.target.value)} placeholder="Customer complaint, request, address correction, redelivery instruction, COD concern..." style={{ ...fieldStyle, width: "100%", marginTop: 8, resize: "vertical" }}/>
+              <textarea ref={amendmentNote} aria-label="Customer Voice or amendment details" rows={4} value={voiceText} onChange={(e) => setVoiceText(e.target.value)} placeholder="Customer complaint, request, address correction, redelivery instruction, COD concern..." style={{ ...fieldStyle, width: "100%", marginTop: 8, resize: "vertical" }}/>
               <button disabled={busy || !voiceText.trim()} onClick={() => void submitCustomerVoice()} style={primaryButton}><Send size={15}/> Save & Auto-route</button>
             </section>
 
@@ -547,8 +654,9 @@ export default function CustomerServicePortalPage() {
                 <button disabled={busy || !overrideDepartment || overrideDepartment === activeVoice.current_department || !overrideReason.trim()} onClick={() => void overrideRoute()} style={{ ...secondaryButton, marginTop: 8, borderColor: C.red, color: C.red }}>Apply Superadmin Override</button>
               </section>}
             </>}
-          </aside>
-        </div>
+            <div className="flex justify-end"><button type="button" style={secondaryButton} onClick={closeParcel}>Close</button></div>
+          </DialogContent>
+        </Dialog>
       )}
     </main>
   );
