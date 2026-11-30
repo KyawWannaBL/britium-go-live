@@ -5,6 +5,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { merchantLabel } from "./merchantPortalLanguage";
 import "./merchantPortal.css";
+import { calculateParcelVolume, resolveMerchantQuoteTownship } from "./merchantRateCalculator";
 import SettlementReceiptLink from "@/components/SettlementReceiptLink";
 
 const tabs = [
@@ -37,6 +38,8 @@ const panel = "rounded-2xl border border-[#dce6ef] bg-white p-5 shadow-sm sm:p-6
 const button = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-[#c9d7e5] bg-white px-4 py-2 text-sm font-semibold hover:bg-slate-100 disabled:opacity-50";
 const primary = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[#e9be55] px-4 py-2 text-sm font-bold text-[#10213a] hover:bg-[#f1cd77] disabled:opacity-50";
 const input = "min-h-10 w-full rounded-lg border border-[#bfcfde] bg-white px-3 py-2 text-sm text-[#10213a] outline-offset-2";
+const cbmFormat = new Intl.NumberFormat("en-MM", { maximumFractionDigits: 6 });
+const formatCbm = (value: number) => value < 0.000001 ? "< 0.000001" : cbmFormat.format(value);
 const money = (value: unknown) => value == null || value === "" ? "—" : Number(value).toLocaleString("en-MM") + " MMK";
 const date = (value: unknown) => value ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "Asia/Yangon" }).format(new Date(String(value))) : "—";
 const dateTime = (value: unknown) => value ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Yangon" }).format(new Date(String(value))) : "—";
@@ -141,9 +144,11 @@ export default function MerchantPortalPage() {
   const [reference, setReference] = useState("");
   const [tracking, setTracking] = useState<Tracking | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
+  const [volume, setVolume] = useState<ReturnType<typeof calculateParcelVolume>>(null);
   const [drafts, setDrafts] = useState<ShipmentDraft[]>([]);
   const [draftPage, setDraftPage] = useState(0);
   const [showPickup, setShowPickup] = useState(false);
+  const quoteRequest = useRef(0);
   const pickupToken = useRef("");
   const actionLock = useRef(false);
   const snapshotLock = useRef(false);
@@ -165,6 +170,7 @@ export default function MerchantPortalPage() {
 
   function navigate(next: Tab) {
     setActive(next);
+    if (next !== "rates") { quoteRequest.current++; setQuote(null); setVolume(null); }
     setActionError("");
     setNotice("");
   }
@@ -463,19 +469,63 @@ export default function MerchantPortalPage() {
           <h3 className="font-bold">{label("Confirmed payments")}</h3><Records columns={paymentColumns} rows={snapshot.payments || []} empty={label("No confirmed payments are available.")} />
         </section>}
 
-        {active === "rates" && <section className={`${panel} space-y-4`}><h2 className="text-lg font-bold">{label("Rate calculator")}</h2>
-          <form className="flex flex-wrap items-end gap-3" onSubmit={event => {
-            event.preventDefault(); const values = Object.fromEntries(new FormData(event.currentTarget)); setQuote(null);
-            void run(async () => setQuote(await merchantCall<Quote>("quote", values)));
-          }}>
-            <Field label={label("Destination township")}><input className={input} name="township" minLength={2} maxLength={100} required /></Field>
-            <Field label={label("Parcel weight (kg)")}><input className={input} type="number" name="weight_kg" min="0.001" max="999.999" step="0.001" required /></Field>
-            <button className={primary} disabled={busy}><Calculator size={17} />{label("Calculate")}</button>
-          </form>
-          {quote && <p role="status" className="rounded-xl bg-[#eef4f9] p-4 text-sm">{quote.available
-            ? <><strong>{label("Estimated delivery fee")} {money(quote.fee)}</strong>{quote.provider ? ` · ${quote.provider}` : ""}<br />{label("Britium confirms the charge after weighing and reviewing the parcel.")}</>
-            : label("A published rate could not be calculated for this destination and weight. Contact Britium Support for a quote.")}</p>}
-        </section>}
+        {active === "rates" && <div className="grid gap-4 xl:grid-cols-2">
+          <section className={`${panel} space-y-4`} aria-labelledby="merchant-rate-heading">
+            <h2 id="merchant-rate-heading" className="text-lg font-bold">{label("Rate calculator")}</h2>
+            <form className="grid items-end gap-3 sm:grid-cols-2" onSubmit={event => {
+              event.preventDefault();
+              const values = new FormData(event.currentTarget);
+              const township = String(values.get("township") ?? "").trim();
+              const weight = String(values.get("weight_kg") ?? "");
+              setQuote(null);
+              const request = ++quoteRequest.current;
+              void run(async () => {
+                const destination = await resolveMerchantQuoteTownship(township);
+                const requestQuote = (name: string) => merchantCall<Quote>("quote", { township: name, weight_kg: weight });
+                let result = await requestQuote(destination);
+                if (!result.available && destination !== township && request === quoteRequest.current) result = await requestQuote(township);
+                if (request === quoteRequest.current) setQuote(result);
+              });
+            }} onChange={() => setQuote(null)}>
+              <Field label={label("Destination township")}><input className={input} name="township" minLength={2} maxLength={100} disabled={busy} required /></Field>
+              <Field label={label("Parcel weight (kg)")}><input className={input} type="number" name="weight_kg" min="0.001" max="999.999" step="0.001" disabled={busy} required /></Field>
+              <button className={`${primary} justify-self-start`} disabled={busy}><Calculator size={17} aria-hidden="true" />{label(busy ? "Calculating…" : "Calculate")}</button>
+            </form>
+            <div aria-live="polite" aria-atomic="true">
+              {quote && <div className="merchant-calculator-result space-y-1" data-available={quote.available}>
+                {quote.available
+                  ? <><h3>{label("Estimated delivery fee")}</h3><div className="text-2xl font-bold">{money(quote.fee)}</div>
+                    {quote.provider && <div className="font-semibold">{quote.provider}</div>}
+                    <div>{label("Britium confirms the charge after weighing and reviewing the parcel.")}</div></>
+                  : <><h3>{label("No published rate available")}</h3>
+                    <div>{label("A published rate could not be calculated for this destination and weight. Contact Britium Support for a quote.")}</div>
+                    <button type="button" className={button} onClick={() => navigate("support")}>{label("Contact support")}</button></>}
+              </div>}
+            </div>
+          </section>
+          <section className={`${panel} space-y-4`} aria-labelledby="merchant-cbm-heading">
+            <h2 id="merchant-cbm-heading" className="text-lg font-bold">{label("CBM calculator")}</h2>
+            <p className="text-sm">{label("Measure the outside of the packed parcel. Enter the quantity for parcels of the same size.")}</p>
+            <form className="grid items-end gap-3 sm:grid-cols-2" onChange={() => setVolume(null)} onSubmit={event => {
+              event.preventDefault();
+              const values = new FormData(event.currentTarget);
+              setVolume(calculateParcelVolume(Number(values.get("length")), Number(values.get("width")),
+                Number(values.get("height")), Number(values.get("quantity"))));
+            }}>
+              {([["length", "Length (cm)"], ["width", "Width (cm)"], ["height", "Height (cm)"]] as const).map(([name, title]) =>
+                <Field key={name} label={label(title)}><input className={input} name={name} type="number" min="0.01" step="any" required /></Field>)}
+              <Field label={label("Number of parcels")}><input className={input} name="quantity" type="number" min="1" step="1" defaultValue="1" required /></Field>
+              <button className={`${primary} justify-self-start`}>{label("Calculate CBM")}</button>
+            </form>
+            <div aria-live="polite" aria-atomic="true">
+              {volume && <dl className="merchant-calculator-result grid grid-cols-2 gap-3" data-available="true">
+                <div><dt>{label("CBM per parcel")}</dt><dd className="font-bold">{formatCbm(volume.perParcel)} m³</dd></div>
+                <div><dt>{label("Total CBM")}</dt><dd className="font-bold">{formatCbm(volume.total)} m³</dd></div>
+              </dl>}
+            </div>
+            <p className="text-sm">{label("CBM measures volume. The rate estimate uses the parcel weight entered above.")}</p>
+          </section>
+        </div>}
 
         {active === "support" && <section className={`${panel} space-y-4`}><h2 className="text-lg font-bold">{label("Customer Service")}</h2>
           <form className="grid max-w-2xl gap-3" onSubmit={event => {
