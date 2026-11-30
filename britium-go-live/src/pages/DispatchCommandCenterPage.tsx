@@ -287,6 +287,7 @@ export default function DispatchCommandCenterPage() {
     const code = wayplanCode || selectedWayplan;
     if (!code) return setMessage("Select a Wayplan first.");
     const current = wayplans.find((w: any) => (w.wayplan_id || w.wayplan_code) === code);
+    if (current?.held_count || current?.reconciliation_count) return setMessage(current.next_step || "Resolve the parcel exceptions before publishing.");
     // Snapshot readiness may lag behind the authoritative database after scanning.
     // The authenticated publish RPC performs Supervisor, Warehouse, Finance,
     // workforce and branch validations transactionally. Never block it on a stale
@@ -379,19 +380,20 @@ export default function DispatchCommandCenterPage() {
     }
   };
 
+  const activeJobs = useMemo(() => jobs.filter((job:any)=>job.dispatch_queue_active!==false), [jobs]);
   const filteredJobs = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return jobs;
-    return jobs.filter((j: any) =>
+    if (!q) return activeJobs;
+    return activeJobs.filter((j: any) =>
       [j.tracking_no, j.delivery_way_id, j.recipient_name, j.delivery_township, getPhone(j), j.asset_name, j.asset_code]
         .some((x) => String(x || "").toLowerCase().includes(q))
     );
-  }, [jobs, query]);
+  }, [activeJobs, query]);
 
   const grouped = useMemo(() => groupByAsset(filteredJobs, assets), [filteredJobs, assets]);
   const pool = filteredJobs.filter((j: any) => !j.asset_code || j.asset_code === "UNASSIGNED");
   const selectedPlan = wayplans.find((w: any) => (w.wayplan_id || w.wayplan_code) === selectedWayplan) || null;
-  const selectedJobs = selectedWayplan ? jobs.filter((j: any) => j.wayplan_code === selectedWayplan) : jobs;
+  const selectedJobs = activeJobs.filter((job:any)=>job.dispatch_status!=="ON_HOLD" && (!selectedWayplan || job.wayplan_code === selectedWayplan));
   const publishReadyCount = wayplans.filter((w: any) => w.publish_ready).length;
 
   const fleetGroups = useMemo(
@@ -412,14 +414,16 @@ export default function DispatchCommandCenterPage() {
           <div className="text-sm text-slate-200">{j.recipient_name || "-"}</div>
           <div className="text-xs text-slate-400">{j.delivery_township || "-"}</div>
         </div>
-        <span className="rounded-full bg-slate-800 px-2 py-1 text-[10px] text-slate-200">{j.delivery_status || "PENDING"}</span>
+        <span className="rounded-full bg-slate-800 px-2 py-1 text-[10px] text-slate-200">{j.dispatch_status === "ON_HOLD" ? "ON HOLD" : j.delivery_status || "PENDING"}</span>
       </div>
       <div className="mt-2 flex items-center justify-between text-xs">
         <span className="text-slate-400">{getPhone(j)}</span>
         <span className="font-semibold text-emerald-300">{fmtMoney(getTotal(j))}</span>
       </div>
       {getRemarks(j) && <div className="mt-2 rounded bg-amber-950/30 px-2 py-1 text-xs text-amber-200">{getRemarks(j)}</div>}
-      {["DISPATCHED","OUT_FOR_DELIVERY"].includes(String(j.review_status || j.dispatch_status || "").toUpperCase()) ? (
+      {j.dispatch_status === "ON_HOLD" ? (
+        <div className="mt-3 text-xs text-amber-300">Resolve the parcel hold before dispatching.</div>
+      ) : ["DISPATCHED","OUT_FOR_DELIVERY"].includes(String(j.dispatch_status || j.review_status || "").toUpperCase()) ? (
         <div className="mt-3 grid gap-1.5">
           <div className="flex flex-wrap gap-1.5">
             <button onClick={() => setJobStatus(getTracking(j), "OUT_FOR_DELIVERY")} className="rounded bg-blue-700 px-2 py-1 text-xs text-white">Out</button>
@@ -482,9 +486,9 @@ export default function DispatchCommandCenterPage() {
               return <option key={code} value={code}>{code} · {w.parcel_count} parcels · {w.review_status}</option>;
             })}
           </select>
-          <button disabled={!selectedWayplan || loading} onClick={() => publish()} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40"><Send className="mr-1 inline h-4 w-4" />Publish</button>
+          <button disabled={!selectedWayplan || loading || !!selectedPlan?.held_count || !!selectedPlan?.reconciliation_count} onClick={() => publish()} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40"><Send className="mr-1 inline h-4 w-4" />Publish</button>
           <button disabled={!publishReadyCount || loading} onClick={publishAll} className="rounded-lg bg-[#C09B30] px-3 py-2 text-sm font-semibold text-black disabled:cursor-not-allowed disabled:opacity-40">Publish All ({publishReadyCount})</button>
-          <button onClick={() => printManifest(selectedJobs, assets, "Manifest")} className="rounded-lg border border-slate-700 px-3 py-2 text-sm"><Printer className="mr-1 inline h-4 w-4" />Manifest</button>
+          <button disabled={!selectedJobs.length} onClick={() => printManifest(selectedJobs, assets, "Manifest")} className="rounded-lg border border-slate-700 px-3 py-2 text-sm"><Printer className="mr-1 inline h-4 w-4" />Manifest</button>
           <button onClick={closeDayDropoff} className="rounded-lg border border-emerald-700 px-3 py-2 text-sm text-emerald-300">Close Day Drop Off</button>
         </div>
       </div>
@@ -500,6 +504,7 @@ export default function DispatchCommandCenterPage() {
                 Supervisor: <span className="text-sky-300">{selectedPlan.review_status}</span>
                 {" · "}Membership ready: {selectedPlan.ready_count}/{selectedPlan.parcel_count}
                 {" · "}Dispatch scans: {selectedPlan.scanned_count}/{selectedPlan.parcel_count}
+                {!!selectedPlan.held_count && ` · ${selectedPlan.held_count} on hold`}
               </div>
             </div>
             <div className={`rounded-lg border px-3 py-2 text-xs font-semibold ${selectedPlan.publish_ready ? "border-emerald-600 text-emerald-300" : "border-amber-700 text-amber-300"}`}>

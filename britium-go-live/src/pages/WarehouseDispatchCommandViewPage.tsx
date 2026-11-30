@@ -22,8 +22,8 @@ export default function WarehouseDispatchCommandViewPage(){
       if(error) throw error;
       setSnapshot(data||{stats:{},jobs:[],wayplans:[],assets:[]});
       if(!selectedWayplan && data?.wayplans?.length){
-        const first=data.wayplans[0];
-        setSelectedWayplan(first.wayplan_id||first.wayplan_code||"");
+        const first=data.wayplans.find((w:any)=>w.parcel_count>0||w.reconciliation_count>0);
+        if(first) setSelectedWayplan(first.wayplan_id||first.wayplan_code||"");
       }
     }catch(e:any){setMessage(e?.message||"Could not load Dispatch Command view.");}
     finally{setLoading(false);}
@@ -36,12 +36,13 @@ export default function WarehouseDispatchCommandViewPage(){
   },[load]);
 
   const jobs=Array.isArray(snapshot.jobs)?snapshot.jobs:[];
-  const wayplans=Array.isArray(snapshot.wayplans)?snapshot.wayplans:[];
+  const wayplans=Array.isArray(snapshot.wayplans)?snapshot.wayplans.filter((w:any)=>w.parcel_count>0||w.reconciliation_count>0):[];
   const stats=snapshot.stats||{};
 
   const visible=useMemo(()=>{
     const q=query.trim().toLowerCase();
     return jobs.filter((j:any)=>{
+      if(j.dispatch_queue_active===false) return false;
       if(selectedWayplan && j.wayplan_code!==selectedWayplan) return false;
       if(!q) return true;
       return [track(j),j.recipient_name,j.delivery_township,j.recipient_phone,j.phone_number,j.asset_name,j.asset_code]
@@ -52,7 +53,7 @@ export default function WarehouseDispatchCommandViewPage(){
   function printView(){
     const html=`<!doctype html><html><head><meta charset="utf-8"><title>Dispatch Command View</title>
     <style>body{font-family:Arial,sans-serif;padding:24px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:6px;font-size:11px}th{background:#f3c45b}</style>
-    </head><body><h2>Dispatch Command - Warehouse View</h2><table><thead><tr><th>Way ID</th><th>Wayplan</th><th>Recipient</th><th>Township</th><th>Vehicle</th><th>Rider</th><th>Status</th><th>COD</th></tr></thead><tbody>${visible.map((j:any)=>`<tr><td>${track(j)}</td><td>${j.wayplan_code||""}</td><td>${j.recipient_name||""}</td><td>${j.delivery_township||""}</td><td>${j.asset_name||j.asset_code||""}</td><td>${j.rider_name||j.rider_code||""}</td><td>${j.delivery_status||j.dispatch_status||""}</td><td>${money(j.total_collected_amount||j.cod_amount)}</td></tr>`).join("")}</tbody></table></body></html>`;
+    </head><body><h2>Dispatch Command - Warehouse View</h2><table><thead><tr><th>Way ID</th><th>Wayplan</th><th>Recipient</th><th>Township</th><th>Vehicle</th><th>Rider</th><th>Status</th><th>COD</th></tr></thead><tbody>${visible.map((j:any)=>`<tr><td>${track(j)}</td><td>${j.wayplan_code||""}</td><td>${j.recipient_name||""}</td><td>${j.delivery_township||""}</td><td>${j.asset_name||j.asset_code||""}</td><td>${j.rider_name||j.rider_code||""}</td><td>${j.dispatch_status||j.delivery_status||""}</td><td>${money(j.total_collected_amount||j.cod_amount)}</td></tr>`).join("")}</tbody></table></body></html>`;
     guardedBrowserPrint(html,"Dispatch Command - Warehouse View");
   }
 
@@ -73,7 +74,7 @@ export default function WarehouseDispatchCommandViewPage(){
 
     <div className="mb-4 rounded-xl border border-cyan-500/40 bg-cyan-950/20 p-4 text-sm text-cyan-100">
       <div className="font-black uppercase tracking-wide">Warehouse View — Read Only</div>
-      <div className="mt-1 text-cyan-200/80">Warehouse can view Wayplans, parcel status, dispatch scan progress, rider/driver/helper and vehicle assignment. Publish, delivery-status change, RTO and Close Day actions are not available.</div>
+      <div className="mt-1 text-cyan-200/80">View live parcel status and dispatch scans. Use Wayplan View to see the original stops and completed or removed parcels.</div>
     </div>
 
     {message&&<div className="mb-4 rounded-lg border border-red-700 bg-red-950/30 p-3 text-red-200">{message}</div>}
@@ -89,6 +90,7 @@ export default function WarehouseDispatchCommandViewPage(){
       <div className="flex flex-wrap gap-3">
         <select value={selectedWayplan} onChange={e=>setSelectedWayplan(e.target.value)} className="min-h-11 rounded-lg border border-slate-700 bg-[#071827] px-3 text-sm">
           <option value="">All active Wayplans</option>
+          {selectedWayplan&&!wayplans.some((w:any)=>(w.wayplan_id||w.wayplan_code)===selectedWayplan)&&<option value={selectedWayplan}>{selectedWayplan} · no active parcels</option>}
           {wayplans.map((w:any)=>{const code=w.wayplan_id||w.wayplan_code;return <option key={code} value={code}>{code} · {w.parcel_count} parcels · {w.review_status}</option>})}
         </select>
         <div className="relative min-w-[320px] flex-1">
@@ -102,7 +104,7 @@ export default function WarehouseDispatchCommandViewPage(){
       <div className="overflow-auto">
         <table className="w-full min-w-[1400px] border-collapse text-sm">
           <thead><tr className="bg-[#C09B30] text-left text-slate-950">
-            {["Way ID","Wayplan","Recipient","Phone","Township","Vehicle","Driver","Rider","Helper","Review","Dispatch","Delivery","Scanned","COD"].map(h=><th key={h} className="p-2">{h}</th>)}
+            {["Way ID","Wayplan","Recipient","Phone","Township","Vehicle","Driver","Rider","Helper","Route review","Parcel dispatch","Delivery","Scanned","COD"].map(h=><th key={h} className="p-2">{h}</th>)}
           </tr></thead>
           <tbody>
             {visible.map((j:any,i:number)=><tr key={track(j)+i} className="border-b border-slate-800">
@@ -116,7 +118,7 @@ export default function WarehouseDispatchCommandViewPage(){
               <td className="p-2">{j.rider_name||j.rider_code||"-"}</td>
               <td className="p-2">{j.helper_name||j.helper_code||"-"}</td>
               <td className="p-2">{j.review_status||"-"}</td>
-              <td className="p-2">{j.dispatch_status||"-"}</td>
+              <td className={j.dispatch_status==="ON_HOLD"?"p-2 font-semibold text-amber-300":"p-2"}>{j.dispatch_status==="ON_HOLD"?"ON HOLD":j.dispatch_status||"-"}</td>
               <td className="p-2">{j.delivery_status||"-"}</td>
               <td className="p-2">{j.dispatch_scanned?"YES":"NO"}</td>
               <td className="p-2">{money(j.total_collected_amount||j.cod_amount)}</td>
