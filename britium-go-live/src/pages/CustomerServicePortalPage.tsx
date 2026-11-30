@@ -112,6 +112,7 @@ function ConfirmParcelRto({ wayId, onConfirmed }: { wayId: string; onConfirmed: 
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [confirmed, setConfirmed] = useState(false);
+  const [awaitingWarehouse, setAwaitingWarehouse] = useState(false);
 
   async function confirm() {
     if (saving || confirmed || !confirmedWith || note.trim().length < 12) return;
@@ -125,6 +126,11 @@ function ConfirmParcelRto({ wayId, onConfirmed }: { wayId: string; onConfirmed: 
       });
       if (error) throw error;
       if (!data?.ok) throw new Error("RTO confirmation could not be saved.");
+      if (data.status === "AWAITING_WAREHOUSE_RETURN") {
+        setAwaitingWarehouse(true);
+        return;
+      }
+      setAwaitingWarehouse(false);
       setConfirmed(true);
       await onConfirmed();
     } catch (error: any) {
@@ -137,7 +143,7 @@ function ConfirmParcelRto({ wayId, onConfirmed }: { wayId: string; onConfirmed: 
   return <form onSubmit={(event) => { event.preventDefault(); void confirm(); }}
     style={{ background: C.panel, border: `1px solid ${C.border}`, borderRadius: 16, padding: 14, marginTop: 14 }}>
     <h3 style={{ marginTop: 0 }}>Confirm Return to Merchant (RTO) / ပစ္စည်းပြန်အပ်ရန် အတည်ပြု</h3>
-    <p style={{ color: C.sub }}>Confirm the return with the customer or merchant. For a dispatched parcel, Warehouse must scan the physical return first.</p>
+    <p style={{ color: C.sub }}>Record the customer or merchant’s confirmation. A dispatched parcel can only be finalized after Warehouse scans the physical return.</p>
     <label style={{ display: "block", marginBottom: 8 }}>Confirmed with
       <select required value={confirmedWith} disabled={saving || confirmed} onChange={(e) => setConfirmedWith(e.target.value)} style={fieldStyle}>
         <option value="">Choose Customer or Merchant</option>
@@ -150,6 +156,7 @@ function ConfirmParcelRto({ wayId, onConfirmed }: { wayId: string; onConfirmed: 
         disabled={saving || confirmed} onChange={(e) => setNote(e.target.value)}
         placeholder="Record who confirmed the return, when, and why" style={{ ...fieldStyle, display: "block", width: "100%" }} />
     </label>
+    {awaitingWarehouse && <p role="status" style={{ color: C.amber }}>Cancellation recorded. Scan the physical parcel in Warehouse Return Scan, then select Confirm RTO again.</p>}
     {feedback && <p role="alert" style={{ color: C.red }}>{feedback}</p>}
     <button type="submit" disabled={saving || confirmed || !confirmedWith || note.trim().length < 12}
       style={{ ...secondaryButton, marginTop: 10 }}>

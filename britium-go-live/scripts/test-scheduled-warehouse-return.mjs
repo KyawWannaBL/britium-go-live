@@ -129,6 +129,46 @@ try {
     set test.role='warehouse';
   `);
   await db.exec(sql);
+  await db.exec(`
+    alter table public.be_delivery_reschedules_v71 add metadata jsonb;
+    alter table public.be_delivery_reschedules_v71 add updated_at timestamptz;
+    alter table public.be_wayplan_dispatch_stops add loaded_to_vehicle_at timestamptz;
+    alter table public.be_wayplan_dispatch_stops add handed_over_to_rider_at timestamptz;
+    alter table public.be_wayplan_dispatch_stops add cod_collected numeric default 0;
+    alter table public.be_delivery_attempt_state_v39 add pickup_id text, add last_failure_at timestamptz, add rto_at timestamptz, add updated_at timestamptz;
+    alter table public.be_warehouse_receipts_v36 add scanned_at timestamptz, add receiving_scan_skipped boolean default false;
+    alter table public.be_warehouse_return_scans_v39 add warehouse_code text;
+    create function public.be_current_user_role() returns text language sql as $$select public.be_current_role()$$;
+    create function public.be_cs_resolve_parcel_branch(jsonb) returns text language sql as $$select 'YGN'::text$$;
+    create function public.be_employee_can_access_territory(uuid,text,text,text) returns boolean language sql as $$select false$$;
+    create function public.be_customer_service_can_manage_pickup_request(text,text,text) returns boolean language sql as $$select false$$;
+    create table public.be_waybill_ledger (delivery_way_id text, delivered_at timestamptz, cod_settled_at timestamptz,
+      cod_collected numeric, dispatch_status text, rider_status text, updated_at timestamptz);
+    create table public.be_finance_cod_settlements_v48 (delivery_way_id text, settled_at timestamptz, remitted_at timestamptz,
+      reported_collected numeric, rider_remittance numeric, settled_amount numeric);
+    create table public.be_branch_parcel_transfer_items_v1 (delivery_way_id text, received_at timestamptz);
+    create table public.be_merchant_return_handover_v1 (delivery_way_id text);
+    create table public.be_audit_log (action text, table_name text, record_id text, old_values jsonb, new_values jsonb,
+      performed_by uuid, performed_at timestamptz);
+    insert into public.be_data_entry_parcel_details(delivery_way_id,pickup_id,parcel_sequence)
+    values ('RELOADED','P-RELOADED',1);
+    insert into public.be_warehouse_receipts_v36
+      (pickup_id,parcel_sequence,delivery_way_id,warehouse_status,receipt_method,warehouse_code)
+      values ('P-RELOADED',1,'RELOADED','WAREHOUSE_READY','SCAN','YGN-MAIN');
+    insert into public.be_delivery_reschedules_v71 (delivery_way_id,original_way_id,status,reason_code,requested_delivery_date,requested_at)
+      values ('RELOADED','RELOADED','ACTIVE','CUSTOMER_REQUESTED_RESCHEDULE',(now() at time zone 'Asia/Yangon')::date,now()-interval '2 days');
+    insert into public.be_wayplan_membership_v40 (delivery_way_id,wayplan_id,membership_status)
+      values ('RELOADED','WP-OLD','ON_HOLD'),('RELOADED','WP-NEW','READY_FOR_DISPATCH');
+    insert into public.be_wayplan_dispatch_stops (delivery_way_id,wayplan_id,rider_status,stop_status,loaded_to_vehicle_at)
+      values ('RELOADED','WP-OLD','DELIVERY_RESCHEDULED','RETURN_TO_WAREHOUSE',now()-interval '3 days'),
+             ('RELOADED','WP-NEW','PENDING','READY_FOR_DISPATCH',now()-interval '1 day');
+    insert into public.be_dispatch_scans_v39 (delivery_way_id,wayplan_code,scan_status,scanned_at)
+      select delivery_way_id,wayplan_id,'SCANNED',loaded_to_vehicle_at from public.be_wayplan_dispatch_stops
+      where delivery_way_id='RELOADED';
+  `);
+  const confirmedRtoSql = readFileSync(new URL("../sql/candidates/20261128140000_cs_confirmed_rto.sql", import.meta.url), "utf8");
+  await db.exec(confirmedRtoSql.split(/create or replace view/i)[0]);
+  await db.exec(readFileSync(new URL("../supabase/migrations/20261130100300_cs_rto_rescheduled_return.sql", import.meta.url), "utf8"));
   const queryValue = async (query, params = []) => (await db.query(query, params)).rows[0].result;
   const scan = (id) => queryValue("select public.be_warehouse_return_scan_v71($1,null) as result", [id]);
   const eligible = (id) => queryValue("select public.be_delivery_schedule_allows_wayplan_v71($1) as result", [id]);
@@ -174,6 +214,28 @@ try {
   assert.equal(await queryValue("select count(*)::int as result from public.be_warehouse_receipt_events_v36 where delivery_way_id='DUE'"), 1);
   assert.equal(await queryValue("select count(*)::int as result from public.be_delivery_attempt_state_v39 where delivery_way_id='DUE'"), 0);
   assert.equal(await queryValue("select count(*)::int as result from public.be_warehouse_return_scans_v39 where delivery_way_id='DUE'"), 0);
+  await db.exec("set test.role='warehouse'");
+  assert.equal((await queue()).find(row => row.delivery_way_id === "RELOADED").wayplan_eligible, false);
+  await assert.rejects(scan("RELOADED"), /Delivery failure must be recorded/);
+  await db.exec("set test.role='superadmin'");
+  const confirm = () => queryValue(
+    "select public.be_cs_confirm_rto_v1('RELOADED','MERCHANT','Merchant confirmed cancellation') as result"
+  );
+  assert.equal((await confirm()).status, "AWAITING_WAREHOUSE_RETURN");
+  assert.equal(await queryValue("select parcel_status as result from public.be_data_entry_parcel_details where delivery_way_id='RELOADED'"), "OUT_FOR_DELIVERY");
+  await db.exec("set test.role='warehouse'");
+  await assert.rejects(
+    queryValue("select public.be_warehouse_return_scan_v71('RELOADED',null,null,null,null,'MDY-MAIN') as result"),
+    /verified Warehouse receipt/
+  );
+  assert.equal((await scan("RELOADED")).scheduled_return, true);
+  assert.equal((await scan("RELOADED")).duplicate_return_scan, true);
+  assert.equal(await eligible("RELOADED"), false);
+  assert.equal(await queryValue("select count(*)::int as result from public.be_delivery_attempt_state_v39 where delivery_way_id='RELOADED'"), 0);
+  await db.exec("set test.role='superadmin'");
+  assert.equal((await confirm()).status, "RTO");
+  assert.equal((await confirm()).already_confirmed, true);
+  assert.equal(await queryValue("select status as result from public.be_delivery_reschedules_v71 where delivery_way_id='RELOADED'"), "CANCELLED");
   console.log("PASS scheduled custody return, retry, dated Wayplan eligibility, location readiness, and role/branch guards");
 } finally {
   await db.close();
