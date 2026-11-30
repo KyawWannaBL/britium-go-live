@@ -31,3 +31,46 @@ has(panel,/wayplan_team_assigned/,"team assignment indicator");
 has(panel,/MISSING/,"missing records");
 has(panel,/No matching ways|No matching rows/,"empty report handling");
 console.log("PASS daily cashier immutable intake + role-scoped report integration and exports");
+
+const {default:React}=await import("react");
+const {default:Renderer,act}=await import("react-test-renderer");
+const {default:ts}=await import("typescript");
+const {default:vm}=await import("node:vm");
+const {createRequire}=await import("node:module");
+const require=createRequire(import.meta.url);
+const writes=[];
+let role="finance";
+const api={rpc:async(name,args)=>{
+ if(name==="be_finance_cashier_daily_report_v1")return {data:{ok:true,rows:[]}};
+ writes.push({name,args});return {data:{ok:true,receipt_id:"test-receipt"}};
+}};
+const mod={exports:{}};
+vm.runInNewContext(ts.transpileModule(panel,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText,{
+ module:mod,exports:mod.exports,window:{confirm:()=>true},require:id=>({
+  "@/integrations/supabase/client":{supabase:api},
+  "@/contexts/AuthContext":{useAuth:()=>({profile:{role}})},
+  "@/lib/parcelReportExport":{},
+ }[id]??require(id)),
+});
+let view;
+await act(async()=>{view=Renderer.create(React.createElement(mod.exports.default));});
+const button=text=>view.root.findAllByType("button").find(b=>String(b.props.children).includes(text));
+const field=(label,tag="input")=>view.root.findAllByType("label").find(node=>String(node.props.children[0]).includes(label)&&node.findAllByType(tag).length).findByType(tag);
+const change=async (label,value,tag)=>act(async()=>field(label,tag).props.onChange({target:{value}}));
+await act(async()=>button("Record receipt without Wayplan").props.onClick());
+await change("Original Way ID","test-way");
+await change("Cash receipt date","2026-11-30");
+await change("Actual collected MMK","44000");
+await change("Worker code /","RID012");
+await change("Receipt / proof reference","test-sheet row 76");
+await act(async()=>button("Register cashier receipt").props.onClick());
+assert.equal(writes.length,0,"unmatched explanations are required");
+await change("Exception reason","Parcel absent from dispatch list");
+await act(async()=>button("Register cashier receipt").props.onClick());
+assert.equal(writes.length,1);
+assert.equal(writes[0].name,"be_finance_cashier_record_way_v1");
+assert.deepEqual({...writes[0].args},{p_date:"2026-11-30",p_way_id:"TEST-WAY",p_worker_role:"RIDER",p_worker_code:"RID012",p_actual:44000,p_method:"CASH",p_evidence:"test-sheet row 76",p_exception_note:"Parcel absent from dispatch list"});
+await act(async()=>view.update(React.createElement(mod.exports.default,{readOnly:true})));
+assert.equal(button("Record receipt without Wayplan"),undefined);
+await act(async()=>view.unmount());
+console.log("PASS manual cashier intake on an empty report, required evidence, exact receipt payload and read-only gate");

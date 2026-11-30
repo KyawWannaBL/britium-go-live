@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useMemo,useState} from "react";
+import {useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {supabase} from "@/integrations/supabase/client";
 import {useAuth} from "@/contexts/AuthContext";
 import {downloadParcelXlsx,openParcelPrintWindow,renderParcelPdf} from "@/lib/parcelReportExport";
@@ -55,6 +55,8 @@ export default function DailyCashierSettlementPanel({mode="finance",client,readO
  const [collected,setCollected]=useState(""),[workerRole,setWorkerRole]=useState("RIDER"),[workerCode,setWorkerCode]=useState("");
  const [payment,setPayment]=useState("CASH"),[reference,setReference]=useState(""),[reason,setReason]=useState("");
  const [busy,setBusy]=useState(false);
+ const [unmatched,setUnmatched]=useState<{way:string;date:string}|null>(null);
+ const savingReceipt=useRef(false);
  const refresh=useCallback(async()=>{
   setLoading(true);setError("");
   const {data,error:e}=await (api as any).rpc("be_finance_cashier_daily_report_v1",{
@@ -106,27 +108,43 @@ export default function DailyCashierSettlementPanel({mode="finance",client,readO
  },[view]);
  const workers=useMemo(()=>Array.from(new Set(records.flatMap(r=>[r.rider_code,r.driver_code,r.helper_code,r.cashier_worker_code]).filter((s):s is string=>!!s))).sort(),[records]);
  function choose(r:Way){
-  setSelected(r);setCollected("");setReference("");setReason("");setPayment("CASH");
+  setUnmatched(null);setSelected(r);setCollected("");setReference("");setReason("");setPayment("CASH");
   const options:[string,string|null][]=[["RIDER",r.rider_code],["DRIVER",r.driver_code],["HELPER",r.helper_code]];
   const first=options.find(x=>!!x[1]);setWorkerRole(first?.[0]||"UNASSIGNED");setWorkerCode(first?.[1]||"");
   setError("");setNotice("");
  }
+ function startUnmatched(){
+  setSelected(null);
+  setUnmatched({way:search.trim().toUpperCase(),date:to});
+  setCollected("");setReference("");setReason("");setPayment("CASH");
+  setWorkerRole("RIDER");setWorkerCode("");setError("");setNotice("");
+ }
  async function save(){
-  if(!cashierAllowed||!selected)return;
+  if(!cashierAllowed||savingReceipt.current)return;
+  const way=selected?.delivery_way_id||unmatched?.way.trim().toUpperCase();
+  const workDate=selected?.work_date||unmatched?.date;
+  if(!way||!workDate){setError("Enter the original Way ID and the cash receipt date.");return;}
+  if(unmatched&&reason.trim().length<8){setError("Explain why this receipt has no matching Wayplan.");return;}
   if(collected.trim()===""||!Number.isFinite(Number(collected))||Number(collected)<0||!workerCode.trim()||reference.trim().length<5){
     setError("Actual amount, worker code and a receipt reference of at least five characters are required.");return;
   }
-  if(!window.confirm("Record real cashier receipt for "+selected.delivery_way_id+"? This does not finalize or duplicate COD settlement."))return;
+  if(!window.confirm("Record cashier receipt for "+way+" on "+workDate+"?"))return;
+  savingReceipt.current=true;
   setBusy(true);setError("");setNotice("");
-  const {data,error:e}=await (supabase as any).rpc("be_finance_cashier_record_way_v1",{
-   p_date:selected.work_date,p_way_id:selected.delivery_way_id,p_worker_role:workerRole,
-   p_worker_code:workerCode.trim(),p_actual:Number(collected),p_method:payment,
-   p_evidence:reference.trim(),p_exception_note:reason.trim()||null
-  });
-  setBusy(false);
-  if(e){setError(e.message);return;}
-  setNotice("Cashier receipt recorded: "+data.receipt_id+". Finance settlement remains independently controlled.");
-  setSelected(null);await refresh();
+  try{
+   const {data,error:e}=await (api as any).rpc("be_finance_cashier_record_way_v1",{
+    p_date:workDate,p_way_id:way,p_worker_role:workerRole,
+    p_worker_code:workerCode.trim(),p_actual:Number(collected),p_method:payment,
+    p_evidence:reference.trim(),p_exception_note:reason.trim()||null
+   });
+   if(e||!data?.ok){setError(e?.message||data?.code||"Cashier receipt could not be recorded.");return;}
+   setNotice("Cashier receipt recorded: "+data.receipt_id+". Finance settlement remains independently controlled.");
+   setSelected(null);setUnmatched(null);await refresh();
+  }catch{
+   setError("The receipt result could not be verified. Refresh and check for the Way ID before retrying.");
+  }finally{
+   savingReceipt.current=false;setBusy(false);
+  }
  }
  async function excel(){
   setBusy(true);setError("");
@@ -221,16 +239,21 @@ export default function DailyCashierSettlementPanel({mode="finance",client,readO
    </table>
   </div>
   {view.length>300&&<p className="text-xs text-slate-500">Table displays first 300 matching rows; exports include all {view.length} filtered rows.</p>}
-  {selected&&cashierAllowed&&<section className="space-y-3 rounded-lg border border-blue-300 bg-blue-50 p-4">
-   <div className="flex justify-between gap-2"><h3 className="font-semibold">Cashier intake — {selected.delivery_way_id}</h3>
-    <button className="rounded border px-2 py-1 text-xs" onClick={()=>setSelected(null)}>Close</button></div>
-   <p className="text-sm">Wayplan: {selected.wayplan_id||"Not recorded"} · Assigned: {selected.wayplan_team_assigned?"Yes":"No"} · Registered amount: {money(Number(selected.data_entry_actual_collect||0)>0?selected.data_entry_actual_collect:selected.data_entry_cod_amount)}</p>
-   {selected.finance_settlement_status==="SETTLED"&&<p className="rounded bg-amber-100 p-2 text-xs text-amber-900">Finance already marked this Way as SETTLED. Enter an explanatory reference in Exception reason before recording historical cashier evidence; this will not change the existing settlement.</p>}
+  {cashierAllowed&&!selected&&!unmatched&&<button type="button" disabled={busy} onClick={startUnmatched} className="rounded border border-sky-400 px-3 py-2 text-sm font-semibold">Record receipt without Wayplan</button>}
+  {(selected||unmatched)&&cashierAllowed&&<section className="space-y-3 rounded-lg border border-blue-300 bg-blue-50 p-4">
+   <div className="flex justify-between gap-2"><h3 className="font-semibold">Cashier intake — {selected?.delivery_way_id||"Unmatched receipt"}</h3>
+    <button className="rounded border px-2 py-1 text-xs" onClick={()=>{setSelected(null);setUnmatched(null);}}>Close</button></div>
+   {unmatched&&<div className="grid gap-3 sm:grid-cols-2">
+    <label className="text-xs font-semibold">Original Way ID<input className={input} value={unmatched.way} onChange={e=>setUnmatched({...unmatched,way:e.target.value})}/></label>
+    <label className="text-xs font-semibold">Cash receipt date<input type="date" className={input} value={unmatched.date} onChange={e=>setUnmatched({...unmatched,date:e.target.value})}/></label>
+   </div>}
+   {selected&&<p className="text-sm">Wayplan: {selected.wayplan_id||"Not recorded"} · Assigned: {selected.wayplan_team_assigned?"Yes":"No"} · Registered amount: {money(Number(selected.data_entry_actual_collect||0)>0?selected.data_entry_actual_collect:selected.data_entry_cod_amount)}</p>}
+   {selected?.finance_settlement_status==="SETTLED"&&<p className="rounded bg-amber-100 p-2 text-xs text-amber-900">Finance already marked this Way as SETTLED. Enter an explanatory reference in Exception reason before recording historical cashier evidence; this will not change the existing settlement.</p>}
    <div className="grid gap-3 md:grid-cols-3">
     <label className="text-xs font-semibold">Actual collected MMK / အမှန်လက်ခံငွေ
      <input type="number" min="0" step="0.01" value={collected} onChange={e=>setCollected(e.target.value)} className={input}/></label>
     <label className="text-xs font-semibold">Responsible role / တာဝန်ခံ
-     <select className={input} value={workerRole} onChange={e=>{setWorkerRole(e.target.value);const key=e.target.value.toLowerCase()+"_code";setWorkerCode(String((selected as any)[key]||""));}}>
+     <select className={input} value={workerRole} onChange={e=>{setWorkerRole(e.target.value);const key=e.target.value.toLowerCase()+"_code";setWorkerCode(String((selected as any)?.[key]||""));}}>
       {["RIDER","DRIVER","HELPER","UNASSIGNED"].map(x=><option key={x}>{x}</option>)}</select></label>
     <label className="text-xs font-semibold">Worker code / ဝန်ထမ်းကုဒ်
      <input className={input} value={workerCode} onChange={e=>setWorkerCode(e.target.value)}/></label>
@@ -241,7 +264,7 @@ export default function DailyCashierSettlementPanel({mode="finance",client,readO
     <label className="text-xs font-semibold">Exception reason (if unassigned/mismatch)
      <input value={reason} onChange={e=>setReason(e.target.value)} className={input} placeholder="At least 8 characters"/></label>
    </div>
-   <p className="text-sm">Difference (actual minus registered): <strong>{collected.trim()!==""?money(Number(collected)-Number(Number(selected.data_entry_actual_collect||0)>0?selected.data_entry_actual_collect:selected.data_entry_cod_amount||0)):"—"}</strong></p>
+   {selected&&<p className="text-sm">Difference (actual minus registered): <strong>{collected.trim()!==""?money(Number(collected)-Number(Number(selected.data_entry_actual_collect||0)>0?selected.data_entry_actual_collect:selected.data_entry_cod_amount||0)):"—"}</strong></p>}
    <button disabled={busy} onClick={()=>void save()} className="rounded bg-blue-900 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50">Register cashier receipt / ငွေလက်ခံမှတ်တမ်းတင်ရန်</button>
    <p className="text-xs">This creates an immutable intake record. It does not change Finance settlement, waybill delivery status or staff liability.</p>
   </section>}
