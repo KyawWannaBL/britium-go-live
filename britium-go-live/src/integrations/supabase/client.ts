@@ -53,15 +53,17 @@ if (isNativeApp) {
   console.info("[Britium Supabase] Native app using Britium HTTPS API gateway.");
 }
 
+const standaloneMerchant = typeof document !== "undefined" && document.documentElement.hasAttribute("data-britium-merchant-app");
+const sessionSuffix = standaloneMerchant ? "-merchant-app" : "";
 const authStorageKey = (() => {
   try {
     const projectRef = new URL(directSupabaseUrl).hostname.split(".")[0];
-    if (projectRef) return `sb-${projectRef}-auth-token`;
+    if (projectRef) return `sb-${projectRef}-auth-token${sessionSuffix}`;
   } catch {
     // The missing configuration warning below handles invalid URLs.
   }
 
-  return "sb-britium-auth-token";
+  return `sb-britium-auth-token${sessionSuffix}`;
 })();
 
 if (!supabaseUrl || !supabaseAnonKey) {
