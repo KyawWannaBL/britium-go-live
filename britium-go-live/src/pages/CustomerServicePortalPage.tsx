@@ -526,7 +526,7 @@ export default function CustomerServicePortalPage() {
         <Dialog open onOpenChange={open => { if (!open) closeParcel(); }}>
           <DialogContent className="cs-waybill-dialog" aria-describedby={undefined}>
             <DialogTitle className="pr-8 text-2xl font-black [overflow-wrap:anywhere]">Waybill details · {waybillReference(selectedParcel)}</DialogTitle>
-            <CustomerServiceWaybillDetails row={selectedParcel} onAmend={() => {
+            <CustomerServiceWaybillDetails key={selectedParcel.delivery_way_id} row={selectedParcel} onAmend={() => {
               setIssueType("ADDRESS_CORRECTION");
               amendmentNote.current?.focus();
             }}/>

@@ -1,7 +1,9 @@
+import { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { ArrowUpRight, CalendarDays, FilePenLine, Phone } from "lucide-react";
+import { ArrowUpRight, CalendarDays, FilePenLine, History, Phone } from "lucide-react";
 import { approvedRecipientAddress } from "@/lib/recipientAddress";
 import type { CustomerServiceParcelRow } from "./customerVoiceTypes";
+import { CustomerServiceParcelHistory } from "./CustomerServiceParcelHistory";
 import "./customerServiceWaybill.css";
 
 export const waybillReference = (row: CustomerServiceParcelRow) => row.waybill_no || row.delivery_way_id;
@@ -116,6 +118,7 @@ export function CustomerServiceWaybillTable({ rows, onOpen }: { rows: CustomerSe
 }
 
 export function CustomerServiceWaybillDetails({ row, onAmend }: { row: CustomerServiceParcelRow; onAmend: () => void }) {
+  const [showHistory, setShowHistory] = useState(false);
   const card = "cs-waybill-detail-card rounded-xl border border-[#2c4c64] bg-[#081b2c] p-4";
   const label = "text-xs font-bold uppercase tracking-wide text-slate-300";
   const link = asLink(row);
@@ -125,8 +128,15 @@ export function CustomerServiceWaybillDetails({ row, onAmend }: { row: CustomerS
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-300">
         <WaybillStatus row={row}/><span>Pickup {text(row.pickup_date)} · <strong className="text-[#f6cd82]">{text(row.merchant_name)}</strong></span>
       </div>
-      <button type="button" onClick={onAmend} className="inline-flex items-center gap-2 rounded-lg bg-[#f6b84b] px-3 py-2 text-sm font-bold text-[#061524]"><FilePenLine size={15}/> Request amendment</button>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" aria-expanded={showHistory} aria-controls={showHistory ? "cs-parcel-activity-history" : undefined}
+          onClick={() => setShowHistory(open => !open)} className="inline-flex items-center gap-2 rounded-lg border border-sky-700 px-3 py-2 text-sm font-bold text-sky-100">
+          <History size={15}/> {showHistory ? "Hide parcel history" : "Parcel history"}
+        </button>
+        <button type="button" onClick={onAmend} className="inline-flex items-center gap-2 rounded-lg bg-[#f6b84b] px-3 py-2 text-sm font-bold text-[#061524]"><FilePenLine size={15}/> Request amendment</button>
+      </div>
     </div>
+    {showHistory && <CustomerServiceParcelHistory wayId={row.delivery_way_id}/>}
     <div className="cs-waybill-detail-layout">
       <div className={`${card} cs-waybill-detail-qr flex flex-col items-center text-center`}>
         <a href={link} className="rounded-lg bg-white p-2" aria-label={`Open live status for ${waybillReference(row)}`}>
