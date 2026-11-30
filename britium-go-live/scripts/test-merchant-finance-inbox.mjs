@@ -4,11 +4,13 @@ import { test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 
 const migration = await readFile(new URL("../supabase/migrations/20261130124903_merchant_finance_inbox.sql", import.meta.url),"utf8");
+const multiParcelMigration = await readFile(new URL("../supabase/migrations/20261201050000_merchant_finance_multi_parcel_messages.sql", import.meta.url),"utf8");
 const original = await readFile(new URL("../supabase/migrations/20261127224605_merchant_portal_britium_workflow.sql", import.meta.url),"utf8");
 const identity = original.slice(original.indexOf("create or replace function private.be_merchant_portal_identity_v2"),
   original.indexOf("create or replace function private.be_merchant_portal_workflow_impl"));
 const a="00000000-0000-0000-0000-000000000001", b="00000000-0000-0000-0000-000000000002", finance="00000000-0000-0000-0000-000000000003";
 const inquiry="10000000-0000-0000-0000-000000000001";
+const batchInquiry="10000000-0000-0000-0000-000000000002";
 
 test("pending settlements, Finance inquiry round trip, and journey stay bound to the correct parcel and merchant",async()=>{
  const db=new PGlite();
@@ -65,7 +67,7 @@ test("pending settlements, Finance inquiry round trip, and journey stay bound to
       ('WAY-1','DELIVERED','2026-11-29 15:00Z','Internal speaking notes');
     insert into public.be_rider_delivery_events values ('WAY-1',null,'ATTEMPTED_FAILED',null,'2026-11-29 14:00Z','Internal rider remarks');
   `);
-  await db.exec(identity + migration);
+  await db.exec(identity + migration + multiParcelMigration);
   const user=async id=>db.exec(`reset role; set request.jwt.claim.sub='${id}';set role authenticated`);
   const call=async(action,payload={})=>(await db.query("select public.be_merchant_finance_workspace($1,$2::jsonb) as r",[action,JSON.stringify(payload)])).rows[0].r;
   await db.exec("set role anon");
@@ -98,6 +100,31 @@ test("pending settlements, Finance inquiry round trip, and journey stay bound to
   assert.equal((await call("finance_inbox",{filter:"all"})).rows.length,1);
   await user(a);
   assert.equal((await call("messages")).rows[0].reply,"Finance is reviewing the remittance.");
+
+  const batch={id:batchInquiry,ways:["WAY-2","WAY-1"],message:"Please review both parcels."};
+  await assert.rejects(call("send_batch",{...batch,ways:["WAY-1","WAY-5"]}),/still pending/);
+  await assert.rejects(call("send_batch",{...batch,ways:["WAY-1","WAY-3"]}),/still pending/);
+  await assert.rejects(call("send_batch",{...batch,ways:["WAY-1","WAY-1"]}),/between 2 and 100/);
+  await assert.rejects(call("send_batch",{...batch,ways:["WAY-1",true]}),/between 2 and 100/);
+  assert.equal((await call("messages")).rows.length,1);
+  assert.equal((await call("send_batch",batch)).id,batchInquiry);
+  assert.equal((await call("send_batch",{...batch,ways:["WAY-1","WAY-2"]})).id,batchInquiry);
+  assert.deepEqual((await call("messages",{search:"WAY-2"})).rows.map(row=>row.delivery_way_ids),[["WAY-1","WAY-2"]]);
+  await user(b);
+  assert.deepEqual((await call("messages")).rows,[]);
+  await assert.rejects(call("send_batch",batch),/still pending/);
+  await user(finance);
+  const inbox=await call("finance_inbox",{search:"WAY-2"});
+  assert.equal(inbox.rows.length,1);
+  assert.equal(inbox.rows[0].id,batchInquiry);
+  assert.deepEqual(inbox.rows[0].delivery_way_ids,["WAY-1","WAY-2"]);
+  await call("finance_reply",{id:batchInquiry,message:"We reviewed both parcels."});
+  await db.exec("reset role; update public.be_v_finance_merchant_settlement_queue_v2 set financial_settled_at=now() where delivery_way_id='WAY-2';");
+  await user(a);
+  assert.equal((await call("send_batch",batch)).id,batchInquiry);
+  const messages=(await call("messages")).rows;
+  assert.equal(messages.length,2);
+  assert.equal(messages.find(row=>row.id===batchInquiry).reply,"We reviewed both parcels.");
  } finally {
   await db.close();
  }

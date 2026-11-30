@@ -33,6 +33,13 @@ const myanmar: Record<string, string> = {
   "No pending parcels match this view.": "ကိုက်ညီသည့် ကျန်ရှိပါဆယ် မတွေ့ပါ။",
   "Parcel net": "ပါဆယ် အသားတင်ငွေ",
   "Message Finance": "ငွေစာရင်းဌာနသို့ စာပို့ရန်",
+  "Parcels selected": "ရွေးချယ်ထားသည့် ပါဆယ်",
+  "Select parcel": "ပါဆယ် ရွေးချယ်ရန်",
+  "Select all parcels on this page": "ဤစာမျက်နှာရှိ ပါဆယ်အားလုံးကို ရွေးချယ်ရန်",
+  "Message Finance about selected parcels": "ရွေးချယ်ထားသည့် ပါဆယ်များအတွက် ငွေစာရင်းဌာနသို့ စာပို့ရန်",
+  "Clear selection": "ရွေးချယ်မှု ရှင်းရန်",
+  "The message was not sent. Confirm all selected parcels are still pending and try again.":
+    "စာပို့၍ မရပါ။ ရွေးချယ်ထားသည့် ပါဆယ်အားလုံး စာရင်းရှင်းရန် ကျန်ရှိသေးကြောင်း စစ်ဆေးပြီး ထပ်မံကြိုးစားပါ။",
   "Send to Finance": "ငွေစာရင်းဌာနသို့ ပို့ရန်",
   "Finance": "ငွေစာရင်းဌာန",
   "Message sent to the Finance inbox.": "ငွေစာရင်းဌာနသို့ စာပို့ပြီးပါပြီ။",
