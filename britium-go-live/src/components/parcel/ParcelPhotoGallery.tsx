@@ -151,9 +151,10 @@ function MerchantMasterFilter({ value, onChange }: { value: string; onChange: (c
   );
 }
 
-export default function ParcelPhotoGallery({ initialReference = "", scope = "staff", translate = identityLabel }: {
+export default function ParcelPhotoGallery({ initialReference = "", scope = "staff", branchCode, translate = identityLabel }: {
   initialReference?: string;
   scope?: "staff" | "merchant";
+  branchCode?: string;
   translate?: Label;
 }) {
   const [draft, setDraft] = useState(() => defaultFilters(initialReference));
@@ -175,9 +176,12 @@ export default function ParcelPhotoGallery({ initialReference = "", scope = "sta
           p_kind: applied.kind || null,
           p_offset: page * batchSize,
         };
+        const staffFilters = { ...filters, p_merchant: applied.merchant.trim() || null };
         const { data, error } = scope === "merchant"
           ? await supabase.rpc("be_merchant_parcel_photos_v1", filters)
-          : await supabase.rpc("be_parcel_photo_gallery_v1", { ...filters, p_merchant: applied.merchant.trim() || null });
+          : branchCode
+            ? await supabase.rpc("be_branch_parcel_photo_gallery_v1", { ...staffFilters, p_branch: branchCode })
+            : await supabase.rpc("be_parcel_photo_gallery_v1", staffFilters);
         if (error) throw error;
         const photos = (data ?? []) as Evidence[];
         if (active) setResult({ rows: photos.slice(0, batchSize), more: photos.length > batchSize });
@@ -187,7 +191,7 @@ export default function ParcelPhotoGallery({ initialReference = "", scope = "sta
     }
     void search();
     return () => { active = false; };
-  }, [applied, page, scope]);
+  }, [applied, page, scope, branchCode]);
 
   const index = Math.min(requestedSlide, Math.max(0, (result?.rows.length ?? 1) - 1));
   const selected = result?.rows[index];

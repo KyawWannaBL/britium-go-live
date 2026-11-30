@@ -6,7 +6,7 @@ const page=read("src/pages/FinancePortalPage.tsx");
 const live=read("src/pages/EnterpriseLiveCenterPages.tsx");
 const cashier=read("src/components/finance/DailyCashierSettlementPanel.tsx");
 const events=read("src/components/finance/FinanceSettlementDayEvents.tsx");
-for(const tab of ["overview","cashier","field","cod","reports","branches","controls"]){
+for(const tab of ["overview","cashier","field","cod","income","reports","branches","photos","controls"]){
  assert.match(page,new RegExp('id:"'+tab+'"'),"Missing guided finance tab: "+tab);
  assert.match(page,new RegExp('active==="'+tab+'"'),"Finance tab must render its own content: "+tab);
 }
@@ -33,4 +33,8 @@ for(const text of ["Today","Yesterday","Last 7 days","This month"]){
 }
 assert.match(events,/renderParcelPdf/);
 assert.match(events,/downloadParcelXlsx/);
-console.log("PASS: Finance seven-tab accessible workflows, legacy actions, read-only reports, periods and exports");
+assert.match(page, /active==="photos"&&<ParcelPhotoGallery/);
+const branch = read("src/pages/BranchOfficePage.tsx");
+assert.match(branch, /<ParcelPhotoTabs label="Branch Operations"/);
+assert.match(branch, /<ParcelPhotoGallery[^>]+branchCode=\{fixedBranch\|\|branch\|\|undefined\}/);
+console.log("PASS Finance and Branch Office tabs: parcel photos, existing workflows, accessibility and exports");

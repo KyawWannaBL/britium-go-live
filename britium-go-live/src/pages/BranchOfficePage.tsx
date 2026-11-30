@@ -5,6 +5,7 @@ import { Building2, RefreshCw, Search, FileEdit, Package, Users, WalletCards, Bi
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import BranchControlWorkbench from '@/components/BranchControlWorkbench';
+import ParcelPhotoGallery, { ParcelPhotoTabs } from "@/components/parcel/ParcelPhotoGallery";
 import BranchHQIntakeWorkbench from '@/components/BranchHQIntakeWorkbench';
 import {normalizeRole} from '@/lib/portalRegistry';
 
@@ -16,6 +17,7 @@ export default function BranchOfficePage(){
   const hqIntake=enterprise||['operation-manager','operations-manager'].includes(normalizeRole(profile?.role));
   const fixedBranch=hqIntake?'':String(profile?.branch_code||"").trim().toUpperCase();
   const [branch,setBranch]=useState(fixedBranch);
+  const [viewingPhotos,setViewingPhotos]=useState(false);
   const [data,setData]=useState<any>({summary:{},branches:[],staff:[],shipments:[],amendments:[]});
   const [loading,setLoading]=useState(false);
   const [message,setMessage]=useState("");
@@ -62,6 +64,9 @@ export default function BranchOfficePage(){
       {message&&<div className="mt-4 rounded-xl border border-[#1a3a5c] bg-[#061524] p-3 text-sm font-bold text-[#f6b84b]">{message}</div>}
     </section>
 
+    <ParcelPhotoTabs label="Branch Operations" viewingPhotos={viewingPhotos} onChange={setViewingPhotos} />
+    {viewingPhotos && <ParcelPhotoGallery key={fixedBranch||branch} branchCode={fixedBranch||branch||undefined} />}
+    <div hidden={viewingPhotos} className={viewingPhotos?"hidden":"space-y-5"}>
     {['branch-manager','branch-admin','superadmin','super-admin','app-owner','sys'].includes(normalizeRole(profile?.role))&&
       <section className="rounded-3xl border border-[#1a3a5c] bg-[#0b2236] p-5">
         <h2 className="mb-3 text-lg font-bold text-[#f6b84b]">Branch team & account workspaces</h2>
@@ -102,5 +107,6 @@ export default function BranchOfficePage(){
         <div className="rounded-3xl border border-[#1a3a5c] bg-[#0b2236] p-5"><div className="flex items-center justify-between"><h2 className="font-black">My Branch Amendments</h2><span className="rounded-full bg-amber-500/10 px-3 py-1 text-xs font-black text-amber-300">{s.pending_amendments||0} pending</span></div><div className="mt-4 max-h-[320px] space-y-2 overflow-auto">{amendments.map((a:any)=><div key={a.id} className="rounded-xl bg-[#061524] p-3 text-xs"><div className="font-mono text-[#38bdf8]">{a.target_id||a.request_no||"-"}</div><div className="mt-1 text-[#8fb2c9]">{a.request_type||"AMENDMENT"} · {a.approval_status||a.status||"PENDING"}</div><div className="mt-1">{a.remarks||a.reason||"-"}</div></div>)}{!amendments.length&&<div className="p-5 text-center text-[#6f91aa]">No amendment requests.</div>}</div></div>
       </div>
     </section>
+    </div>
   </div>;
 }

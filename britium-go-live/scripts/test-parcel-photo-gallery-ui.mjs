@@ -88,4 +88,8 @@ assert.equal(calls.at(-1).name, "be_merchant_parcel_photos_v1");
 assert.equal("p_merchant" in calls.at(-1), false);
 assert.doesNotMatch(JSON.stringify(view.toJSON()), /Merchant name or code/);
 await act(async () => view.unmount());
+await act(async () => { view = Renderer.create(React.createElement(Gallery, { branchCode: "MDY" })); });
+assert.equal(calls.at(-1).name, "be_branch_parcel_photo_gallery_v1");
+assert.equal(calls.at(-1).p_branch, "MDY");
+await act(async () => view.unmount());
 console.log("PASS parcel gallery: prefilled reference, storage paths, download filename, slideshow navigation across pages");

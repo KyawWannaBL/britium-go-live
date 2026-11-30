@@ -166,6 +166,63 @@ try {
   await db.exec("reset role; set role anon;");
   await assert.rejects(dropdown, /permission denied/);
   console.log("PASS staff merchant dropdown: active master data, deduplicated labels, exact codes and role boundary");
+  await db.exec(`
+    reset role;
+    create or replace function public.be_current_role() returns text language sql stable as
+      $$select current_setting('test.role',true)$$;
+    create table public.be_employee_territory_assignments (
+      user_id uuid,active boolean,can_read boolean,scope_type text,branch_code text
+    );
+    create table public.be_branch_parcel_transfers_v1 (id uuid primary key,to_branch text);
+    create table public.be_branch_parcel_transfer_items_v1 (
+      transfer_id uuid,delivery_way_id text,received_at timestamptz
+    );
+    insert into public.be_user_account_registry values
+      ('00000000-0000-0000-0000-000000000004',true,true,'active','MDY','branch_staff'),
+      ('00000000-0000-0000-0000-000000000005',true,true,'active','YGN','finance'),
+      ('00000000-0000-0000-0000-000000000006',true,true,'active','MDY','finance'),
+      ('00000000-0000-0000-0000-000000000007',true,true,'active','MDY','branch_staff');
+    insert into public.be_employee_territory_assignments values
+      ('00000000-0000-0000-0000-000000000004',true,true,'BRANCH','MDY');
+  `);
+  const branchControls = readFileSync(new URL("../supabase/migrations/20261029125049_mandalay_branch_controls.sql", import.meta.url), "utf8");
+  await db.exec(branchControls.slice(0, branchControls.indexOf("revoke all on function public.be_branch_control_scope_v1")));
+  await db.exec(branchControls.slice(
+    branchControls.indexOf("create or replace function public.be_branch_parcel_at_v1"),
+    branchControls.indexOf("revoke all on function public.be_branch_parcel_at_v1"),
+  ));
+  await db.exec(readFileSync(new URL("../supabase/migrations/20261201053000_finance_branch_parcel_photos.sql", import.meta.url), "utf8"));
+  const branchPhotos = async (branch, reference) => (await db.query(
+    "select * from public.be_branch_parcel_photo_gallery_v1(p_branch=>$1,p_reference=>$2)", [branch,reference],
+  )).rows;
+  await db.exec("set test.uid='00000000-0000-0000-0000-000000000004'; set test.role='branch_staff'; set test.township='Hlaing'; set role authenticated;");
+  assert.ok((await branchPhotos("MDY","MDY-BATCH")).length > 0);
+  await assert.rejects(() => branchPhotos("YGN",null), /BRANCH_SCOPE_DENIED/);
+  assert.equal((await selectPhotos(null,null,null,"YGN-CANONICAL")).length, 0);
+  await db.exec(`
+    reset role;
+    insert into public.be_branch_parcel_transfers_v1 values ('10000000-0000-0000-0000-000000000001','MDY');
+    insert into public.be_branch_parcel_transfer_items_v1 values ('10000000-0000-0000-0000-000000000001','YGN-CANONICAL',null);
+    set role authenticated;
+  `);
+  assert.equal((await branchPhotos("MDY","YGN-CANONICAL")).length, 0);
+  await db.exec("reset role; update public.be_branch_parcel_transfer_items_v1 set received_at=now(); set role authenticated;");
+  assert.equal((await branchPhotos("MDY","YGN-CANONICAL")).length, 2);
+  await db.exec("set test.uid='00000000-0000-0000-0000-000000000007';");
+  await assert.rejects(() => branchPhotos("MDY",null), /BRANCH_SCOPE_DENIED/);
+  await db.exec("set test.role='finance'; set test.uid='00000000-0000-0000-0000-000000000006';");
+  assert.equal((await branchPhotos("MDY","YGN-CANONICAL")).length, 2);
+  await assert.rejects(() => branchPhotos("YGN",null), /BRANCH_SCOPE_DENIED/);
+  assert.equal((await selectPhotos(null,null,null,"unmatched")).length, 0);
+  await db.exec("set test.uid='00000000-0000-0000-0000-000000000005';");
+  assert.equal((await selectPhotos(null,null,null,"YGN-CANONICAL")).length, 2);
+  assert.ok((await selectPhotos(null,null,null,"MDY-BATCH")).length > 0);
+  assert.equal((await dropdown()).length, 2);
+  await db.exec("set test.role='merchant';");
+  await assert.rejects(() => branchPhotos("MDY",null), /PARCEL_PHOTO_ACCESS_REQUIRED/);
+  await db.exec("reset role; set role anon;");
+  await assert.rejects(() => branchPhotos("MDY",null), /permission denied/);
+  console.log("PASS Finance and Branch Office gallery: HQ oversight, branch scope, transfer receipt and restricted access");
   console.log("PASS parcel photos: access control, territorial scope, Myanmar dates, merchant/Way filters, deduplication and bounded pages");
 } finally {
   await db.close();
