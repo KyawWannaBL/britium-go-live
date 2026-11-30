@@ -48,3 +48,23 @@ body:has([data-merchant-workspace]) [data-be-content] {
   .merchant-workspace { display: block; background: white; }
   .merchant-body { padding: 0; }
 }
+
+[data-merchant-workspace] .merchant-calculator-result {
+  border: 1px solid #94b8c9;
+  border-radius: .75rem;
+  padding: 1rem;
+  background: #e5f4ef;
+  font-size: .875rem;
+}
+[data-merchant-workspace] .merchant-calculator-result[data-available="false"] {
+  border-color: #d2ac60;
+  background: #fff3d3;
+}
+[data-merchant-workspace] .merchant-calculator-result,
+[data-merchant-workspace] .merchant-calculator-result :is(h3, div, dt, dd) {
+  color: #10243a !important;
+  -webkit-text-fill-color: #10243a !important;
+}
+[data-merchant-workspace] .merchant-calculator-result h3 {
+  font-weight: 700;
+}
