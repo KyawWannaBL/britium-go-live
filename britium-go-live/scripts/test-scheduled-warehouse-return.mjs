@@ -199,6 +199,38 @@ try {
     values ('REPEAT','ATTEMPTED_FAILED',1,now()-interval '1 day');
   `);
   await db.exec(readFileSync(new URL("../supabase/migrations/20261130101500_warehouse_rescheduled_repeat_return.sql", import.meta.url), "utf8"));
+  await db.exec(`
+    alter table public.be_data_entry_parcel_details add warehouse_status text;
+    alter table public.be_wayplan_dispatch_stops add warehouse_status text, add updated_at timestamptz;
+    alter table public.be_waybill_ledger add wayplan_id text, add wayplan_status text, add warehouse_status text;
+    insert into public.be_data_entry_parcel_details(delivery_way_id,pickup_id,parcel_sequence)
+    values ('REDELIVER','P-REDELIVER',1),('RETURNED_BEFORE_CS','P-RETURNED_BEFORE_CS',1);
+    insert into public.be_warehouse_receipts_v36
+      (pickup_id,parcel_sequence,delivery_way_id,warehouse_status,receipt_method,warehouse_code)
+    select pickup_id,parcel_sequence,delivery_way_id,'WAREHOUSE_READY','SCAN','YGN-MAIN'
+    from public.be_data_entry_parcel_details where delivery_way_id in ('REDELIVER','RETURNED_BEFORE_CS');
+    insert into public.be_delivery_reschedules_v71
+      (delivery_way_id,original_way_id,status,reason_code,requested_delivery_date,requested_at,metadata)
+    select way,way,'ACTIVE','CUSTOMER_REQUESTED_RESCHEDULE',(now() at time zone 'Asia/Yangon')::date,
+      now()-interval '2 days',case when way='RETURNED_BEFORE_CS' then '{"cs_rto_pending":{}}'::jsonb end
+    from unnest(array['REDELIVER','RETURNED_BEFORE_CS']) way;
+    insert into public.be_wayplan_membership_v40(delivery_way_id,wayplan_id,membership_status)
+    select delivery_way_id,delivery_way_id||'-'||route.kind,route.state
+    from public.be_delivery_reschedules_v71
+    cross join (values ('OLD','ON_HOLD'),('NEW','READY_FOR_DISPATCH')) route(kind,state)
+    where delivery_way_id in ('REDELIVER','RETURNED_BEFORE_CS');
+    insert into public.be_wayplan_dispatch_stops
+      (delivery_way_id,wayplan_id,rider_status,stop_status,loaded_to_vehicle_at)
+    select delivery_way_id,wayplan_id,
+      case when membership_status='ON_HOLD' then 'DELIVERY_RESCHEDULED' else 'PENDING' end,
+      case when membership_status='ON_HOLD' then 'RETURN_TO_WAREHOUSE' else 'READY_FOR_DISPATCH' end,
+      now()-case when membership_status='ON_HOLD' then interval '3 days' else interval '1 day' end
+    from public.be_wayplan_membership_v40 where delivery_way_id in ('REDELIVER','RETURNED_BEFORE_CS');
+    insert into public.be_dispatch_scans_v39(delivery_way_id,wayplan_code,scan_status,scanned_at)
+    select delivery_way_id,wayplan_id,'SCANNED',loaded_to_vehicle_at
+    from public.be_wayplan_dispatch_stops where delivery_way_id in ('REDELIVER','RETURNED_BEFORE_CS');
+  `);
+  await db.exec(readFileSync(new URL("../supabase/migrations/20261130131000_cs_redelivery_after_return.sql", import.meta.url), "utf8"));
   const queryValue = async (query, params = []) => (await db.query(query, params)).rows[0].result;
   const scan = (id) => queryValue("select public.be_warehouse_return_scan_v71($1,null) as result", [id]);
   const eligible = (id) => queryValue("select public.be_delivery_schedule_allows_wayplan_v71($1) as result", [id]);
@@ -287,6 +319,35 @@ try {
   assert.equal((await confirm()).status, "RTO");
   assert.equal((await confirm()).already_confirmed, true);
   assert.equal(await queryValue("select status as result from public.be_delivery_reschedules_v71 where delivery_way_id='RELOADED'"), "CANCELLED");
+  const redelivery = (id) => queryValue(
+    "select public.be_cs_confirm_redelivery_v1($1,'CUSTOMER','Customer confirmed a new delivery date',(now() at time zone 'Asia/Yangon')::date) as result", [id]
+  );
+  await db.exec("set test.role='warehouse'");
+  await assert.rejects(redelivery("REDELIVER"), /permission is required/);
+  await assert.rejects(scan("REDELIVER"), /Delivery failure must be recorded/);
+  const alreadyReturned = await scan("RETURNED_BEFORE_CS");
+  assert.equal(alreadyReturned.scheduled_return, true);
+  await db.exec("set test.role='superadmin'");
+  for (const id of ["REDELIVER","RETURNED_BEFORE_CS"]) {
+    assert.equal((await redelivery(id)).ok,true);
+    assert.equal(await eligible(id),false);
+  }
+  await db.exec("set test.role='warehouse'");
+  await assert.rejects(
+    queryValue("select public.be_warehouse_return_scan_v71('RETURNED_BEFORE_CS',null,null,null,null,'MDY-MAIN') as result"),
+    /Use the warehouse that recorded/
+  );
+  for (const id of ["REDELIVER","RETURNED_BEFORE_CS"]) {
+    const saved = await scan(id);
+    assert.equal(saved.scheduled_return,true);
+    if(id==="RETURNED_BEFORE_CS") assert.equal(saved.return_scan_at,alreadyReturned.return_scan_at);
+    assert.equal(await eligible(id),true);
+    assert.equal((await scan(id)).duplicate_return_scan,true);
+    assert.equal((await queue()).find(row=>row.delivery_way_id===id).wayplan_eligible,true);
+    assert.equal(await queryValue("select count(*)::int as result from public.be_warehouse_receipt_events_v36 where delivery_way_id=$1",[id]),1);
+    assert.equal(await queryValue("select count(*)::int as result from public.be_delivery_attempt_state_v39 where delivery_way_id=$1",[id]),0);
+    assert.equal(await queryValue("select scan_status as result from public.be_dispatch_scans_v39 where delivery_way_id=$1 and wayplan_code=$1||'-NEW'",[id]),"REVERSED");
+  }
   console.log("PASS scheduled custody return, retry, dated Wayplan eligibility, location readiness, and role/branch guards");
 } finally {
   await db.close();

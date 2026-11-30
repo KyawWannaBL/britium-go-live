@@ -107,6 +107,9 @@ function statusColor(status?: string | null) {
 }
 
 function ConfirmParcelRto({ wayId, onConfirmed }: { wayId: string; onConfirmed: () => Promise<void> }) {
+  const [redelivery, setRedelivery] = useState(false);
+  const [deliveryDate, setDeliveryDate] = useState("");
+  const [redeliverySaved, setRedeliverySaved] = useState(false);
   const [confirmedWith, setConfirmedWith] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
@@ -115,17 +118,24 @@ function ConfirmParcelRto({ wayId, onConfirmed }: { wayId: string; onConfirmed: 
   const [awaitingWarehouse, setAwaitingWarehouse] = useState(false);
 
   async function confirm() {
-    if (saving || confirmed || !confirmedWith || note.trim().length < 12) return;
+    if (saving || confirmed || !confirmedWith || note.trim().length < 12 || (redelivery && !deliveryDate)) return;
     setSaving(true);
     setFeedback("");
+    setRedeliverySaved(false);
     try {
-      const { data, error } = await (supabase as any).rpc("be_cs_confirm_rto_v1", {
+      const { data, error } = await (supabase as any).rpc(redelivery ? "be_cs_confirm_redelivery_v1" : "be_cs_confirm_rto_v1", {
         p_way_id: wayId,
         p_confirmed_with: confirmedWith,
         p_confirmation_note: note.trim(),
+        ...(redelivery ? {p_delivery_date: deliveryDate} : {}),
       });
       if (error) throw error;
-      if (!data?.ok) throw new Error("RTO confirmation could not be saved.");
+      if (!data?.ok) throw new Error("Confirmation could not be saved.");
+      if (redelivery) {
+        setAwaitingWarehouse(false);
+        setRedeliverySaved(true);
+        return;
+      }
       if (data.status === "AWAITING_WAREHOUSE_RETURN") {
         setAwaitingWarehouse(true);
         return;
@@ -142,8 +152,16 @@ function ConfirmParcelRto({ wayId, onConfirmed }: { wayId: string; onConfirmed: 
 
   return <form onSubmit={(event) => { event.preventDefault(); void confirm(); }}
     style={{ background: C.panel, border: `1px solid ${C.border}`, borderRadius: 16, padding: 14, marginTop: 14 }}>
-    <h3 style={{ marginTop: 0 }}>Confirm Return to Merchant (RTO) / ပစ္စည်းပြန်အပ်ရန် အတည်ပြု</h3>
-    <p style={{ color: C.sub }}>Record the customer or merchant’s confirmation. A dispatched parcel can only be finalized after Warehouse scans the physical return.</p>
+    <h3 style={{ marginTop: 0 }}>{redelivery ? "Confirm redelivery" : "Confirm Return to Merchant (RTO) / ပစ္စည်းပြန်အပ်ရန် အတည်ပြု"}</h3>
+    <label style={{display:"block",marginBottom:8}}>
+      <input type="checkbox" checked={redelivery} disabled={saving || confirmed} onChange={event=>{
+        setRedelivery(event.target.checked);setConfirmedWith("");setNote("");setFeedback("");setRedeliverySaved(false);
+      }} /> Customer or merchant wants redelivery
+    </label>
+    {redelivery && <label style={{display:"block",marginBottom:8}}>Agreed delivery date
+      <input required type="date" value={deliveryDate} disabled={saving} onChange={event=>setDeliveryDate(event.target.value)} style={fieldStyle}/>
+    </label>}
+    <p style={{ color: C.sub }}>{redelivery ? "Record who confirmed redelivery and the agreed date. Warehouse verifies custody before Dispatch can replan." : "Record the customer or merchant’s confirmation. A dispatched parcel can only be finalized after Warehouse scans the physical return."}</p>
     <label style={{ display: "block", marginBottom: 8 }}>Confirmed with
       <select required value={confirmedWith} disabled={saving || confirmed} onChange={(e) => setConfirmedWith(e.target.value)} style={fieldStyle}>
         <option value="">Choose Customer or Merchant</option>
@@ -154,13 +172,14 @@ function ConfirmParcelRto({ wayId, onConfirmed }: { wayId: string; onConfirmed: 
     <label style={{ display: "block" }}>Confirmation details
       <textarea required minLength={12} maxLength={1000} rows={2} value={note}
         disabled={saving || confirmed} onChange={(e) => setNote(e.target.value)}
-        placeholder="Record who confirmed the return, when, and why" style={{ ...fieldStyle, display: "block", width: "100%" }} />
+        placeholder={redelivery ? "Record who confirmed redelivery, when, and why" : "Record who confirmed the return, when, and why"} style={{ ...fieldStyle, display: "block", width: "100%" }} />
     </label>
-    {awaitingWarehouse && <p role="status" style={{ color: C.amber }}>Cancellation recorded. Scan the physical parcel in Warehouse Return Scan, then select Confirm RTO again.</p>}
+    {redeliverySaved && <p role="status" style={{color:C.amber}}>Redelivery confirmed. Ask Warehouse to scan the physical parcel in Return Scan, then check the Wayplan queue on the agreed date.</p>}
+    {!redelivery && awaitingWarehouse && <p role="status" style={{ color: C.amber }}>Cancellation recorded. Scan the physical parcel in Warehouse Return Scan, then select Confirm RTO again.</p>}
     {feedback && <p role="alert" style={{ color: C.red }}>{feedback}</p>}
-    <button type="submit" disabled={saving || confirmed || !confirmedWith || note.trim().length < 12}
+    <button type="submit" disabled={saving || confirmed || !confirmedWith || note.trim().length < 12 || (redelivery && (!deliveryDate || redeliverySaved))}
       style={{ ...secondaryButton, marginTop: 10 }}>
-      {confirmed ? "RTO confirmed" : saving ? "Confirming…" : "Confirm RTO"}
+      {confirmed ? "RTO confirmed" : saving ? "Confirming…" : redelivery ? "Confirm redelivery" : "Confirm RTO"}
     </button>
   </form>;
 }
