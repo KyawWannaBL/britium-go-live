@@ -1,3 +1,4 @@
+import ParcelPhotoGallery, { ParcelPhotoTabs } from "@/components/parcel/ParcelPhotoGallery";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -204,6 +205,7 @@ export default function CustomerServicePortalPage() {
     rows: [],
   });
   const [query, setQuery] = useState("");
+  const [photoReference, setPhotoReference] = useState<string | null>(null);
   const [filters, setFilters] = useState(emptyWaybillFilters);
   const [appliedFilters, setAppliedFilters] = useState(emptyWaybillFilters);
   const [appliedSearch, setAppliedSearch] = useState("");
@@ -484,6 +486,8 @@ export default function CustomerServicePortalPage() {
 
   return (
     <main data-be-page="cs-portal-v41" style={{ minHeight: "100vh", background: C.bg, color: C.text, padding: 20, overflow: "auto" }}>
+      <ParcelPhotoTabs label="Parcel Support" viewingPhotos={photoReference !== null} onChange={open => setPhotoReference(open ? "" : null)} />
+      {photoReference !== null ? <ParcelPhotoGallery key={photoReference} initialReference={photoReference} /> : <>
       <section style={{ background: C.panel, border: `1px solid ${C.border}`, borderRadius: 20, padding: 18, marginBottom: 16 }}>
         <div style={{ color: C.gold, fontWeight: 900, letterSpacing: "0.2em", fontSize: 12 }}>CUSTOMER SERVICE • PARCEL SUPPORT</div>
         <h1 style={{ display: "flex", gap: 10, alignItems: "center", margin: "8px 0" }}><Headphones size={22}/> Customer Service Portal</h1>
@@ -556,6 +560,10 @@ export default function CustomerServicePortalPage() {
               setIssueType("ADDRESS_CORRECTION");
               amendmentNote.current?.focus();
             }}/>
+            {selectedWay && <button type="button" style={secondaryButton} onClick={() => {
+              closeParcel();
+              setPhotoReference(selectedWay);
+            }}>View parcel photos</button>}
             {error && <p role="alert" className="text-sm text-red-200">{error}</p>}
             {notice && <p role="status" className="text-sm text-emerald-200">{notice}</p>}
 
@@ -682,6 +690,7 @@ export default function CustomerServicePortalPage() {
           </DialogContent>
         </Dialog>
       )}
+      </>}
     </main>
   );
 }

@@ -1,4 +1,5 @@
 // @ts-nocheck
+import ParcelPhotoGallery, { ParcelPhotoTabs } from "@/components/parcel/ParcelPhotoGallery";
 import React, { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { canonicalDeliveryWayId } from "@/lib/wayId";
 import { supabase } from "@/integrations/supabase/client";
@@ -54,6 +55,7 @@ export default function WarehousePage() {
   const warehouseCode = isBranchManager ? `${String(profile?.branch_code || "").trim().toUpperCase()}-MAIN` : "YGN-MAIN";
   const isFinanceReadOnly = ["finance","finance-user","accountant"].includes(currentRole);
   const [loading, setLoading] = useState(true);
+  const [viewingPhotos, setViewingPhotos] = useState(false);
   const [showMerchantReturns,setShowMerchantReturns]=useState(false);
   const canRecordMerchantReturn = ["superadmin","super-admin","admin","operation-manager","operations-manager",
     "branch-manager","warehouse","warehouse-staff","warehouse-supervisor","warehouse-lead","sorter","supervisor"].includes(currentRole);
@@ -716,17 +718,15 @@ export default function WarehousePage() {
     URL.revokeObjectURL(url);
   };
 
-  if (loading && !rows.length) {
-    return (
-      <div className="min-h-screen bg-[#07111e] p-8 text-slate-300">
-        <Loader2 className="mr-2 inline h-5 w-5 animate-spin" />
-        Loading warehouse scan lifecycle...
-      </div>
-    );
-  }
-
   return (
     <div className="min-h-screen bg-[#07111e] p-6 text-slate-100">
+      <ParcelPhotoTabs label="Warehouse Operations" viewingPhotos={viewingPhotos} onChange={setViewingPhotos} />
+      {viewingPhotos ? <ParcelPhotoGallery /> : loading && !rows.length ? (
+        <div className="p-4 text-slate-300">
+          <Loader2 className="mr-2 inline h-5 w-5 animate-spin" />
+          Loading warehouse scan lifecycle...
+        </div>
+      ) : <>
       <div className="mb-4 flex items-center justify-between border-b border-slate-800 pb-4">
         <div className="flex items-center gap-3">
           <PackageSearch className="text-[#C09B30]" />
@@ -1299,6 +1299,7 @@ export default function WarehousePage() {
           )}
         </div>
       </section>
+      </>}
     </div>
   );
 }

@@ -1,3 +1,5 @@
+import ParcelPhotoGallery from "@/components/parcel/ParcelPhotoGallery";
+import ParcelPhotoDownloadButton from "@/components/parcel/ParcelPhotoDownloadButton";
 import { royalTariffDestinationKey } from "@/lib/royalTariffDestination";
 import { persistDataEntryDrafts } from "@/lib/persistDataEntryDrafts";
 import PickupPhotoPolicyControl from "@/components/PickupPhotoPolicyControl";
@@ -914,6 +916,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, updateRow, calcula
                             <button type="button" aria-label="Rotate Left" onClick={() => setPhotoRotation((v) => v - 90)} className="rounded-lg border border-[#2a5272] px-3 py-2 text-[11px] font-black text-white">↺ 90°</button>
                             <button type="button" aria-label="Rotate Right" onClick={() => setPhotoRotation((v) => v + 90)} className="rounded-lg border border-[#2a5272] px-3 py-2 text-[11px] font-black text-white">90° ↻</button>
                             <button type="button" onClick={() => { setPhotoZoom(1); setPhotoRotation(0); }} className="rounded-lg border border-[#2a5272] px-3 py-2 text-[11px] font-bold text-white">Reset</button>
+                            <ParcelPhotoDownloadButton key={row.proof_url} reference={row.proof_url} filename={`${row.delivery_way_id || row.pickup_id}-${row.parcel_sequence}-pickup`} />
                             <button type="button" onClick={() => { setPhotoPreviewOpen(false); setPhotoRotation(0); }} className="rounded-lg bg-[#f6b84b] px-3 py-2 text-[11px] font-black text-[#061524]">Close</button>
                           </div>
                         </div>
@@ -1553,7 +1556,7 @@ export default function DataEntryFinancialV2Page() {
   const [mutationMode,setMutationMode]=useState("MUTATION_SHADOW");
   const [pickups,setPickups]=useState<Pickup[]>([]);
   const [selectedPickupId,setSelectedPickupId]=useState("");
-  const [dataEntryTab,setDataEntryTab]=useState<"ENTRY"|"STAFF_PROGRESS"|"RECONCILIATION"|"DATA_TOOLS">("ENTRY");
+  const [dataEntryTab,setDataEntryTab]=useState<"ENTRY"|"STAFF_PROGRESS"|"RECONCILIATION"|"DATA_TOOLS"|"PHOTOS">("ENTRY");
   const [toolDrawer,setToolDrawer]=useState<"BATCH"|"CONTRACT"|"EXPORT"|null>(null);
   const [rows,setRows]=useState<ParcelRow[]>([]);
   const [photoRequired,setPhotoRequired]=useState(true);
@@ -3878,7 +3881,7 @@ export default function DataEntryFinancialV2Page() {
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#fbbf24] text-xs font-black text-[#06101e]">BE</span>
             <div className="mr-2 min-w-0"><div className="text-[10px] font-black tracking-wide text-[#fbbf24]">FINANCIAL V2 <span className="ml-1 rounded bg-emerald-500/20 px-1 text-emerald-300">{mutationMode==="ACTIVE"?"ACTIVE":"SHADOW"}</span></div><div className="max-w-44 truncate text-[10px] font-bold">Pickup စာရင်းသွင်းခြင်းနှင့် ငွေရှင်းတမ်း</div></div>
             <nav role="tablist" aria-label="Data Entry workspace tabs" className="flex max-w-full gap-1 overflow-x-auto rounded-lg border border-slate-700 bg-[#06101e] p-1">
-              {([{key:"ENTRY",label:"Parcel Registration"},{key:"STAFF_PROGRESS",label:"Staff Progress"},{key:"RECONCILIATION",label:"Reconciliation"},{key:"DATA_TOOLS",label:"Data Tools"}] as const).map(t=><button key={t.key} type="button" role="tab" aria-selected={dataEntryTab===t.key} className={`shrink-0 rounded-md px-2.5 py-2 text-[11px] font-extrabold ${dataEntryTab===t.key?"bg-[#fbbf24] text-[#06101e]":"text-slate-300 hover:bg-[#112240]"}`} onClick={()=>{setDataEntryTab(t.key);setToolDrawer(null);if(t.key==="STAFF_PROGRESS")void loadStaffProgress(progressDate);}}>{t.label}</button>)}
+              {([{key:"ENTRY",label:"Parcel Registration"},{key:"STAFF_PROGRESS",label:"Staff Progress"},{key:"RECONCILIATION",label:"Reconciliation"},{key:"DATA_TOOLS",label:"Data Tools"},{key:"PHOTOS",label:"Parcel Photos"}] as const).map(t=><button key={t.key} type="button" role="tab" aria-selected={dataEntryTab===t.key} className={`shrink-0 rounded-md px-2.5 py-2 text-[11px] font-extrabold ${dataEntryTab===t.key?"bg-[#fbbf24] text-[#06101e]":"text-slate-300 hover:bg-[#112240]"}`} onClick={()=>{setDataEntryTab(t.key);setToolDrawer(null);if(t.key==="STAFF_PROGRESS")void loadStaffProgress(progressDate);}}>{t.label}</button>)}
             </nav>
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -3916,6 +3919,7 @@ export default function DataEntryFinancialV2Page() {
         :null}
 
         
+        {dataEntryTab==="PHOTOS" && <div role="tabpanel" aria-label="Parcel Photos"><ParcelPhotoGallery /></div>}
         {dataEntryTab==="RECONCILIATION"?<section role="tabpanel" aria-label="Pickup Reconciliation" className="mx-auto max-w-6xl space-y-4 rounded-xl border border-[#1a3a5c] bg-[#0a192f] p-4">
           <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-black">Pickup Reconciliation &amp; Cash Settlement</h2><p className="text-xs text-slate-400">Operational readiness based on current loaded pickup. Financial confirmation remains backend-authoritative.</p></div><button className="rounded-lg bg-[#fbbf24] px-3 py-2 text-xs font-black text-[#06101e]" onClick={()=>setDataEntryTab("ENTRY")}>Back to Parcel Registration</button></div>
           <div className="grid gap-3 sm:grid-cols-3"><div className={serverClass}>Registered parcels <b className="block text-2xl text-emerald-300">{rows.filter(r=>r.saved).length}/{rows.length}</b></div><div className={serverClass}>Unresolved / pending <b className="block text-2xl text-amber-300">{rows.filter(r=>!r.saved).length}</b></div><div className={serverClass}>Location review <b className="block text-2xl text-sky-300">{consolidatedLocationReviewRows.length}</b></div></div>
