@@ -15,9 +15,12 @@ const photos = Array.from({ length: 21 }, (_, i) => ({
   photo_ref: "rider-proofs/parcel-" + (i + 1) + ".jpg", way_id: "WAY-" + (i + 1), merchant_name: "Test Shop",
 }));
 const supabase = {
-  async rpc(name, args) {
+  rpc(name, args) {
     calls.push({ name, ...args });
-    return { data: photos.slice(args.p_offset), error: null };
+    if (name === "be_parcel_photo_merchant_options_v1") return { async abortSignal() {
+      return { data: [{ merchant_code: "KSC", merchant_name: "KS Cosmetics" }], error: null };
+    } };
+    return Promise.resolve({ data: photos.slice(args.p_offset), error: null });
   },
   storage: {
     from(bucket) {
@@ -38,7 +41,7 @@ function load(path, dependencies) {
     createElement() { return { click() { downloads.push(this.download); }, remove() {} }; },
   };
   runInNewContext(code, {
-    module, exports: module.exports, URL, Blob, fetch, document,
+    module, exports: module.exports, URL, Blob, fetch, document, AbortController,
     window: { setTimeout: () => 1, clearTimeout() {} },
     require: id => dependencies[id] ?? require(id),
   });
@@ -58,8 +61,8 @@ const Gallery = load("src/components/parcel/ParcelPhotoGallery.tsx", {
 }).default;
 let view;
 await act(async () => { view = Renderer.create(React.createElement(Gallery, { initialReference: "WAY" })); });
-assert.equal(calls[0].p_reference, "WAY");
-assert.equal(calls[0].p_from, null);
+assert.equal(calls.find(call => call.name === "be_parcel_photo_gallery_v1").p_reference, "WAY");
+assert.equal(calls.find(call => call.name === "be_parcel_photo_gallery_v1").p_from, null);
 assert.equal(files[0][1], "parcel-1.jpg");
 assert.match(JSON.stringify(view.toJSON()), /Photo viewer.*Download photo/);
 const download = view.root.findAllByType("button").find(button => button.props.children.includes("Download photo"));
@@ -70,9 +73,17 @@ const next = view.root.findAllByType("button").find(button => button.props.child
 await act(async () => next.props.onClick());
 assert.equal(calls.at(-1).p_offset, 20);
 assert.equal(files.at(-1)[1], "parcel-21.jpg");
+const merchantSelect = view.root.findAllByType("select").find(select => select.findAllByType("option").some(option => option.props.value === "KSC"));
+assert.match(merchantSelect.findAllByType("option").find(option => option.props.value === "KSC").props.children.join(""), /KSC.*KS Cosmetics/);
+await act(async () => merchantSelect.props.onChange({ target: { value: "KSC" } }));
+await act(async () => view.root.findByType("form").props.onSubmit({ preventDefault() {} }));
+assert.equal(calls.at(-1).p_merchant, "KSC");
+assert.equal(calls.at(-1).p_offset, 0);
 await act(async () => view.unmount());
-assert.equal(calls[0].name, "be_parcel_photo_gallery_v1");
+assert.ok(calls.some(call => call.name === "be_parcel_photo_merchant_options_v1"));
+const callsBeforeMerchantGallery = calls.length;
 await act(async () => { view = Renderer.create(React.createElement(Gallery, { initialReference: "WAY", scope: "merchant" })); });
+assert.deepEqual(calls.slice(callsBeforeMerchantGallery).map(call => call.name), ["be_merchant_parcel_photos_v1"]);
 assert.equal(calls.at(-1).name, "be_merchant_parcel_photos_v1");
 assert.equal("p_merchant" in calls.at(-1), false);
 assert.doesNotMatch(JSON.stringify(view.toJSON()), /Merchant name or code/);

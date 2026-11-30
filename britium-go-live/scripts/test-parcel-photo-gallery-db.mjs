@@ -139,6 +139,33 @@ try {
   await db.exec("reset role; set role anon;");
   await assert.rejects(() => merchantPhotos(), /permission denied/);
   console.log("PASS merchant gallery: verified accounts, consolidated pickup ownership, cross-merchant denial and ambiguous delivery rejection");
+  await db.exec(`
+    reset role;
+    create table public.merchant_master (
+      merchant_code text, merchant_id text, merchant_name text, business_name text, sender_name text,
+      updated_at timestamptz, is_active boolean, active boolean, is_deleted boolean,
+      status text, merchant_status text, account_status text
+    );
+    insert into public.merchant_master (merchant_code,merchant_name,is_active,updated_at) values
+      ('ORG','Original Shop',true,'2026-11-30'),('org','Old name',true,'2026-11-01'),
+      ('MDS','Mandalay Shop',true,'2026-11-30'),('HID','Inactive merchant',false,'2026-11-30');
+    update public.be_portal_pickup_requests set merchant_name='ORG Reseller' where pickup_id='MDY-BATCH';
+  `);
+  await db.exec(readFileSync(new URL("../supabase/migrations/20261201043000_parcel_photo_merchant_master.sql", import.meta.url), "utf8"));
+  const dropdown = async () => (await db.query("select * from public.be_parcel_photo_merchant_options_v1()")).rows;
+  await db.exec("set test.role='superadmin'; set role authenticated;");
+  assert.deepEqual(await dropdown(), [
+    {merchant_code:"MDS",merchant_name:"Mandalay Shop"}, {merchant_code:"ORG",merchant_name:"Original Shop"},
+  ]);
+  const exact = await selectPhotos(null, null, "org");
+  assert.equal(exact.length, 2);
+  assert.ok(exact.every(photo => photo.merchant_code === "ORG" && photo.way_id === "YGN-CANONICAL"));
+  assert.equal((await selectPhotos(null, null, "OR")).length, 0);
+  await db.exec("set test.role='merchant';");
+  await assert.rejects(dropdown, /PARCEL_PHOTO_ACCESS_REQUIRED/);
+  await db.exec("reset role; set role anon;");
+  await assert.rejects(dropdown, /permission denied/);
+  console.log("PASS staff merchant dropdown: active master data, deduplicated labels, exact codes and role boundary");
   console.log("PASS parcel photos: access control, territorial scope, Myanmar dates, merchant/Way filters, deduplication and bounded pages");
 } finally {
   await db.close();

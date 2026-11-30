@@ -110,6 +110,47 @@ function PhotoSlide({ evidence, onStep, previous, next, playing, translate }: {
   );
 }
 
+type MerchantOption = { merchant_code: string; merchant_name: string };
+
+function MerchantMasterFilter({ value, onChange }: { value: string; onChange: (code: string) => void }) {
+  const [options, setOptions] = useState<MerchantOption[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const { data, error } = await supabase.rpc("be_parcel_photo_merchant_options_v1").abortSignal(controller.signal);
+        if (error) throw error;
+        if (!controller.signal.aborted) setOptions((data ?? []) as MerchantOption[]);
+      } catch {
+        if (!controller.signal.aborted) setFailed(true);
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [retry]);
+
+  return (
+    <div className="min-w-0">
+      <label className="block text-sm">Merchant name or code
+        <select className={field} value={value} onChange={event => onChange(event.target.value)} disabled={!options}>
+          <option value="">All merchants</option>
+          {options?.map(({ merchant_code, merchant_name }) => (
+            <option value={merchant_code} key={merchant_code}>{merchant_code} · {merchant_name}</option>
+          ))}
+        </select>
+      </label>
+      {!options && !failed && <span role="status" className="text-xs text-slate-300">Loading merchant list…</span>}
+      {failed && <p role="alert" className="text-xs text-amber-200">Merchant list could not be loaded.{" "}
+        <button className="underline" type="button" onClick={() => { setFailed(false); setRetry(n => n + 1); }}>Retry</button>
+      </p>}
+      {options?.length === 0 && <p className="text-xs text-slate-300">No active merchants in Master Data.</p>}
+    </div>
+  );
+}
+
 export default function ParcelPhotoGallery({ initialReference = "", scope = "staff", translate = identityLabel }: {
   initialReference?: string;
   scope?: "staff" | "merchant";
@@ -180,7 +221,7 @@ export default function ParcelPhotoGallery({ initialReference = "", scope = "sta
       <form className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" onSubmit={event => { event.preventDefault(); apply(draft); }}>
         <label className="text-sm">{translate("Photo from")} <input type="date" className={field} value={draft.from} max={draft.through || undefined} onChange={event => setDraft({ ...draft, from: event.target.value })}/></label>
         <label className="text-sm">{translate("Photo through")} <input type="date" className={field} value={draft.through} min={draft.from || undefined} onChange={event => setDraft({ ...draft, through: event.target.value })}/></label>
-        {scope === "staff" && <label className="text-sm">Merchant name or code <input className={field} value={draft.merchant} maxLength={150} onChange={event => setDraft({ ...draft, merchant: event.target.value })}/></label>}
+        {scope === "staff" && <MerchantMasterFilter value={draft.merchant} onChange={merchant => setDraft({ ...draft, merchant })} />}
         <label className="text-sm">{translate("Way ID or Pickup ID")} <input className={field} value={draft.reference} maxLength={100} onChange={event => setDraft({ ...draft, reference: event.target.value })}/></label>
         <label className="text-sm">{translate("Photo type")} <select className={field} value={draft.kind} onChange={event => setDraft({ ...draft, kind: event.target.value })}>
           <option value="">{translate("All types")}</option><option value="PICKUP">{translate("Pickup photo")}</option><option value="DELIVERY">{translate("Delivery proof")}</option>
