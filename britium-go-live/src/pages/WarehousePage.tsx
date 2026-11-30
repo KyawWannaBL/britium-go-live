@@ -335,7 +335,9 @@ export default function WarehousePage() {
         kind === "return"
           ? data.scheduled_return
             ? `Scheduled Return Scan ${data.duplicate_return_scan ? "already recorded" : "saved"} for ${displayId}. Delivery date: ${data.requested_delivery_date} (Myanmar time).`
-            : `Return Scan ${data.physical_return_scan_number || data.attempt_count || ""} saved for ${displayId}. ${data.rto ? "Explicit RTO state confirmed." : (data.next_attempt_priority ? "Parcel is returned and prioritized for the next Wayplan." : "Third physical return recorded; Operations review is required before any RTO decision.")}`
+            : data.duplicate_return_scan
+              ? `Return Scan ${data.physical_return_scan_number || data.attempt_count || ""} already recorded for ${displayId}. No new scan was saved.`
+              : `Return Scan ${data.physical_return_scan_number || data.attempt_count || ""} saved for ${displayId}. ${data.rto ? "Explicit RTO state confirmed." : (data.next_attempt_priority ? "Parcel is returned and prioritized for the next Wayplan." : "Third physical return recorded; Operations review is required before any RTO decision.")}`
           : `${kind.toUpperCase()} scan saved for ${displayId}.`,
         false
       );

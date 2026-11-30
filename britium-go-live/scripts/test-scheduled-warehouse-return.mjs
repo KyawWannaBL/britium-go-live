@@ -169,6 +169,36 @@ try {
   const confirmedRtoSql = readFileSync(new URL("../sql/candidates/20261128140000_cs_confirmed_rto.sql", import.meta.url), "utf8");
   await db.exec(confirmedRtoSql.split(/create or replace view/i)[0]);
   await db.exec(readFileSync(new URL("../supabase/migrations/20261130100300_cs_rto_rescheduled_return.sql", import.meta.url), "utf8"));
+  await db.exec(`
+    alter table public.be_wayplan_dispatch_stops add rider_action_at timestamptz;
+    alter table public.be_warehouse_return_scans_v39 add attempt_number integer;
+    create table public.be_delivery_attempt_events_v39 (
+      delivery_way_id text, result_status text, attempt_number integer, created_at timestamptz
+    );
+    insert into public.be_data_entry_parcel_details(delivery_way_id,pickup_id,parcel_sequence,parcel_status)
+    values ('REPEAT','P-REPEAT',1,'registered');
+    insert into public.be_warehouse_receipts_v36
+      (pickup_id,parcel_sequence,delivery_way_id,warehouse_status,receipt_method,warehouse_code)
+    values ('P-REPEAT',1,'REPEAT','WAREHOUSE_READY','RETURN_SCAN','YGN-MAIN');
+    insert into public.be_delivery_reschedules_v71
+      (delivery_way_id,original_way_id,status,reason_code,requested_delivery_date,requested_at)
+    values ('REPEAT','REPEAT','ACTIVE','CUSTOMER_REQUESTED_RESCHEDULE',
+            (now() at time zone 'Asia/Yangon')::date,now()-interval '3 days');
+    insert into public.be_warehouse_return_scans_v39(delivery_way_id,scanned_at,attempt_number)
+    values ('REPEAT',now()-interval '4 days',1);
+    insert into public.be_wayplan_membership_v40(delivery_way_id,wayplan_id,membership_status)
+    values ('REPEAT','WP-REPEAT','COMPLETED');
+    insert into public.be_wayplan_dispatch_stops
+      (delivery_way_id,wayplan_id,rider_status,stop_status,loaded_to_vehicle_at,rider_action_at)
+    values ('REPEAT','WP-REPEAT','DELIVERY_FAILED','FAILED_DELIVERY',now()-interval '2 days',now()-interval '25 hours');
+    insert into public.be_dispatch_scans_v39(delivery_way_id,wayplan_code,scan_status,scanned_at)
+    select delivery_way_id,wayplan_id,'REVERSED',loaded_to_vehicle_at from public.be_wayplan_dispatch_stops
+    where delivery_way_id='REPEAT';
+    insert into public.be_delivery_attempt_state_v39
+      (delivery_way_id,last_status,consecutive_failures,last_failure_at)
+    values ('REPEAT','ATTEMPTED_FAILED',1,now()-interval '1 day');
+  `);
+  await db.exec(readFileSync(new URL("../supabase/migrations/20261130101500_warehouse_rescheduled_repeat_return.sql", import.meta.url), "utf8"));
   const queryValue = async (query, params = []) => (await db.query(query, params)).rows[0].result;
   const scan = (id) => queryValue("select public.be_warehouse_return_scan_v71($1,null) as result", [id]);
   const eligible = (id) => queryValue("select public.be_delivery_schedule_allows_wayplan_v71($1) as result", [id]);
@@ -215,6 +245,27 @@ try {
   assert.equal(await queryValue("select count(*)::int as result from public.be_delivery_attempt_state_v39 where delivery_way_id='DUE'"), 0);
   assert.equal(await queryValue("select count(*)::int as result from public.be_warehouse_return_scans_v39 where delivery_way_id='DUE'"), 0);
   await db.exec("set test.role='warehouse'");
+  assert.equal(await eligible("REPEAT"), false);
+  assert.equal((await warehouseRow("REPEAT")).scheduled_return_pending, true);
+  await assert.rejects(scan("REPEAT"), /Delivery failure must be recorded/);
+  await db.exec(`
+    insert into public.be_delivery_attempt_events_v39
+    select delivery_way_id,last_status,consecutive_failures,last_failure_at
+    from public.be_delivery_attempt_state_v39 where delivery_way_id='REPEAT';
+  `);
+  await assert.rejects(
+    queryValue("select public.be_warehouse_return_scan_v71('REPEAT',null,null,null,null,'MDY-MAIN') as result"),
+    /verified Warehouse receipt/
+  );
+  const repeatReturn = await scan("REPEAT");
+  assert.equal(repeatReturn.scheduled_return, true);
+  assert.equal((await scan("REPEAT")).return_scan_at, repeatReturn.return_scan_at);
+  assert.equal((await scan("REPEAT")).duplicate_return_scan, true);
+  assert.equal((await warehouseRow("REPEAT")).scheduled_return_pending, false);
+  assert.equal((await warehouseRow("REPEAT")).dispatch_workflow_stage, "RETURNED_WAITING_REPLAN");
+  assert.equal(await eligible("REPEAT"), true);
+  assert.equal(await queryValue("select count(*)::int as result from public.be_warehouse_return_scans_v39 where delivery_way_id='REPEAT'"), 1);
+  assert.equal(await queryValue("select count(*)::int as result from public.be_warehouse_receipt_events_v36 where delivery_way_id='REPEAT'"), 1);
   assert.equal((await queue()).find(row => row.delivery_way_id === "RELOADED").wayplan_eligible, false);
   await assert.rejects(scan("RELOADED"), /Delivery failure must be recorded/);
   await db.exec("set test.role='superadmin'");
