@@ -14,6 +14,9 @@ type Evidence = {
   merchant_name: string | null;
   merchant_code: string | null;
 };
+type Label = (value: string) => string;
+const identityLabel: Label = value => value;
+
 type Filters = { from: string; through: string; merchant: string; reference: string; kind: string };
 
 const batchSize = 20;
@@ -43,12 +46,13 @@ export function ParcelPhotoTabs({ label, viewingPhotos, onChange }: {
   );
 }
 
-function PhotoSlide({ evidence, onStep, previous, next, playing }: {
+function PhotoSlide({ evidence, onStep, previous, next, playing, translate }: {
   evidence: Evidence;
   onStep: (direction: number) => void;
   previous: boolean;
   next: boolean;
   playing: boolean;
+  translate: Label;
 }) {
   const [state, setState] = useState<{ url: string; photo: Awaited<ReturnType<typeof loadParcelPhoto>> } | null>(null);
   const [error, setError] = useState("");
@@ -74,7 +78,7 @@ function PhotoSlide({ evidence, onStep, previous, next, playing }: {
   }, [playing, next, state, error, onStep]);
 
   const reference = evidence.way_id ?? evidence.pickup_id ?? "Parcel";
-  const label = evidence.evidence_kind === "PICKUP" ? "Pickup photo" : "Delivery proof";
+  const label = translate(evidence.evidence_kind === "PICKUP" ? "Pickup photo" : "Delivery proof");
 
   return (
     <figure className="min-w-0 rounded-xl border border-slate-700 bg-[#081729]">
@@ -87,8 +91,8 @@ function PhotoSlide({ evidence, onStep, previous, next, playing }: {
         }}
       >
         {state && !error && <img src={state.url} alt={`${label} · ${reference}`} className="max-h-[61vh] w-full object-contain" onError={() => setError("This image format cannot be previewed in this browser.")}/>}
-        {!state && !error && <p role="status">Loading photo…</p>}
-        {error && <p role="alert" className="text-sm text-amber-200">{error} {!state && <button className="underline" type="button" onClick={() => { setError(""); setRetry(value => value + 1); }}>Retry</button>}</p>}
+        {!state && !error && <p role="status">{translate("Loading photo…")}</p>}
+        {error && <p role="alert" className="text-sm text-amber-200">{translate(error)} {!state && <button className="underline" type="button" onClick={() => { setError(""); setRetry(value => value + 1); }}>{translate("Retry")}</button>}</p>}
       </div>
       <figcaption className="flex flex-wrap items-center justify-between gap-3 p-4">
         <div className="min-w-0">
@@ -100,13 +104,17 @@ function PhotoSlide({ evidence, onStep, previous, next, playing }: {
         </div>
         <button type="button" className={button} disabled={!state} onClick={() => {
           if (state) saveParcelPhoto(state.photo, [reference, evidence.parcel_sequence, evidence.evidence_kind.toLowerCase(), evidence.photo_id.split(":").pop()].filter(Boolean).join("-"));
-        }}><Download size={16}/> Download photo</button>
+        }}><Download size={16}/> {translate("Download photo")}</button>
       </figcaption>
     </figure>
   );
 }
 
-export default function ParcelPhotoGallery({ initialReference = "" }: { initialReference?: string }) {
+export default function ParcelPhotoGallery({ initialReference = "", scope = "staff", translate = identityLabel }: {
+  initialReference?: string;
+  scope?: "staff" | "merchant";
+  translate?: Label;
+}) {
   const [draft, setDraft] = useState(() => defaultFilters(initialReference));
   const [applied, setApplied] = useState(draft);
   const [page, setPage] = useState(0);
@@ -119,24 +127,26 @@ export default function ParcelPhotoGallery({ initialReference = "" }: { initialR
     let active = true;
     async function search() {
       try {
-        const { data, error } = await supabase.rpc("be_parcel_photo_gallery_v1", {
+        const filters = {
           p_from: applied.from || null,
           p_through: applied.through || null,
-          p_merchant: applied.merchant.trim() || null,
           p_reference: applied.reference.trim() || null,
           p_kind: applied.kind || null,
           p_offset: page * batchSize,
-        });
+        };
+        const { data, error } = scope === "merchant"
+          ? await supabase.rpc("be_merchant_parcel_photos_v1", filters)
+          : await supabase.rpc("be_parcel_photo_gallery_v1", { ...filters, p_merchant: applied.merchant.trim() || null });
         if (error) throw error;
         const photos = (data ?? []) as Evidence[];
         if (active) setResult({ rows: photos.slice(0, batchSize), more: photos.length > batchSize });
       } catch {
-        if (active) setError("Photos could not be loaded. Check your staff access or try again.");
+        if (active) setError("Photos could not be loaded. Try again.");
       }
     }
     void search();
     return () => { active = false; };
-  }, [applied, page]);
+  }, [applied, page, scope]);
 
   const index = Math.min(requestedSlide, Math.max(0, (result?.rows.length ?? 1) - 1));
   const selected = result?.rows[index];
@@ -166,43 +176,43 @@ export default function ParcelPhotoGallery({ initialReference = "" }: { initialR
 
   return (
     <section aria-label="Parcel Photos" className="space-y-4 rounded-2xl border border-slate-700 bg-[#0b2236] p-4 text-slate-100">
-      <h2 className="text-xl font-bold">Parcel Photos <span className="text-base font-normal text-slate-300">ပါဆယ်ဓာတ်ပုံများ</span></h2>
+      <h2 className="text-xl font-bold">{translate("Parcel Photos")}</h2>
       <form className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" onSubmit={event => { event.preventDefault(); apply(draft); }}>
-        <label className="text-sm">Photo from <input type="date" className={field} value={draft.from} max={draft.through || undefined} onChange={event => setDraft({ ...draft, from: event.target.value })}/></label>
-        <label className="text-sm">Photo through <input type="date" className={field} value={draft.through} min={draft.from || undefined} onChange={event => setDraft({ ...draft, through: event.target.value })}/></label>
-        <label className="text-sm">Merchant name or code <input className={field} value={draft.merchant} maxLength={150} onChange={event => setDraft({ ...draft, merchant: event.target.value })}/></label>
-        <label className="text-sm">Way ID or Pickup ID <input className={field} value={draft.reference} maxLength={100} onChange={event => setDraft({ ...draft, reference: event.target.value })}/></label>
-        <label className="text-sm">Photo type <select className={field} value={draft.kind} onChange={event => setDraft({ ...draft, kind: event.target.value })}>
-          <option value="">All types</option><option value="PICKUP">Pickup photo</option><option value="DELIVERY">Delivery proof</option>
+        <label className="text-sm">{translate("Photo from")} <input type="date" className={field} value={draft.from} max={draft.through || undefined} onChange={event => setDraft({ ...draft, from: event.target.value })}/></label>
+        <label className="text-sm">{translate("Photo through")} <input type="date" className={field} value={draft.through} min={draft.from || undefined} onChange={event => setDraft({ ...draft, through: event.target.value })}/></label>
+        {scope === "staff" && <label className="text-sm">Merchant name or code <input className={field} value={draft.merchant} maxLength={150} onChange={event => setDraft({ ...draft, merchant: event.target.value })}/></label>}
+        <label className="text-sm">{translate("Way ID or Pickup ID")} <input className={field} value={draft.reference} maxLength={100} onChange={event => setDraft({ ...draft, reference: event.target.value })}/></label>
+        <label className="text-sm">{translate("Photo type")} <select className={field} value={draft.kind} onChange={event => setDraft({ ...draft, kind: event.target.value })}>
+          <option value="">{translate("All types")}</option><option value="PICKUP">{translate("Pickup photo")}</option><option value="DELIVERY">{translate("Delivery proof")}</option>
         </select></label>
         <div className="col-span-full flex flex-wrap gap-2">
-          <button className="rounded-lg bg-amber-400 px-4 py-2 font-bold text-slate-950" type="submit">Apply filters</button>
-          <button className={button} type="button" onClick={() => { const all = { from: "", through: "", merchant: "", reference: "", kind: "" }; setDraft(all); apply(all); }}>Clear filters</button>
+          <button className="rounded-lg bg-amber-400 px-4 py-2 font-bold text-slate-950" type="submit">{translate("Apply filters")}</button>
+          <button className={button} type="button" onClick={() => { const all = { from: "", through: "", merchant: "", reference: "", kind: "" }; setDraft(all); apply(all); }}>{translate("Clear filters")}</button>
         </div>
       </form>
 
-      {!result && !error && <p role="status">Loading photos…</p>}
-      {error && <p role="alert" className="text-amber-200">{error} <button className="underline" type="button" onClick={() => { setError(""); setApplied({ ...applied }); }}>Retry</button></p>}
-      {result && !selected && <p role="status">No photos match these filters.</p>}
+      {!result && !error && <p role="status">{translate("Loading photos…")}</p>}
+      {error && <p role="alert" className="text-amber-200">{translate(error)} <button className="underline" type="button" onClick={() => { setError(""); setApplied({ ...applied }); }}>{translate("Retry")}</button></p>}
+      {result && !selected && <p role="status">{translate("No photos match these filters.")}</p>}
       {selected && result && <>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span aria-live="polite" className="text-sm text-slate-300">Photo {page * batchSize + index + 1}</span>
+          <span aria-live="polite" className="text-sm text-slate-300">{translate("Photo")} {page * batchSize + index + 1}</span>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={button} disabled={!previous} onClick={() => { setPlaying(false); step(-1); }}><ChevronLeft size={16}/> Previous</button>
-            <button type="button" className={button} disabled={!next} onClick={() => { setPlaying(false); step(1); }}>Next <ChevronRight size={16}/></button>
+            <button type="button" className={button} disabled={!previous} onClick={() => { setPlaying(false); step(-1); }}><ChevronLeft size={16}/> {translate("Previous")}</button>
+            <button type="button" className={button} disabled={!next} onClick={() => { setPlaying(false); step(1); }}>{translate("Next")} <ChevronRight size={16}/></button>
             <button type="button" className={button} disabled={!next} onClick={() => setPlaying(!slideshowRunning)}>
-              {slideshowRunning ? <Pause size={16}/> : <Play size={16}/>} {slideshowRunning ? "Pause slideshow" : "Play slideshow"}
+              {slideshowRunning ? <Pause size={16}/> : <Play size={16}/>} {translate(slideshowRunning ? "Pause slideshow" : "Play slideshow")}
             </button>
           </div>
         </div>
         <div className="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1fr)_15rem]">
-          <PhotoSlide key={selected.photo_id} evidence={selected} onStep={step} previous={previous} next={next} playing={slideshowRunning}/>
+          <PhotoSlide key={selected.photo_id} evidence={selected} onStep={step} previous={previous} next={next} playing={slideshowRunning} translate={translate}/>
           <ol aria-label="Photos on this page" className="max-h-[30rem] space-y-1 overflow-y-auto rounded-xl bg-[#071524] p-2">
             {result.rows.map((photo, i) => <li key={photo.photo_id}>
               <button type="button" aria-current={i === index ? "true" : undefined} onClick={() => { setRequestedSlide(i); setPlaying(false); }}
                 className={`w-full rounded-lg px-3 py-2 text-left text-sm [overflow-wrap:anywhere] ${i === index ? "bg-amber-400 text-slate-950" : "hover:bg-sky-950"}`}>
                 <strong>{photo.way_id ?? photo.pickup_id ?? "Parcel photo"}</strong>
-                <span className="block text-xs">{photo.evidence_kind === "PICKUP" ? "Pickup" : "Delivery"} · {localTime.format(new Date(photo.photo_at))}</span>
+                <span className="block text-xs">{translate(photo.evidence_kind === "PICKUP" ? "Pickup" : "Delivery")} · {localTime.format(new Date(photo.photo_at))}</span>
               </button>
             </li>)}
           </ol>

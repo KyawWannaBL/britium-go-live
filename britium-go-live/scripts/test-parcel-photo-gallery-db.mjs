@@ -96,6 +96,49 @@ try {
   await db.exec("reset role; set role anon;");
   await assert.rejects(() => selectPhotos(), /permission denied/);
 
+  await db.exec(`
+    reset role;
+    create schema private;
+    create table private.be_merchant_photo_test_accounts (user_id uuid, merchant_code text);
+    insert into private.be_merchant_photo_test_accounts values
+      ('00000000-0000-0000-0000-000000000001','ORG'),
+      ('00000000-0000-0000-0000-000000000002','MDS');
+    create function private.be_merchant_portal_identity_v2() returns jsonb language plpgsql stable as $$
+    declare code text;
+    begin
+      select a.merchant_code into code from private.be_merchant_photo_test_accounts a where a.user_id=auth.uid();
+      if not found then raise exception 'An active merchant login is required.' using errcode='42501'; end if;
+      return jsonb_build_object('merchant_code',code,'merchant_name',code);
+    end $$;
+    create table private.be_merchant_shipments_v2 (delivery_way_id text,pickup_id text,waybill_no text,merchant_code text);
+    insert into private.be_merchant_shipments_v2 values
+      ('YGN-CANONICAL','YGN-BATCH','BILL-1','ORG'),('MDY-ONLY','MDY-BATCH','BILL-2','MDS'),
+      ('SHARED-WAY','MDY-BATCH','BILL-3','MDS'),('SHARED-WAY','YGN-BATCH','BILL-4','ORG');
+    update public.be_data_entry_parcel_details set merchant_id='ORG' where delivery_way_id='YGN-CANONICAL';
+    update public.be_pickup_parcel_verifications set merchant_code=case pickup_id when 'MDY-BATCH' then 'MDS' else 'BBB' end;
+    insert into public.be_wayplan_dispatch_stops (pickup_id,delivery_way_id,delivered_at,rider_proof_url)
+    values ('MDY-BATCH','SHARED-WAY','2026-11-30 13:00Z','rider-proofs/mdy-shared.jpg'),
+      (null,'SHARED-WAY','2026-11-30 14:00Z','rider-proofs/ambiguous.jpg');
+  `);
+  await db.exec(readFileSync(new URL("../supabase/migrations/20261201040000_merchant_parcel_photos.sql", import.meta.url), "utf8"));
+  const merchantPhotos = async (reference = null) => (await db.query(
+    "select * from public.be_merchant_parcel_photos_v1(p_reference => $1)", [reference]
+  )).rows;
+  await db.exec("set role authenticated;");
+  const own = await merchantPhotos("BILL-1");
+  assert.deepEqual(own.map(row => row.evidence_kind), ["DELIVERY", "PICKUP"]);
+  assert.ok(own.every(row => row.merchant_code === "ORG"));
+  assert.equal((await merchantPhotos("MDY-ONLY")).length, 0);
+  assert.equal((await merchantPhotos("SHARED-WAY")).length, 0);
+  await db.exec("set test.uid='00000000-0000-0000-0000-000000000002';");
+  assert.equal((await merchantPhotos("BILL-1")).length, 0);
+  assert.equal((await merchantPhotos("MDY-ONLY")).length, 1);
+  assert.equal((await merchantPhotos("SHARED-WAY"))[0].photo_ref, "rider-proofs/mdy-shared.jpg");
+  await db.exec("set test.uid='00000000-0000-0000-0000-000000000003';");
+  await assert.rejects(() => merchantPhotos(), /active merchant login/);
+  await db.exec("reset role; set role anon;");
+  await assert.rejects(() => merchantPhotos(), /permission denied/);
+  console.log("PASS merchant gallery: verified accounts, consolidated pickup ownership, cross-merchant denial and ambiguous delivery rejection");
   console.log("PASS parcel photos: access control, territorial scope, Myanmar dates, merchant/Way filters, deduplication and bounded pages");
 } finally {
   await db.close();

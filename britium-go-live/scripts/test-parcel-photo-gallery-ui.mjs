@@ -16,8 +16,7 @@ const photos = Array.from({ length: 21 }, (_, i) => ({
 }));
 const supabase = {
   async rpc(name, args) {
-    assert.equal(name, "be_parcel_photo_gallery_v1");
-    calls.push(args);
+    calls.push({ name, ...args });
     return { data: photos.slice(args.p_offset), error: null };
   },
   storage: {
@@ -63,13 +62,19 @@ assert.equal(calls[0].p_reference, "WAY");
 assert.equal(calls[0].p_from, null);
 assert.equal(files[0][1], "parcel-1.jpg");
 assert.match(JSON.stringify(view.toJSON()), /Photo viewer.*Download photo/);
-const download = view.root.findAllByType("button").find(button => button.props.children.includes(" Download photo"));
+const download = view.root.findAllByType("button").find(button => button.props.children.includes("Download photo"));
 await act(async () => download.props.onClick());
 assert.equal(downloads[0], "WAY-1-pickup-1.jpg");
 await act(async () => view.root.findAllByType("li").at(-1).findByType("button").props.onClick());
-const next = view.root.findAllByType("button").find(button => button.props.children.includes("Next "));
+const next = view.root.findAllByType("button").find(button => button.props.children.includes("Next"));
 await act(async () => next.props.onClick());
 assert.equal(calls.at(-1).p_offset, 20);
 assert.equal(files.at(-1)[1], "parcel-21.jpg");
+await act(async () => view.unmount());
+assert.equal(calls[0].name, "be_parcel_photo_gallery_v1");
+await act(async () => { view = Renderer.create(React.createElement(Gallery, { initialReference: "WAY", scope: "merchant" })); });
+assert.equal(calls.at(-1).name, "be_merchant_parcel_photos_v1");
+assert.equal("p_merchant" in calls.at(-1), false);
+assert.doesNotMatch(JSON.stringify(view.toJSON()), /Merchant name or code/);
 await act(async () => view.unmount());
 console.log("PASS parcel gallery: prefilled reference, storage paths, download filename, slideshow navigation across pages");

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Barcode, Calculator, CircleHelp, Download, LayoutDashboard, Package, RefreshCw, Search, Truck, Upload, Wallet } from "lucide-react";
+import { Barcode, Calculator, Camera, CircleHelp, Download, LayoutDashboard, Package, RefreshCw, Search, Truck, Upload, Wallet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { QRCodeSVG } from "qrcode.react";
 import { MerchantShipmentHistory, MerchantStatementHistory, MerchantStatus } from "./MerchantReports";
@@ -11,12 +11,14 @@ import "./merchantPortal.css";
 import { calculateParcelVolume, resolveMerchantQuoteTownship } from "./merchantRateCalculator";
 import { MerchantPendingSettlement } from "@/components/MerchantFinanceWorkspace";
 import { loadMerchantDashboard, loadMerchantJourney, type MerchantDashboard, type ParcelMilestone } from "@/lib/merchantFinanceWorkspace";
+import ParcelPhotoGallery from "@/components/parcel/ParcelPhotoGallery";
 import SettlementReceiptLink from "@/components/SettlementReceiptLink";
 
 const tabs = [
   { key: "overview", title: "Overview", icon: LayoutDashboard },
   { key: "pickups", title: "Pickups", icon: Truck },
   { key: "shipments", title: "Shipments", icon: Package },
+  { key: "photos", title: "Parcel Photos", icon: Camera },
   { key: "tracking", title: "Tracking & waybills", icon: Barcode },
   { key: "pending", title: "Pending settlements", icon: Wallet },
   { key: "statements", title: "COD & statements", icon: Wallet },
@@ -148,6 +150,7 @@ export default function MerchantPortalPage() {
   const [busy, setBusy] = useState(false);
   const [refreshRevision, setRefreshRevision] = useState(0);
   const [reference, setReference] = useState("");
+  const [photoReference, setPhotoReference] = useState("");
   const [tracking, setTracking] = useState<Tracking | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [volume, setVolume] = useState<ReturnType<typeof calculateParcelVolume>>(null);
@@ -188,6 +191,7 @@ export default function MerchantPortalPage() {
 
   function navigate(next: Tab) {
     setActive(next);
+    if (next !== "photos") setPhotoReference("");
     if (next !== "rates") { quoteRequest.current++; setQuote(null); setVolume(null); }
     setActionError("");
     setNotice("");
@@ -457,6 +461,8 @@ export default function MerchantPortalPage() {
           <MerchantShipmentHistory label={label} onOpen={id => void findShipment(id)} revision={refreshRevision} enabled={active === "shipments"} />
         </div>
 
+        {active === "photos" && <ParcelPhotoGallery scope="merchant" initialReference={photoReference} translate={label} />}
+
         {active === "tracking" && <>
           <section className={`${panel} print:hidden`}><h2 className="text-lg font-bold">{label("Track a shipment")}</h2>
             <form className="mt-4 flex flex-wrap items-end gap-3" onSubmit={event => { event.preventDefault(); void findShipment(reference.trim()); }}>
@@ -467,6 +473,10 @@ export default function MerchantPortalPage() {
           </section>
           {tracked && <section className={`${panel} space-y-4`}>
             <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-semibold merchant-muted">Britium Express · {snapshot.merchant_name}</p><h2 className="text-xl font-bold">{tracked.delivery_way_id}</h2></div>
+              <button className={`${button} print:hidden`} type="button" onClick={() => {
+                setPhotoReference(String(tracked.delivery_way_id));
+                navigate("photos");
+              }}><Camera size={16}/>{label("View parcel photos")}</button>
               <button className={`${button} print:hidden`} type="button" onClick={() => window.print()}>{label(tracked.waybill_published ? "Print waybill summary" : "Print shipment summary")}</button></div>
             <div className="grid items-start gap-4 sm:grid-cols-[auto_1fr]">
             <div className="merchant-qr"><QRCodeSVG value={String(tracked.delivery_way_id)} size={114} marginSize={2}

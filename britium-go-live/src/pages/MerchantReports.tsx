@@ -1,24 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Download, Search, X } from "lucide-react";
 import { merchantReport } from "./merchantReportApi";
+import type { MerchantShipmentRow as Shipment } from "./merchantShipmentExport";
 import { displayReportStatus, shipmentDateRange, statementAdjustments, statementDate, statementMoney, statementTotals,
   type MerchantStatement, type ShipmentPeriod, type StatementBatch } from "./merchantReportModel";
 
 type Label = (value: string) => string;
-type Shipment = {
-  delivery_way_id: string;
-  waybill_no: string | null;
-  recipient_name: string | null;
-  recipient_phone: string | null;
-  recipient_address: string | null;
-  township: string | null;
-  pickup_date: string | null;
-  created_at: string | null;
-  status: string;
-  cod_amount: number | null;
-  batch_number: string | null;
-  settlement_status: string | null;
-};
 type ShipmentResult = { rows: Shipment[]; total: number; statuses: string[]; townships: string[] };
 
 export function MerchantStatus({ value, label }: { value: string; label: Label }) {
@@ -42,6 +29,31 @@ export function MerchantShipmentHistory({ label, onOpen, revision, enabled }: { 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [filterError, setFilterError] = useState("");
+  const [exportProgress, setExportProgress] = useState<{ loaded: number; total: number } | null>(null);
+  const [exportError, setExportError] = useState("");
+  const exporting = useRef(false);
+
+  async function exportShipments() {
+    if (exporting.current) return;
+    exporting.current = true;
+    setExportError("");
+    setExportProgress({ loaded: 0, total: 0 });
+    try {
+      const { merchantShipmentExportRows, downloadMerchantShipments } = await import("./merchantShipmentExport");
+      const bounds = shipmentDateRange(filters.period, dates.format(new Date()), filters.from, filters.to);
+      const rows = await merchantShipmentExportRows({
+        ...bounds, search: filters.search, status: filters.status, township: filters.township,
+      }, (loaded, total) => setExportProgress({ loaded, total }));
+      if (rows.length) await downloadMerchantShipments(rows, label);
+      else setExportError(label("No matching shipment."));
+    } catch (failure) {
+      setExportError(label(failure instanceof Error && failure.message === "Shipment records changed while exporting. Try again."
+        ? failure.message : "Shipment export failed. Try again."));
+    } finally {
+      exporting.current = false;
+      setExportProgress(null);
+    }
+  }
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
@@ -69,7 +81,12 @@ export function MerchantShipmentHistory({ label, onOpen, revision, enabled }: { 
   return <section className="merchant-panel space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="merchant-heading">{label("Shipment records")}</h2>
+      <div className="flex flex-wrap items-center gap-2">
       {!loading && !error && <span className="merchant-tag" data-tone="blue">{result?.total ?? 0} {label("matching parcels")}</span>}
+        <button type="button" className="merchant-button merchant-primary" disabled={loading || !!error || !result?.total || !!exportProgress} onClick={() => void exportShipments()}>
+          <Download size={16}/>{label("Download matching parcels (Excel)")}
+        </button>
+      </div>
     </div>
     <div className="merchant-filters">
       <form onSubmit={event => { event.preventDefault(); setFilters(current => ({ ...current, search: query.trim(), page: 1 })); }} className="flex min-w-0 gap-2">
@@ -109,6 +126,8 @@ export function MerchantShipmentHistory({ label, onOpen, revision, enabled }: { 
       </div>
     </div>
     {filterError && <p role="alert" className="merchant-error">{filterError}</p>}
+    {exportError && <p role="alert" className="merchant-error">{exportError}</p>}
+    {exportProgress && <p role="status" className="merchant-muted">{label("Preparing shipment export…")}{exportProgress.total > 0 && ` ${exportProgress.loaded} / ${exportProgress.total}`}</p>}
     {loading ? <p className="merchant-muted" role="status">{label("Loading shipments…")}</p>
       : error ? <p role="alert" className="merchant-error">{error}</p>
       : result?.rows.length ? <>
