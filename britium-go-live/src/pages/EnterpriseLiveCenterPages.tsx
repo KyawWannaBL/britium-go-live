@@ -1,9 +1,10 @@
 // @ts-nocheck
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import CodSettlementReview from "@/components/finance/CodSettlementReview";
 import {paymentAllocationLabel} from '@/lib/paymentAllocations';
 import FinanceCollectionTotals from '@/components/finance/FinanceCollectionTotals';
 import FieldSettlementAmounts from '@/components/finance/FieldSettlementAmounts';
+import UnmatchedCashierReceipts from '@/components/finance/UnmatchedCashierReceipts';
 import CodQueueFilters from '@/components/finance/CodQueueFilters';
 import {filterCodRows,codDuration} from '@/lib/financeCodFilters';
 import {exportFinanceExcel,printFinancePdf,type FinanceReport} from '@/lib/financeReportExports';
@@ -475,26 +476,38 @@ export function FinancePortalLivePage({section="overview"}:{section?:"overview"|
   async function downloadCodExcel(){try{setReportError("");await exportFinanceExcel(report);}catch(e:any){setReportError(e?.message||"Excel export unavailable.");}}
   function printCodPdf(){try{setReportError("");printFinancePdf(report);}catch(e:any){setReportError(e?.message||"PDF preview unavailable.");}}
 
-  const [settlements,setSettlements] = useState<any[]>([]);
+  const [settlementResult,setSettlementResult] = useState<{ date: string; rows: any[]; error?: string } | null>(null);
+  const settlementRequest = useRef(0);
   const [settlementDate,setSettlementDate] = useState(() => new Date(Date.now()+23400000).toISOString().slice(0,10));
   const [settlementBusy,setSettlementBusy] = useState("");
   const [settlementMessage,setSettlementMessage] = useState("");
   const [signedNames,setSignedNames] = useState<Record<string,string>>({});
 
   async function loadSettlements() {
-    const { data, error } = await (supabase as any).rpc("be_finance_field_settlement_center_v1", { p_work_date: settlementDate });
-    if (error) {
-      setSettlementMessage(error.message);
-      return;
+    const request = ++settlementRequest.current;
+    setSettlementResult(null);
+    if (!settlementDate) return;
+    try {
+      const { data, error } = await (supabase as any).rpc("be_finance_field_settlement_center_v1", { p_work_date: settlementDate });
+      if (error || data?.ok === false) throw new Error(error?.message || data?.code || "Unable to load settlements.");
+      if (request === settlementRequest.current) {
+        setSettlementResult({ date: settlementDate, rows: Array.isArray(data?.rows) ? data.rows : [] });
+      }
+    } catch (error) {
+      if (request === settlementRequest.current) {
+        setSettlementResult({ date: settlementDate, rows: [], error: error instanceof Error ? error.message : "Unable to load settlements." });
+      }
     }
-    if (data?.ok === false) {
-      setSettlementMessage(data?.code || "Unable to load settlements.");
-      return;
-    }
-    setSettlements(Array.isArray(data?.rows) ? data.rows : []);
   }
 
-  useEffect(() => { if(section==="wayplans") void loadSettlements(); }, [settlementDate,section]);
+  useEffect(() => {
+    if (section !== "wayplans") return;
+    void loadSettlements();
+    return () => { settlementRequest.current++; };
+  }, [settlementDate, section]);
+
+  const currentSettlement = settlementResult?.date === settlementDate ? settlementResult : null;
+  const settlements = currentSettlement?.rows ?? [];
 
   async function signFinance(row:any) {
     setSettlementBusy(row.wayplan_id);
@@ -606,10 +619,21 @@ export function FinancePortalLivePage({section="overview"}:{section?:"overview"|
               <h2 id="financial-settlement" style={{ margin:0 }}>Financial Settlement</h2>
               <div style={{ color:C.sub, fontSize:12, marginTop:4 }}>Finance + assigned Rider/Driver/Helper must electronically sign. Clear is blocked until all required signatures and collection reconciliation are complete.</div>
             </div>
-            <input type="date" value={settlementDate} onChange={(e)=>setSettlementDate(e.target.value)} style={{...input(),width:170}} />
+            <input aria-label="Settlement date" type="date" disabled={!!settlementBusy} value={settlementDate} onChange={(e)=>setSettlementDate(e.target.value)} style={{...input(),width:170}} />
           </div>
           <div style={{ display:"grid", gap:12 }}>
-            {settlements.length===0 ? <div style={{padding:24,textAlign:"center",color:C.sub}}>No settlement rows for this date.</div> : settlements.map((r:any)=>(
+            {!settlementDate && <p>Select a settlement date.</p>}
+            {settlementDate && !currentSettlement && <p role="status">Loading settlement rows…</p>}
+            {currentSettlement?.error && (
+              <div role="alert" style={{ color: C.red }}>
+                Settlement rows could not be loaded. {currentSettlement.error}{" "}
+                <button type="button" style={btn("blue")} onClick={() => void loadSettlements()}>Retry</button>
+              </div>
+            )}
+            {currentSettlement && !currentSettlement.error && settlements.length === 0 && (
+              <div style={{padding:24,textAlign:"center",color:C.sub}}>No settlement rows for this date.</div>
+            )}
+            {settlements.map((r:any)=>(
               <div key={r.id} style={{ border:`1px solid ${C.border}`, borderRadius:16, padding:14, background:"#081b2e" }}>
                 <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:10}}>
                   <div><div style={{fontSize:10,color:C.sub}}>WAYPLAN</div><div style={{fontWeight:900,overflowWrap:"anywhere"}}>{r.wayplan_id}</div><div style={{fontSize:11,color:C.gold}}>{text(r.vehicle_code || r.vehicle_name)}</div></div>
@@ -629,6 +653,7 @@ export function FinancePortalLivePage({section="overview"}:{section?:"overview"|
               </div>
             ))}
           </div>
+          <UnmatchedCashierReceipts key={settlementDate} workDate={settlementDate} />
         </Card>}
         {section==="cod"&&<Card>
           <div data-cod-report-actions="true" style={{display:"flex",flexDirection:"column",alignItems:"flex-start",width:"100%",maxWidth:"100%",minWidth:0,gap:10,marginBottom:12}}>
