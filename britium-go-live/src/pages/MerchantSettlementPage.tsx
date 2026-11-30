@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { revisedFeePolicyApplies } from "@/lib/revisedFeePolicy";
 import { uploadSettlementReceipt } from "@/lib/merchantSettlementReceipt";
 import MerchantReturnQueue from "@/components/warehouse/MerchantReturnQueue";
+import { EnterpriseMerchantFinanceInbox } from "@/components/MerchantFinanceWorkspace";
 import SettlementReceiptLink from "@/components/SettlementReceiptLink";
 type Row = Record<string, any>;
 type RtoRow = {
@@ -35,7 +36,7 @@ export default function MerchantSettlementPage(){
  const [data,setData]=useState<Row>({rows:[],batches:[],payments:[],wallet:{}});
  const [canonicalMerchantNames,setCanonicalMerchantNames]=useState<Record<string,string>>({});
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(""),[message,setMessage]=useState("");
- const [activeTab,setActiveTab]=useState<"parcels"|"batches"|"payments"|"adjustments"|"history">("parcels");
+ const [activeTab,setActiveTab]=useState<"parcels"|"batches"|"payments"|"adjustments"|"history"|"inbox">("parcels");
  const [statusFilter,setStatusFilter]=useState<"ALL_UNSETTLED"|"READY"|"RTO"|"IN_TRANSIT">("ALL_UNSETTLED");
  const [drawer,setDrawer]=useState<"history"|"rto"|"adjustments"|null>(null);
  const [mobilePayout,setMobilePayout]=useState(false);
@@ -152,7 +153,18 @@ export default function MerchantSettlementPage(){
  const selectableIds=eligibleRows.map((r:Row)=>String(r.parcel_id));
  const allVisibleSelected=selectableIds.length>0&&selectableIds.every(id=>selected.includes(id));
  function toggleVisible(){setError("");setSelected(current=>allVisibleSelected?current.filter(id=>!selectableIds.includes(id)):Array.from(new Set([...current,...selectableIds])));}
- const tabs=[{id:"parcels",label:"01 · Merchant settlement"},{id:"batches",label:"02 · Review & approval"},{id:"payments",label:"03 · Record payment"},{id:"adjustments",label:"04 · Adjustments"},{id:"history",label:"05 · Payment history"}] as const;
+ async function openInquiryParcel(code:string,way:string){
+   setMerchant(code);setSearch(way);setFrom("");setTo("");setStatusFilter("ALL_UNSETTLED");setActiveTab("parcels");setError("");
+   try{
+     const target=await rpc("be_finance_settlement_snapshot_v3",{p_merchant_id:code,p_search:way,p_limit:25});
+     const exact=(target.rows||[]).filter((row:Row)=>row.delivery_way_id===way&&row.merchant_id===code);
+     if(!exact.length){setError("This parcel is no longer available in the Finance settlement queue.");return;}
+     const ids=new Set(exact.map((row:Row)=>row.parcel_id));
+     setData(current=>({...current,rows:[...exact,...(current.rows||[]).filter((row:Row)=>!ids.has(row.parcel_id))]}));
+     if(exact.every(isSettled))setDrawer("history");
+   }catch(failure){setError(failure instanceof Error?failure.message:"Could not open the settlement parcel.");}
+ }
+ const tabs=[{id:"parcels",label:"01 · Merchant settlement"},{id:"batches",label:"02 · Review & approval"},{id:"payments",label:"03 · Record payment"},{id:"adjustments",label:"04 · Adjustments"},{id:"history",label:"05 · Payment history"},{id:"inbox",label:"06 · Merchant messages"}] as const;
  async function mutate(action:()=>Promise<any>,success:string){
    if(mutation.current||uploadLock.current)return; mutation.current=true;setBusy(true);setError("");setMessage("");
    try{await action();setSelected([]);setAllocations({});setMessage(success);await load();return true;}
@@ -247,13 +259,13 @@ export default function MerchantSettlementPage(){
   {loading&&<p role="status" className="px-4 py-2 text-sm">Loading live settlement records…</p>}
   <nav aria-label="Merchant settlement workflow" className="shrink-0 border-b border-slate-800 bg-[#0a192f] px-3 py-2">
    <div role="tablist" aria-label="Settlement process tabs" className="flex items-center gap-2 overflow-x-auto whitespace-nowrap pb-1" style={{scrollbarWidth:"thin"}}>
-    {tabs.map(tab=><button key={tab.id} type="button" role="tab" aria-selected={activeTab===tab.id} aria-controls={"settlement-"+tab.id} className={"shrink-0 rounded-lg px-3 py-2.5 text-xs font-extrabold transition "+(activeTab===tab.id?"bg-amber-400 text-[#06101e]":"bg-[#112240] text-slate-300 hover:bg-[#1d3557]")} onClick={()=>{setActiveTab(tab.id);setDrawer(null);setError("");setMobilePayout(false);}}>{tab.label}</button>)}
+    {tabs.filter(tab=>tab.id!=="inbox"||canUploadReceipt).map(tab=><button key={tab.id} type="button" role="tab" aria-selected={activeTab===tab.id} aria-controls={"settlement-"+tab.id} className={"shrink-0 rounded-lg px-3 py-2.5 text-xs font-extrabold transition "+(activeTab===tab.id?"bg-amber-400 text-[#06101e]":"bg-[#112240] text-slate-300 hover:bg-[#1d3557]")} onClick={()=>{setActiveTab(tab.id);setDrawer(null);setError("");setMobilePayout(false);}}>{tab.label}</button>)}
    </div>
   </nav>
   <div data-settlement-action-toolbar="true" className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-amber-400/20 bg-[#10213a] px-3 py-3">
     <div className="min-w-0 text-xs">
-      <p className="font-extrabold text-amber-300">{activeTab==="parcels"?"01 · Prepare settlement draft":activeTab==="batches"?"02 · Review & approve settlement batches":activeTab==="payments"?"03 · Record verified merchant disbursement":activeTab==="adjustments"?"04 · Handle post-payment adjustments":"05 · Review & export payment history"}</p>
-      <p className="mt-1 text-slate-300">{activeTab==="parcels"?(canCreate?(!selected.length?"Select delivered, COD-reconciled parcels to enable draft creation.":selected.length+" selected · "+money(selectedPayable)+" before adjustments"):"Your finance role cannot create settlement batches."):activeTab==="batches"?(!batches.length?"No batches for this merchant. Create a draft in the first tab.":batches.length+" batch(es) · only authorized stages can advance."):activeTab==="payments"?(payableBatches.length?payableBatches.length+" approved / partially paid batch(es) with an outstanding balance.":"No approved batches with a positive outstanding balance for this merchant."):activeTab==="adjustments"?"Requests and approvals never transfer money automatically.":"Confirmed transactions for the selected merchant."}</p>
+      <p className="font-extrabold text-amber-300">{activeTab==="parcels"?"01 · Prepare settlement draft":activeTab==="batches"?"02 · Review & approve settlement batches":activeTab==="payments"?"03 · Record verified merchant disbursement":activeTab==="adjustments"?"04 · Handle post-payment adjustments":activeTab==="inbox"?"06 · Merchant messages":"05 · Review & export payment history"}</p>
+      <p className="mt-1 text-slate-300">{activeTab==="parcels"?(canCreate?(!selected.length?"Select delivered, COD-reconciled parcels to enable draft creation.":selected.length+" selected · "+money(selectedPayable)+" before adjustments"):"Your finance role cannot create settlement batches."):activeTab==="batches"?(!batches.length?"No batches for this merchant. Create a draft in the first tab.":batches.length+" batch(es) · only authorized stages can advance."):activeTab==="payments"?(payableBatches.length?payableBatches.length+" approved / partially paid batch(es) with an outstanding balance.":"No approved batches with a positive outstanding balance for this merchant."):activeTab==="adjustments"?"Requests and approvals never transfer money automatically.":activeTab==="inbox"?"Review and reply to merchant questions about pending settlements.":"Confirmed transactions for the selected merchant."}</p>
     </div>
     <div className="flex max-w-full flex-wrap items-center gap-2" aria-label="Settlement workflow actions">
       {activeTab==="parcels"&&<>
@@ -283,6 +295,7 @@ export default function MerchantSettlementPage(){
       </>}
     </div>
   </div>
+  {activeTab==="inbox"&&canUploadReceipt&&<EnterpriseMerchantFinanceInbox openWay={(code,way)=>void openInquiryParcel(code,way)}/>}
   {activeTab==="parcels"&&<section id="settlement-parcels" role="tabpanel" className="flex min-h-0 flex-1 flex-col overflow-hidden">
    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-[#0a192f] px-3 py-3">
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">

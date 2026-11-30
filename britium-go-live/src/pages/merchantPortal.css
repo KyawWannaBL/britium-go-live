@@ -223,3 +223,7 @@ button.merchant-link:not(:disabled):hover, a.merchant-link:hover { text-decorati
   -webkit-text-fill-color: var(--merchant-ink) !important;
 }
 [data-merchant-workspace] .merchant-calculator-result h3 { font-weight: 700; }
+
+.merchant-journey { display:grid; gap:12px; padding-left:8px; }
+.merchant-journey li { position:relative; border-left:1px solid var(--merchant-rim); padding:0 0 12px 16px; }
+.merchant-journey li::before { content:""; position:absolute; left:-4px; top:.45em; width:7px; height:7px; border-radius:50%; background:var(--merchant-gold); }

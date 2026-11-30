@@ -9,6 +9,8 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { merchantLabel } from "./merchantPortalLanguage";
 import "./merchantPortal.css";
 import { calculateParcelVolume, resolveMerchantQuoteTownship } from "./merchantRateCalculator";
+import { MerchantPendingSettlement } from "@/components/MerchantFinanceWorkspace";
+import { loadMerchantDashboard, loadMerchantJourney, type MerchantDashboard, type ParcelMilestone } from "@/lib/merchantFinanceWorkspace";
 import SettlementReceiptLink from "@/components/SettlementReceiptLink";
 
 const tabs = [
@@ -16,6 +18,7 @@ const tabs = [
   { key: "pickups", title: "Pickups", icon: Truck },
   { key: "shipments", title: "Shipments", icon: Package },
   { key: "tracking", title: "Tracking & waybills", icon: Barcode },
+  { key: "pending", title: "Pending settlements", icon: Wallet },
   { key: "statements", title: "COD & statements", icon: Wallet },
   { key: "rates", title: "Rate calculator", icon: Calculator },
   { key: "support", title: "Support", icon: CircleHelp },
@@ -34,7 +37,7 @@ type Snapshot = {
   wallet: RecordRow;
   tickets: RecordRow[];
 };
-type Tracking = { shipment: RecordRow | null; events: RecordRow[]; pricing?: RecordRow | null };
+type Tracking = { shipment: RecordRow | null; events: RecordRow[]; pricing?: RecordRow | null; journey?: ParcelMilestone[]; journeyError?: boolean };
 type Quote = { available: boolean; fee?: number; provider?: string; township?: string };
 
 const panel = "merchant-panel";
@@ -136,6 +139,8 @@ export default function MerchantPortalPage() {
   });
   const [active, setActive] = useState<Tab>("overview");
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [dashboard, setDashboard] = useState<MerchantDashboard>();
+  const [dashboardError, setDashboardError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [notice, setNotice] = useState("");
@@ -172,6 +177,15 @@ export default function MerchantPortalPage() {
     return () => window.clearInterval(timer);
   }, [load]);
 
+  useEffect(() => {
+    if (active !== "overview" || refreshRevision === 0) return;
+    const controller = new AbortController();
+    void loadMerchantDashboard(controller.signal).then(summary => {
+      if (!controller.signal.aborted) { setDashboard(summary); setDashboardError(false); }
+    }).catch(() => { if (!controller.signal.aborted) setDashboardError(true); });
+    return () => controller.abort();
+  }, [active, refreshRevision]);
+
   function navigate(next: Tab) {
     setActive(next);
     if (next !== "rates") { quoteRequest.current++; setQuote(null); setVolume(null); }
@@ -191,6 +205,7 @@ export default function MerchantPortalPage() {
   }
 
   async function findShipment(value: string) {
+    if (actionLock.current) return;
     setTracking(null);
     setReference(value);
     navigate("tracking");
@@ -198,8 +213,17 @@ export default function MerchantPortalPage() {
       const found = await merchantCall<Tracking>("track", { reference: value });
       setTracking(found);
       if (found.shipment?.delivery_way_id) {
-        const pricing = await merchantReport<RecordRow | null>("waybill", { id: found.shipment.delivery_way_id });
-        setTracking(current => current === found ? { ...found, pricing } : current);
+        const way = String(found.shipment.delivery_way_id);
+        const [pricing, journey] = await Promise.allSettled([
+          merchantReport<RecordRow | null>("waybill", { id: way }),
+          loadMerchantJourney(way),
+        ]);
+        setTracking(current => current === found ? {
+          ...found, pricing: pricing.status === "fulfilled" ? pricing.value : null,
+          journey: journey.status === "fulfilled" ? journey.value : undefined,
+          journeyError: journey.status === "rejected",
+        } : current);
+        if (pricing.status === "rejected") throw pricing.reason;
       }
     });
   }
@@ -259,13 +283,13 @@ export default function MerchantPortalPage() {
   const visibleDraftPage = Math.min(draftPage, lastDraftPage);
   const draftOffset = visibleDraftPage * shipmentsPerPage;
   const tracked = tracking?.shipment;
-  const businessDate = (value: unknown) => value && !Number.isNaN(Date.parse(String(value)))
-    ? businessDateFormat.format(new Date(String(value))) : "";
+  const journey = tracking?.journey ?? (tracking?.journeyError
+    ? (tracking.events ?? []).flatMap(event => typeof event.status_code === "string" && typeof event.created_at === "string"
+      ? [{ status_code: event.status_code, at: event.created_at }] : [])
+    : undefined);
   const currentDate = today();
-  const deliveredToday = snapshot.shipments.filter(row => businessDate(row.delivered_at) === currentDate).length;
+  const deliveredToday = dashboard?.delivered_today ?? "—";
   const pickupsToday = snapshot.pickups.filter(row => row.pickup_date === currentDate && !/cancel|reject/i.test(String(row.status))).length;
-  const inTransit = snapshot.shipments.filter(row => /^(in transit|dispatched|out for delivery|handed over)$/i.test(shipmentStatus(row))).length;
-  const needsReview = snapshot.shipments.filter(row => /review|exception|failed|hold/i.test(shipmentStatus(row))).length;
 
   return <div data-merchant-portal data-merchant-workspace className="merchant-workspace" lang={lang}>
     <style>{`@media print {
@@ -326,10 +350,12 @@ export default function MerchantPortalPage() {
           </section>
           <section className="grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label={label("Merchant summary")}>
             {[
-              ["In transit", inTransit], ["Delivered today", deliveredToday],
-              ["Outstanding merchant payable", money(snapshot.wallet?.britium_owes)], ["Needs review", needsReview],
+              ["Total parcels", dashboard?.total ?? "—"], ["Delivered", dashboard?.delivered ?? "—"],
+              ["In transit", dashboard?.in_transit ?? "—"], ["Returned", dashboard?.returned ?? "—"],
+              ["Needs review", dashboard?.needs_review ?? "—"], ["Pending settlements", dashboard?.pending_settlement ?? "—"],
             ].map(([title, value]) => <div className={panel} key={title}><h2 className="text-sm font-semibold merchant-muted">{label(String(title))}</h2><p className="mt-2 text-xl font-bold tabular-nums sm:text-2xl">{value}</p></div>)}
           </section>
+          {dashboardError && <p role="alert" className="merchant-error">{label("Parcel totals could not be refreshed.")}</p>}
           <section className="merchant-overview-grid">
             <div className="min-w-0 space-y-4">
               <section className={`${panel} space-y-3`}>
@@ -348,7 +374,10 @@ export default function MerchantPortalPage() {
                 </ul> : <p className="text-sm merchant-muted">{label("Shipments will appear here after Britium registers them.")}</p>}
               </section>
               <section className={panel}>
-                <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">{label("COD and settlements")}</h2><button type="button" className={button} onClick={() => navigate("statements")}>{label("View statements")}</button></div>
+                <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">{label("COD and settlements")}</h2><div className="flex flex-wrap gap-2">
+                  <button type="button" className={button} onClick={() => navigate("pending")}>{label("Pending settlements")}{dashboard ? ` (${dashboard.pending_settlement})` : ""}</button>
+                  <button type="button" className={button} onClick={() => navigate("statements")}>{label("View statements")}</button>
+                </div></div>
                 <dl className="mt-4 grid gap-4 sm:grid-cols-2">
                   <div><dt className="text-sm merchant-muted">{label("Britium owes you")}</dt><dd className="text-xl font-bold">{money(snapshot.wallet?.britium_owes)}</dd></div>
                   <div><dt className="text-sm merchant-muted">{label("Confirmed payments")}</dt><dd className="text-xl font-bold">{money(snapshot.wallet?.paid_amount)}</dd></div>
@@ -461,12 +490,21 @@ export default function MerchantPortalPage() {
               </div>)}
             </dl>}
             {/ROYAL/i.test(String(tracked.provider || "")) && <p className="print:hidden"><a href="https://www.royalx.net/tracking" rel="noreferrer" target="_blank" className="text-sm font-bold merchant-link underline">{label("Open Royal Express tracking")}</a></p>}
-            <div className="print:hidden"><h3 className="mb-3 font-bold">{label("Tracking history")}</h3>
+            <div className="print:hidden"><h3 className="mb-3 font-bold">{label("Parcel journey")}</h3>
               {tracked.provider_updated_at && <p className="mb-3 text-sm merchant-muted">{label("Latest provider update")} · {tracked.provider} · {dateTime(tracked.provider_updated_at)}</p>}
-              <Records rows={tracking?.events || []} columns={[{ title: "Event", value: row => label(String(row.status_label || statusText(row.status_code))) }, column("Recorded (Myanmar time)", "created_at", dateTime)]} empty={label("No shipment events have been recorded.")} />
+              {tracking?.journeyError && <p role="alert" className="merchant-error">{label("The full parcel journey is unavailable. Try tracking again.")}</p>}
+              {!tracking?.journey && !tracking?.journeyError && <p role="status" className="merchant-muted">{label("Loading parcel journey…")}</p>}
+              {journey && (journey.length ? <ol className="merchant-journey">
+                {journey.map((event,index) => <li key={event.status_code + event.at + index}>
+                  <strong>{label(statusText(event.status_code))}</strong>
+                  <time className="merchant-subline" dateTime={event.at}>{dateTime(event.at)}</time>
+                </li>)}
+              </ol> : <p className="merchant-muted">{label("No shipment events have been recorded.")}</p>)}
             </div>
           </section>}
         </>}
+
+        {active === "pending" && <MerchantPendingSettlement label={label} revision={refreshRevision} openWay={way => void findShipment(way)} />}
 
         {active === "statements" && <section className={`${panel} space-y-5`}>
           <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-bold">{label("COD and settlements")}</h2>
