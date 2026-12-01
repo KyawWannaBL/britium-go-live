@@ -55,7 +55,7 @@ export default function MerchantSettlementPage(){
    if(!file||uploadLock.current||mutation.current||!canUploadReceipt)return;
    uploadLock.current=true;setUploading(true);setError("");setMessage("");
    setPayment(p=>({...p,evidence:""}));setReceiptName("");
-   try{const receipt=await uploadSettlementReceipt(file);setPayment(p=>({...p,evidence:receipt.url}));setReceiptName(receipt.filename);setMessage("Receipt uploaded. Review the payment details, then record the confirmed payment.");}
+   try{const receipt=await uploadSettlementReceipt(file);setPayment(p=>({...p,evidence:receipt.url}));setReceiptName(receipt.filename);}
    catch(e:any){setError(e.message||"Receipt upload failed. Please try again.");}
    finally{uploadLock.current=false;setUploading(false);}
  }
@@ -211,11 +211,22 @@ export default function MerchantSettlementPage(){
  const stageButton="inline-flex min-h-10 shrink-0 items-center justify-center rounded-lg px-3 py-2 text-xs font-extrabold transition disabled:cursor-not-allowed disabled:opacity-50";
  const primaryStageButton=stageButton+" bg-amber-400 text-[#06101e] hover:bg-amber-300";
  const secondaryStageButton=stageButton+" border border-sky-700 bg-[#112240] text-sky-200 hover:bg-[#19385a]";
- const paymentValid=paymentRows.length>0&&paymentTotal>0&&payment.reference.trim()&&/^https:\/\//.test(payment.evidence)&&(!["BANK_TRANSFER","CHEQUE"].includes(payment.method)||payment.account.trim())&&paymentRows.every(r=>{
+ const allocationsValid=paymentRows.every(r=>{
    const b=payableBatches.find((x:Row)=>x.id===r.batch_id);return b&&Number.isFinite(r.amount)&&r.amount<=Number(b.outstanding_amount)&&Math.round(r.amount*100)/100===r.amount;
  });
+ const paymentBlocker = !canPay ? "Your role cannot record payments."
+   : loading ? "Loading approved batches…"
+   : uploading ? "Wait for the receipt upload to finish."
+   : busy ? "A settlement action is in progress."
+   : !paymentRows.length || paymentTotal<=0 ? "Enter a payment amount for an approved batch."
+   : !allocationsValid ? "Check each allocation. Use up to two decimal places and stay within the batch’s outstanding balance."
+   : !payment.reference.trim() ? "Enter the transfer or receipt reference."
+   : ["BANK_TRANSFER","CHEQUE"].includes(payment.method) && !payment.account.trim() ? "Enter the beneficiary account."
+   : !/^https:\/\//.test(payment.evidence) ? "Attach a receipt or enter an HTTPS evidence URL."
+   : "";
+ const receiptPickerDisabled=busy||loading||uploading||!canUploadReceipt;
  async function recordPayment(){
-   if(!canPay||!paymentValid||busy||loading||uploading)return;
+   if(paymentBlocker||uploadLock.current)return;
    await mutate(async()=>{
      await rpc("be_finance_record_bulk_payment_v200",{p_payments:paymentRows,p_reference:payment.reference,p_method:payment.method,p_account:payment.account||null,p_evidence_url:payment.evidence});
      setPayment(p=>({...p,reference:"",evidence:""}));setReceiptName("");
@@ -279,7 +290,7 @@ export default function MerchantSettlementPage(){
         <button type="button" className={primaryStageButton} onClick={()=>setActiveTab("payments")}>Open payment recorder</button>
       </>}
       {activeTab==="payments"&&<>
-        <button type="button" data-action="record-payment" className={primaryStageButton} disabled={busy||loading||uploading||!canPay||!paymentValid} onClick={()=>void recordPayment()}>Record confirmed payment · {money(paymentTotal)}</button>
+        <button type="button" data-action="record-payment" className={primaryStageButton} disabled={Boolean(paymentBlocker)} aria-describedby={paymentBlocker?"settlement-payment-status":undefined} onClick={()=>void recordPayment()}>Record confirmed payment · {money(paymentTotal)}</button>
         <button type="button" className={secondaryStageButton} onClick={()=>setActiveTab("batches")}>Back to approvals</button>
         <button type="button" className={secondaryStageButton} onClick={()=>setActiveTab("history")}>Payment history</button>
       </>}
@@ -351,8 +362,20 @@ export default function MerchantSettlementPage(){
    <div className="mt-4 grid gap-3 sm:grid-cols-2">{payableBatches.map((b:Row)=><label key={b.id} className="rounded-xl border border-slate-700 p-3">{b.batch_number} · {merchantLabel(b.merchant_id)} · outstanding {money(b.outstanding_amount)}<input type="number" min="0" step="0.01" max={b.outstanding_amount} className={field+" mt-2 w-full"} aria-label={"Payment amount "+b.batch_number} value={allocations[b.id]||""} onChange={e=>setAllocations({...allocations,[b.id]:e.target.value})}/></label>)}</div>
    {payment.method==="KBZ_PAY"&&revisedFeePolicyApplies()&&<p className="mt-3 rounded-lg border border-emerald-700 bg-emerald-950/40 p-2 text-sm text-emerald-100">Britium’s KBZ Pay payout charge is temporarily waived. Record the full merchant payout due.</p>}
    <div className="mt-4 grid gap-3 md:grid-cols-2"><label>Payment method<select className={field+" mt-1 w-full"} value={payment.method} onChange={e=>setPayment({...payment,method:e.target.value})}>{methods.map(m=><option key={m}>{m}</option>)}</select></label><label>Transfer / receipt reference<input className={field+" mt-1 w-full"} value={payment.reference} onChange={e=>setPayment({...payment,reference:e.target.value})}/></label><label>Beneficiary bank / wallet / cheque account<input className={field+" mt-1 w-full"} value={payment.account} onChange={e=>setPayment({...payment,account:e.target.value})}/></label><label>Receipt / evidence URL (HTTPS)<input disabled={busy||uploading} type="url" className={field+" mt-1 w-full"} value={payment.evidence} onChange={e=>{setPayment({...payment,evidence:e.target.value});setReceiptName("");}}/></label></div>
-   <div className="mt-3 space-y-2"><label className={button+" inline-block cursor-pointer"}>Upload receipt<input aria-label="Upload receipt" type="file" accept="image/jpeg,image/png,application/pdf" className="mt-2 block max-w-full text-sm" disabled={busy||loading||uploading||!canUploadReceipt} onChange={uploadReceipt}/></label><p className="text-sm text-slate-300">JPG, PNG or PDF · up to 10 MB. Upload a file or paste an existing HTTPS evidence link.</p>{uploading&&<p role="status">Uploading receipt…</p>}{receiptName&&<p role="status">Attached: {receiptName} · <SettlementReceiptLink url={payment.evidence} label="Preview receipt"/></p>}</div>
-   <button className={button+" mt-4"} disabled={busy||loading||uploading||!canPay||!paymentValid} onClick={()=>void recordPayment()}>Record {money(paymentTotal)} · {paymentRows.length} batches</button>
+   <div className="mt-3 space-y-2">
+    <label className="inline-flex">
+     <input aria-label={receiptName?"Replace receipt":"Upload receipt"} type="file" accept="image/jpeg,image/png,application/pdf" className="peer sr-only" disabled={receiptPickerDisabled} onChange={uploadReceipt}/>
+     <span className={button+" cursor-pointer peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-sky-300 peer-disabled:cursor-not-allowed peer-disabled:opacity-40"}>
+      {uploading?"Uploading receipt…":receiptName?"Replace receipt":"Upload receipt"}
+     </span>
+    </label>
+    <p className="text-sm text-slate-300">JPG, PNG or PDF up to 10 MB.</p>
+    <div role="status" className="break-words text-sm text-emerald-200">
+     {receiptName&&<>Receipt attached · {receiptName} · <SettlementReceiptLink key={payment.evidence} url={payment.evidence} label="Preview receipt"/></>}
+    </div>
+   </div>
+   <button type="button" className={primaryStageButton+" mt-4"} disabled={Boolean(paymentBlocker)} aria-describedby={paymentBlocker?"settlement-payment-status":undefined} onClick={()=>void recordPayment()}>Record {money(paymentTotal)} · {paymentRows.length} {paymentRows.length===1?"batch":"batches"}</button>
+   <p id="settlement-payment-status" role="status" className="mt-2 text-sm text-amber-200">{paymentBlocker}</p>
   </section>}
   {activeTab==="adjustments"&&<section id="settlement-adjustments" role="tabpanel" className="rounded-2xl border border-slate-700 bg-[#0a192f] p-4 md:p-5">
     <h2 className="text-xl font-bold">After-payment refund and promotion requests</h2>

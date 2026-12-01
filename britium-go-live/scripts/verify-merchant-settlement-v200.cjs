@@ -57,9 +57,11 @@ async function openPayments(tree) { await act(async()=>button(tree,'03 · Record
  await change(input(tree,'Beneficiary bank'),'Merchant bank');
  await change(input(tree,'Receipt / evidence'),'https://example.test/receipt');
  assert.equal(button(tree,'Record ').props.disabled,true,'overpayment blocked');
+ assert.match(text(tree.root.findByProps({id:'settlement-payment-status'})),/outstanding balance/);
  await change(tree.root.findByProps({'aria-label':'Payment amount BATCH1'}),'10000');
  await change(input(tree,'Receipt / evidence'),'http://example.test/receipt');
  assert.equal(button(tree,'Record ').props.disabled,true,'HTTPS evidence required');
+ assert.match(text(tree.root.findByProps({id:'settlement-payment-status'})),/HTTPS evidence/);
  await change(input(tree,'Receipt / evidence'),'https://example.test/receipt');
  assert.equal(button(tree,'Record ').props.disabled,false);
  const send=button(tree,'Record ').props.onClick;
@@ -80,6 +82,9 @@ async function openPayments(tree) { await act(async()=>button(tree,'03 · Record
  assert.equal(button(tree,'Record ').props.disabled,true,'payment blocked during receipt upload');
  await act(async()=>{finish({data:{path:'receipt.png'},error:null});await request});uploadPending=null;
  assert.equal(button(tree,'Record ').props.disabled,false,'successful upload supplies required evidence');
+ assert.ok(tree.root.findByProps({'aria-label':'Replace receipt'}));
+ assert.match(text(tree.toJSON()),/Receipt attached · kbz\.png/);
+ assert.ok(button(tree,'Preview receipt'));
  await act(async()=>button(tree,'Record ').props.onClick());
  const uploadedPayment=calls.find(c=>c.name==='be_finance_record_bulk_payment_v200');
  assert.equal(uploadedPayment.args.p_payments[0].amount,20000);
