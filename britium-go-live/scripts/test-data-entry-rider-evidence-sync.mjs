@@ -216,7 +216,7 @@ test('registration grid opens the exact cross-pickup parcel and shares recipient
  const savedAt=new Date().toISOString();
  const registration=(pickup_id,parcel_sequence,recipient_name)=>({
   pickup_id,parcel_sequence,recipient_name,saved_at:savedAt,delivery_way_id:`WAY-${pickup_id}-${parcel_sequence}`,
-  merchant_id:`MERCHANT-${pickup_id}`,contact_no_1:'09123456789',township:'Yangon',recipient_address:'Final address',
+  merchant_id:pickup_id==='B'?'BBB':`MERCHANT-${pickup_id}`,contact_no_1:'09123456789',township:'Yangon',recipient_address:'Final address',
   weight_kg:2,item_price:1000,delivery_charges:4000,cod_amount:5000,
  });
  const registrations=[registration('A',1,'Recipient A'),registration('B',1,'Locked parcel'),registration('B',2,'Recipient B')];
@@ -233,6 +233,7 @@ test('registration grid opens the exact cross-pickup parcel and shares recipient
   from(name){
    let pickupId;
    function data(){
+    if(name==='be_merchant_master')return [{merchant_code:'GSK',merchant_name:'GSK Shop'}];
     if(name==='be_data_entry_parcel_details')return registrations.filter(row=>!pickupId||row.pickup_id===pickupId);
     if(name==='be_pickup_parcel_verifications')return registrations.filter(row=>row.pickup_id===pickupId)
      .map(row=>({pickup_id:pickupId,parcel_sequence:row.parcel_sequence,recipient_name:'Earlier photo evidence',actual_weight_kg:1,verification_status:'APPROVED'}));
@@ -241,8 +242,8 @@ test('registration grid opens the exact cross-pickup parcel and shares recipient
    const query={
     select(){return query;},eq(_,value){pickupId=value;return query;},in(){return query;},
     not(){return query;},order(){return query;},gte(){return query;},lt(){return query;},
-    range:async()=>({data:data(),error:null}), limit:async()=>({data:data().slice(0,1),error:null}),
-    maybeSingle:async()=>({data:{pickup_id:pickupId,merchant_id:'MERCHANT-B',expected_parcels:2},error:null}),
+    range(){return query;}, abortSignal(){return query;}, limit:async()=>({data:data().slice(0,1),error:null}),
+    maybeSingle:async()=>({data:{pickup_id:pickupId,merchant_id:'BBB',expected_parcels:2},error:null}),
     then(resolve){return Promise.resolve({data:data(),error:null}).then(resolve);},
    };
    return query;
@@ -286,6 +287,12 @@ test('registration grid opens the exact cross-pickup parcel and shares recipient
   await open('WAY-B-2');
   assert.equal(button('WAY-B-2').props['aria-current'],'true');
   assert.equal(formName().props.value,'Recipient B');
+  const originalMerchant=()=>form().findAllByType('select').find(node=>
+   node.findAllByType('option').some(option=>option.props.value==='GSK'));
+  assert.equal(originalMerchant().props.value,'');
+  assert.equal(originalMerchant().props.disabled,false);
+  await act(async()=>originalMerchant().props.onChange({target:{value:'GSK'}}));
+  assert.equal(originalMerchant().props.value,'GSK');
   assert.ok(form().findAllByType('input').some(input=>input.props.type==='number'&&String(input.props.value)==='2'));
   await edit(gridName,'Edited in grid');
   assert.equal(formName().props.value,'Edited in grid');

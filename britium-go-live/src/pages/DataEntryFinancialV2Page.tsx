@@ -812,7 +812,7 @@ function RecipientAddressFields({ row, inputClass, disabled, onLabel, onFinal }:
   );
 }
 
-const ORIGINAL_MERCHANT_REQUIRED = "Select the original merchant from Master Data for this parcel.";
+const ORIGINAL_MERCHANT_REQUIRED = "Select the original merchant above Calculate and Save.";
 
 function OriginalMerchantField({ row, onSelect, disabled }: {
   row: ParcelRow;
@@ -826,14 +826,16 @@ function OriginalMerchantField({ row, onSelect, disabled }: {
     const controller=new AbortController();
     async function load(){
       try {
-        const [active,approved]=await Promise.all([
-          supabase.rpc("be_parcel_photo_merchant_options_v1").abortSignal(controller.signal),
-          supabase.from("be_merchant_master").select("merchant_code,merchant_name").order("merchant_name").order("merchant_code").abortSignal(controller.signal),
-        ]);
-        if(active.error || approved.error || !Array.isArray(active.data) || !Array.isArray(approved.data)) {
-          throw new Error("Master Data unavailable");
+        const directory: Array<{merchant_code:string;merchant_name:string}> = [];
+        const pageSize=500;
+        for(let offset=0;!controller.signal.aborted;offset+=pageSize){
+          const {data,error}=await supabase.from("be_merchant_master").select("merchant_code,merchant_name")
+            .order("merchant_code").range(offset,offset+pageSize-1).abortSignal(controller.signal);
+          if(error || !Array.isArray(data)) throw new Error("Merchant directory unavailable");
+          directory.push(...data);
+          if(data.length<pageSize) break;
         }
-        if(!controller.signal.aborted) setOptions(consolidatedMerchantOptions(active.data,approved.data));
+        if(!controller.signal.aborted) setOptions(consolidatedMerchantOptions(directory));
       } catch {
         if(!controller.signal.aborted) setError(true);
       }
@@ -846,7 +848,7 @@ function OriginalMerchantField({ row, onSelect, disabled }: {
   const importedName=text(row.sourceMerchantName).trim();
   const matchingCodes=options?.filter(m=>m.merchant_code.toUpperCase()===importedName.toUpperCase());
   const value=savedCode || (matchingCodes?.length===1 ? matchingCodes[0].merchant_code : "");
-  return <div className="border-b border-[#31506a] px-4 py-3">
+  return <div className="mb-2 rounded-lg border border-amber-400/40 bg-[#091a2b] px-3 py-2 text-slate-100">
     <Field label="မူရင်းကုန်သည် / Original merchant">
       <select value={value} className={inputClass} disabled={disabled || !options?.length}
         onChange={event=>{
@@ -860,9 +862,9 @@ function OriginalMerchantField({ row, onSelect, disabled }: {
     </Field>
     {importedName && !value && <p className="mt-1 text-xs">Recorded source: {importedName}</p>}
     {!options && !error && <p role="status" className="mt-1 text-xs">Loading Merchant Master…</p>}
-    {options?.length===0 && <p role="status" className="mt-1 text-xs">No active merchants found in Master Data.</p>}
-    {error && <p role="alert" className="mt-1 text-xs">Merchant Master could not be loaded.{" "}
-      <button type="button" className="underline" onClick={()=>{setError(false);setRetry(v=>v+1);}}>Retry</button>
+    {options?.length===0 && <p role="status" className="mt-1 text-xs">No merchants in the directory have a unique code.</p>}
+    {error && <p role="alert" className="mt-1 text-xs">Merchant directory could not be loaded.{" "}
+      <button type="button" className="underline" onClick={()=>{setOptions(null);setError(false);setRetry(v=>v+1);}}>Retry</button>
     </p>}
   </div>;
 }
@@ -913,7 +915,8 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
   const displayProofUrl = dataEntryProofDisplayUrl(row.proof_url);
   const photoReady = Boolean(!photoRequired || row.photoReviewed || row.isAdditionalRegistration || row.photoUnavailableAcknowledged || row.photoTemporaryWaiver);
   const locationReady = Boolean(!route.mapRequired || row.locationStatus==="SYNCED");
-  const saveBlocked = row.waybillPublished || busy || row.checking || row.skipped || row.calculating || row.calculationFailed || row.calculation?.validation_status === "ERROR" || !photoReady || !routeReady(row,tariffOptions);
+  const merchantMissing = consolidatedPickup && !originalMerchantReference(row.sourceMerchantCode) && !originalMerchantReference(row.sourceMerchantName);
+  const saveBlocked = row.waybillPublished || busy || row.checking || row.skipped || row.calculating || row.calculationFailed || row.calculation?.validation_status === "ERROR" || merchantMissing || !photoReady || !routeReady(row,tariffOptions);
   const statusText = row.saved ? "REGISTERED" : row.skipped ? "PENDING" : row.calculating ? "CALCULATING" : "DRAFT";
   const statusClass = row.saved
     ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-200"
@@ -942,8 +945,6 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
         </div>
       </div>
 
-      {consolidatedPickup && <OriginalMerchantField row={row} disabled={row.waybillPublished || busy || row.skipped || row.checking || row.calculating}
-        onSelect={(sourceMerchantCode,sourceMerchantName)=>updateRow(index,{sourceMerchantCode,sourceMerchantName})}/>}
       <fieldset disabled={row.waybillPublished || busy || row.skipped || row.checking} className="min-w-0">
         <div className={fullMode?"space-y-4 p-4":"flex flex-col gap-3 p-3"}>
           <details open={fullMode || !photoReady} className={`order-1 rounded-xl border ${fullMode?"border-[#8d7b55] bg-[#bfb6a2]":"border-[#31506a] bg-[#071b2b]"}`}>
@@ -1336,6 +1337,8 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
       {row.message ? <div className="mx-4 mb-3 rounded-lg border border-[#3aa7de]/30 bg-[#061524] p-3 text-[11px] text-[#9fd7f6]">{row.message}</div>:null}
 
       <div className={`sticky bottom-0 z-10 border-t p-3 backdrop-blur ${fullMode?"border-[#9c8d6c] bg-[#bfb6a2]/95":"border-[#31506a] bg-[#0b2236]/95"}`}>
+        {consolidatedPickup && <OriginalMerchantField row={row} disabled={row.waybillPublished || busy || row.skipped || row.checking || row.calculating}
+          onSelect={(sourceMerchantCode,sourceMerchantName)=>updateRow(index,{sourceMerchantCode,sourceMerchantName})}/>}
         {fullMode?<div data-operator-workflow-v86="true" className="mb-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
           <button type="button" data-address-action onClick={()=>validateInput(index)} disabled={busy || row.checking || row.calculating} className="rounded-lg border border-[#6b5d3d] bg-[#efe9db] px-3 py-2 text-[10px] font-black text-[#2b2416] disabled:opacity-50">CHECK INPUT</button>
           <button type="button" data-address-action onClick={()=>void saveDraft(index)} disabled={busy || row.checking || row.calculating || row.saved} className="rounded-lg border border-[#6b5d3d] bg-[#efe9db] px-3 py-2 text-[10px] font-black text-[#2b2416] disabled:opacity-50">SAVE DRAFT</button>

@@ -56,16 +56,18 @@ export function consolidatedMerchantInput(
 type MerchantOption = { merchant_code: string; merchant_name: string };
 
 export function consolidatedMerchantOptions(
-  active: Array<{ merchant_code: string }>,
   approved: MerchantOption[],
 ): MerchantOption[] {
-  const activeCodes = new Set(active.map(merchant => normalized(merchant.merchant_code)));
   const options = new Map<string, MerchantOption>();
+  const conflictingCodes = new Set<string>();
   for (const merchant of approved) {
     const code = normalized(originalMerchantReference(merchant.merchant_code));
-    if (code && activeCodes.has(code) && !options.has(code)) {
+    const name = normalized(merchant.merchant_name);
+    if (name && normalized(merchant.merchant_code) && name !== normalized(merchant.merchant_code)) conflictingCodes.add(name);
+    if (code && !options.has(code)) {
       options.set(code, { merchant_code: code, merchant_name: merchant.merchant_name?.trim() || code });
     }
   }
-  return Array.from(options.values()).sort((a, b) => a.merchant_name.localeCompare(b.merchant_name) || a.merchant_code.localeCompare(b.merchant_code));
+  return Array.from(options.values()).filter(merchant => !conflictingCodes.has(merchant.merchant_code))
+    .sort((a, b) => a.merchant_name.localeCompare(b.merchant_name) || a.merchant_code.localeCompare(b.merchant_code));
 }
