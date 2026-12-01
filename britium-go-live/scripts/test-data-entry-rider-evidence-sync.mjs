@@ -19,7 +19,8 @@ const BufferedInput=bufferedModule.exports.default;
 const text=v=>String(v??'').trim(),positiveInt=v=>Math.max(0,parseInt(v)||0);
 const fresh={id:'verification-uuid',pickup_id:'P',parcel_sequence:1,actual_weight_kg:5,parcel_weight_kg:5,proof_photo_url:'new-photo',proof_check_status:'PENDING_REVIEW',verification_status:'PENDING_REVIEW'};
 const addressFormatter = {exports: await import('../src/lib/recipientAddress.ts')};
-const addressEnv = {...addressFormatter.exports};
+const consolidatedBulk = await import('../src/lib/consolidatedBulkV115.ts');
+const addressEnv = {...addressFormatter.exports,...consolidatedBulk};
 for(const name of ['addressLabelPatch','prepareDraftAddress','mergePickupEvidence']) addressEnv[name] = production(name,addressEnv);
 function workspaceEnv(draft,authoritative=fresh,otherSources={}){
  const env={...addressEnv,text,positiveInt,num:v=>Number(v)||0,AMOUNT_TYPES:['ITEM_PRICE_PLUS_DECLARED_DELIVERY'],defaultAmountEntryType:()=> 'ITEM_PRICE_PLUS_DECLARED_DELIVERY',requestedParcelCount:()=>1,authorizedParcelCount:()=>1,canonicalWayId:(p,n)=>`${p}-${n}`,displayPhotoUrl:async s=>s,money:String,tariffOptions:[],resolveDataEntryServiceProvider:()=>({providerCode:''}),routeForRow:()=>({}),routingPatch:()=>({}),validMyanmarCoordinate:()=>false,console:{info(){},warn(){}},supabase:{rpc:async name=>({data:name==='be_delivery_location_batch_v10'?[]:{registered:false},error:null}),from:name=>{const q={select(){return q},eq(){return q},order(){return q},in(){return q},then(resolve){return Promise.resolve({error:null,data:name==='be_pickup_parcel_verifications'?[authoritative]:name==='be_data_entry_pending_drafts'&&draft?[draft]:(otherSources[name]||[])}).then(resolve);}};return q;}}};
@@ -156,7 +157,7 @@ test('the final address editor keeps the merchant wording while saving only the 
   React, approvedRecipientAddress: addressEnv.approvedRecipientAddress,
   BufferedDataEntryInput: BufferedInput, Field: ({ children }) => React.createElement('label', null, children),
  });
- const serialize = production('payload', { canonicalWayId: (id, sequence) => id + '-' + sequence, isExact: () => false });
+ const serialize = production('payload', { ...consolidatedBulk, canonicalWayId: (id, sequence) => id + '-' + sequence, isExact: () => false });
  const original = 'Yangon, No. 145, 58th Street, behind the clinic';
  let current;
  function Host(){
@@ -259,6 +260,7 @@ test('registration grid opens the exact cross-pickup parcel and shares recipient
   '@/lib/postalCodeResolver':{searchMasterLocations:()=>[]},
   '@/lib/dataEntryServiceProviderRouting':{resolveDataEntryServiceProvider:()=>route,DATA_ENTRY_HANDOFF_STATIONS:[],serviceProviderOfficeLabel:String},
   '@/lib/recipientAddress':addressFormatter.exports,
+  '@/lib/consolidatedBulkV115':consolidatedBulk,
  };
  const compiled=ts.transpileModule(page,{compilerOptions:{target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS}}).outputText;
  Function('require','module','exports','window',compiled)(

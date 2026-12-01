@@ -21,7 +21,7 @@ import { supabase } from "@/integrations/supabase/client";
 import DataEntryLocationEditor, { type DataEntryLocationResolution } from "@/components/workflow/DataEntryLocationEditor";
 import { resolveDeliveryLocation, saveDeliveryLocation, validMyanmarCoordinate, type DeliveryLocation } from "@/lib/deliveryLocationService";
 import DataEntryOsBulkImport, { BULK_UPLOAD_PICKUP_ID, SAFE_TRANSACTION_ROWS, type OsBulkPickup, type OsImportApplyPayload, type OsImportRow } from "@/components/workflow/DataEntryOsBulkImport";
-import { isConsolidatedBulkPickup } from "@/lib/consolidatedBulkV115";
+import { consolidatedMerchantInput, consolidatedMerchantOptions, isConsolidatedBulkPickup, originalMerchantReference } from "@/lib/consolidatedBulkV115";
 import {
   DATA_ENTRY_HANDOFF_STATIONS,
   providerRoutingMessage,
@@ -139,6 +139,7 @@ type ParcelRow = {
   registrationVersion?: string;
   waybillPublished?: boolean;
   sourceMerchantName?: string;
+  sourceMerchantCode?: string;
   sourceWayId?: string;
   pickup_id: string;
   parcel_sequence: number;
@@ -443,7 +444,7 @@ function payload(row: ParcelRow, pickup: Pickup) {
     parcel_sequence: row.parcel_sequence,
     delivery_way_id: row.delivery_way_id || canonicalWayId(row.pickup_id,row.parcel_sequence),
     merchant_id: pickup.merchant_id || null,
-    source_merchant_name: row.sourceMerchantName || null,
+    source_merchant_name: consolidatedMerchantInput(pickup,row) || null,
     source_way_id: row.sourceWayId || null,
     recipient_name: row.recipient_name || null,
     recipient_phone: row.recipient_phone || null,
@@ -529,11 +530,17 @@ function parcelRowFromProof(
   const temporaryPhotoWaiver=Boolean(proof.raw_payload?.photo_skipped || proof.raw_payload?.temporary_photo_waiver);
   const temporaryPhotoWaiverReason=text(proof.raw_payload?.photo_skip_reason || proof.raw_payload?.temporary_photo_waiver_reason);
   const photoEvidenceMode:ParcelRow["photoEvidenceMode"]=storedPhotoMode==="OS_SOFTCOPY"?"OS_SOFTCOPY":"PICKER_PHOTO";
+  const originalName=originalMerchantReference(proof.financial_quote?.source_merchant_name)
+    || originalMerchantReference(proof.raw_payload?.source_merchant_name);
   return prepareDraftAddress({
     pickup_id:pickup.pickup_id,
     parcel_sequence:sequence,
     delivery_way_id:text(proof.delivery_way_id)||canonicalWayId(pickup.pickup_id,sequence),
-    sourceMerchantName:text(proof.financial_quote?.source_merchant_name || proof.merchant_id),
+    sourceMerchantName:isConsolidatedBulkPickup(pickup)
+      ? originalName || originalMerchantReference(proof.merchant_id)
+      : text(proof.financial_quote?.source_merchant_name || proof.merchant_id),
+    sourceMerchantCode:originalMerchantReference(proof.financial_quote?.source_merchant_code
+      || proof.raw_payload?.source_merchant_code || (proof.saved_at ? proof.merchant_id : "")),
     sourceWayId:text(proof.financial_quote?.source_way_id || proof.raw_payload?.source_way_id),
     proof_url:text(proof.__proof_url),
     proof_ref:text(proof.__proof_ref),
@@ -805,7 +812,62 @@ function RecipientAddressFields({ row, inputClass, disabled, onLabel, onFinal }:
   );
 }
 
-const ParcelEditor = memo(function ParcelEditor({ row, index, updateRow, calculate, save, saveAndNext, saveDraft, validateInput, skip, busy, reviewPhoto, togglePhotoWaiver, lookupPhoneHistory, deleteRegistration, tariffOptions, providerOptions, tierAccess, locationReloadToken, photoRequired = true, fullMode = false, selectedPaymentType = "COD", onMapFocusChange }: any) {
+const ORIGINAL_MERCHANT_REQUIRED = "Select the original merchant from Master Data for this parcel.";
+
+function OriginalMerchantField({ row, onSelect, disabled }: {
+  row: ParcelRow;
+  onSelect: (code: string, name: string) => void;
+  disabled: boolean;
+}) {
+  const [options,setOptions]=useState<Array<{merchant_code:string;merchant_name:string}>|null>(null);
+  const [error,setError]=useState(false);
+  const [retry,setRetry]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    async function load(){
+      try {
+        const [active,approved]=await Promise.all([
+          supabase.rpc("be_parcel_photo_merchant_options_v1").abortSignal(controller.signal),
+          supabase.from("be_merchant_master").select("merchant_code,merchant_name").order("merchant_name").order("merchant_code").abortSignal(controller.signal),
+        ]);
+        if(active.error || approved.error || !Array.isArray(active.data) || !Array.isArray(approved.data)) {
+          throw new Error("Master Data unavailable");
+        }
+        if(!controller.signal.aborted) setOptions(consolidatedMerchantOptions(active.data,approved.data));
+      } catch {
+        if(!controller.signal.aborted) setError(true);
+      }
+    }
+    void load();
+    return ()=>controller.abort();
+  },[retry]);
+
+  const savedCode=text(row.sourceMerchantCode).trim().toUpperCase();
+  const importedName=text(row.sourceMerchantName).trim();
+  const matchingCodes=options?.filter(m=>m.merchant_code.toUpperCase()===importedName.toUpperCase());
+  const value=savedCode || (matchingCodes?.length===1 ? matchingCodes[0].merchant_code : "");
+  return <div className="border-b border-[#31506a] px-4 py-3">
+    <Field label="မူရင်းကုန်သည် / Original merchant">
+      <select value={value} className={inputClass} disabled={disabled || !options?.length}
+        onChange={event=>{
+          const merchant=options?.find(option=>option.merchant_code===event.target.value);
+          onSelect(merchant?.merchant_code || "",merchant?.merchant_name || "");
+        }}>
+        <option value="">{importedName ? "Confirm or replace the recorded merchant" : "Select from Merchant Master"}</option>
+        {value && !options?.some(option=>option.merchant_code===value) && <option value={value}>{value} · {importedName || "Recorded merchant"}</option>}
+        {options?.map(option=><option value={option.merchant_code} key={option.merchant_code}>{option.merchant_code} · {option.merchant_name}</option>)}
+      </select>
+    </Field>
+    {importedName && !value && <p className="mt-1 text-xs">Recorded source: {importedName}</p>}
+    {!options && !error && <p role="status" className="mt-1 text-xs">Loading Merchant Master…</p>}
+    {options?.length===0 && <p role="status" className="mt-1 text-xs">No active merchants found in Master Data.</p>}
+    {error && <p role="alert" className="mt-1 text-xs">Merchant Master could not be loaded.{" "}
+      <button type="button" className="underline" onClick={()=>{setError(false);setRetry(v=>v+1);}}>Retry</button>
+    </p>}
+  </div>;
+}
+
+const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup, updateRow, calculate, save, saveAndNext, saveDraft, validateInput, skip, busy, reviewPhoto, togglePhotoWaiver, lookupPhoneHistory, deleteRegistration, tariffOptions, providerOptions, tierAccess, locationReloadToken, photoRequired = true, fullMode = false, selectedPaymentType = "COD", onMapFocusChange }: any) {
   const [deleteOpen,setDeleteOpen]=useState(false);
   const [deleteReason,setDeleteReason]=useState("");
   useEffect(()=>{setDeleteOpen(false);setDeleteReason("")},[row.pickup_id,row.parcel_sequence]);
@@ -880,6 +942,8 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, updateRow, calcula
         </div>
       </div>
 
+      {consolidatedPickup && <OriginalMerchantField row={row} disabled={row.waybillPublished || busy || row.skipped || row.checking || row.calculating}
+        onSelect={(sourceMerchantCode,sourceMerchantName)=>updateRow(index,{sourceMerchantCode,sourceMerchantName})}/>}
       <fieldset disabled={row.waybillPublished || busy || row.skipped || row.checking} className="min-w-0">
         <div className={fullMode?"space-y-4 p-4":"flex flex-col gap-3 p-3"}>
           <details open={fullMode || !photoReady} className={`order-1 rounded-xl border ${fullMode?"border-[#8d7b55] bg-[#bfb6a2]":"border-[#31506a] bg-[#071b2b]"}`}>
@@ -1778,7 +1842,7 @@ export default function DataEntryFinancialV2Page() {
     setRows(current=>{
       const row=current[index];
       if(!row) return current;
-      const editableKeys: (keyof ParcelRow)[] = ['recipient_name','recipient_phone','township','delivery_address','weight_kg','customer_tier','service_type','amount_entry_type','item_price','delivery_charges','merchant_stated_total_amount','cbm_surcharge','other_surcharge','remarks','handoffStationName','handoffStationCode','sourceWard','sourcePostalCode','service_provider_code'];
+      const editableKeys: (keyof ParcelRow)[] = ['sourceMerchantCode','sourceMerchantName','recipient_name','recipient_phone','township','delivery_address','weight_kg','customer_tier','service_type','amount_entry_type','item_price','delivery_charges','merchant_stated_total_amount','cbm_surcharge','other_surcharge','remarks','handoffStationName','handoffStationCode','sourceWard','sourcePostalCode','service_provider_code'];
       const entryChanged = editableKeys.some(key => patch[key] !== undefined && patch[key] !== row[key]);
       const destinationChanged=(patch.township!==undefined&&patch.township!==row.township)
         ||(patch.delivery_address!==undefined&&patch.delivery_address!==row.delivery_address)
@@ -2297,6 +2361,10 @@ export default function DataEntryFinancialV2Page() {
   async function calculateRow(index:number):Promise<boolean>{
     if(!selectedPickup) return false;
     const row=rows[index]; if(!row || row.skipped) return false;
+    if (isConsolidatedBulkPickup(selectedPickup) && !consolidatedMerchantInput(selectedPickup,row)) {
+      updateRow(index,{message:ORIGINAL_MERCHANT_REQUIRED});
+      return false;
+    }
     const autoDelivery=automaticDeliveryCharge(row,tariffOptions);
     const pricingRow=autoDelivery==null?row:{...row,delivery_charges:autoDelivery};
     updateRow(index,{calculating:true,calculation:{},message:autoDelivery==null?"":`Approved provider delivery tariff ${money(autoDelivery)} applied automatically.`,...(autoDelivery==null?{}:{delivery_charges:autoDelivery})});
@@ -2451,6 +2519,10 @@ export default function DataEntryFinancialV2Page() {
 
     if(!selectedPickup) return false;
     const row=rows[index]; if(!row || row.skipped) return false;
+    if (isConsolidatedBulkPickup(selectedPickup) && !consolidatedMerchantInput(selectedPickup,row)) {
+      updateRow(index,{message:ORIGINAL_MERCHANT_REQUIRED});
+      return false;
+    }
     if (!row.delivery_address.trim()) {
       updateRow(index,{message:"Enter the final recipient address before saving."});
       return false;
@@ -2539,6 +2611,9 @@ export default function DataEntryFinancialV2Page() {
           const row=sourceRows[index];
           if(row.skipped) continue;
           try{
+            if(isConsolidatedBulkPickup(sourcePickup) && !consolidatedMerchantInput(sourcePickup,row)) {
+              throw new Error(ORIGINAL_MERCHANT_REQUIRED);
+            }
             const r=await calculateWithTimeoutRetry<any>(()=>(supabase as any).rpc("be_data_entry_financial_v2_calculate",{p_payload:JSON.parse(sourcePayloads[index])}));
             if(r.error) throw r.error;
             const e=envelope(r.data);
@@ -2585,6 +2660,7 @@ export default function DataEntryFinancialV2Page() {
 
   function rowSaveObstacle(row:ParcelRow):string {
     if(row.skipped) return "Pending clarification";
+    if(selectedPickup && isConsolidatedBulkPickup(selectedPickup) && !consolidatedMerchantInput(selectedPickup,row)) return ORIGINAL_MERCHANT_REQUIRED;
     if(!text(row.recipient_name)) return "Recipient name needs clarification";
     if(!text(row.recipient_phone)) return "Recipient phone needs clarification";
     if(!text(row.delivery_address)) return "Delivery address needs clarification";
@@ -2797,6 +2873,7 @@ export default function DataEntryFinancialV2Page() {
         parcel_sequence:sequence,
         delivery_way_id:canonicalWayId(pickup.pickup_id,sequence),
         sourceMerchantName:sourceRow.merchantName,
+        sourceMerchantCode:undefined,
         sourceWayId:sourceRow.wayId,
         recipient_name:sourceRow.recipientName,
         recipient_phone:sourceRow.recipientPhone,
@@ -3764,6 +3841,7 @@ export default function DataEntryFinancialV2Page() {
             photoRequired={photoRequired}
             key={row.pickup_id+":"+row.parcel_sequence}
             row={row}
+            consolidatedPickup={!!selectedPickup && isConsolidatedBulkPickup(selectedPickup)}
             selectedPaymentType={selectedPickup?.payment_type || "COD"}
             index={pageStart}
             updateRow={updateRow}

@@ -37,3 +37,35 @@ export const OS_BULK_REASON_FIELD_STYLE = {
   WebkitTextFillColor: "#061524",
   colorScheme: "light",
 } as const;
+
+export function originalMerchantReference(value: unknown): string {
+  const reference = String(value ?? "").trim();
+  return !reference || ["BBB", "BLK", "GEN", "-", "—"].includes(normalized(reference)) ? "" : reference;
+}
+
+export function consolidatedMerchantInput(
+  pickup: ConsolidatedBulkPickupIdentity,
+  row: { sourceMerchantCode?: string; sourceMerchantName?: string },
+): string {
+  if (isConsolidatedBulkPickup(pickup)) {
+    return originalMerchantReference(row.sourceMerchantCode) || originalMerchantReference(row.sourceMerchantName);
+  }
+  return String(row.sourceMerchantName ?? "").trim();
+}
+
+type MerchantOption = { merchant_code: string; merchant_name: string };
+
+export function consolidatedMerchantOptions(
+  active: Array<{ merchant_code: string }>,
+  approved: MerchantOption[],
+): MerchantOption[] {
+  const activeCodes = new Set(active.map(merchant => normalized(merchant.merchant_code)));
+  const options = new Map<string, MerchantOption>();
+  for (const merchant of approved) {
+    const code = normalized(originalMerchantReference(merchant.merchant_code));
+    if (code && activeCodes.has(code) && !options.has(code)) {
+      options.set(code, { merchant_code: code, merchant_name: merchant.merchant_name?.trim() || code });
+    }
+  }
+  return Array.from(options.values()).sort((a, b) => a.merchant_name.localeCompare(b.merchant_name) || a.merchant_code.localeCompare(b.merchant_code));
+}
