@@ -1225,8 +1225,8 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
               <p className="pt-2">No separate COD service fee applies to cash advance or pay on delivery from 27 Nov 2026.</p>
             </details>
             <details className="rounded-lg border border-emerald-500/40 bg-emerald-950/50 p-2 text-xs text-emerald-100">
-              <summary className="cursor-pointer font-bold">KBZ Pay merchant fee · Waived</summary>
-              <p className="pt-2">Britium’s charges on KBZ Pay advances and merchant COD payouts are temporarily waived.</p>
+              <summary className="cursor-pointer font-bold">Customer KBZ Pay charge · Waived</summary>
+              <p className="pt-2">The customer KBZ Pay charge is temporarily waived. Finance can record merchant payouts made by KBZ Pay in Merchant Settlement.</p>
             </details>
           </div> : !isExact(type) ? <div className="rounded-xl border border-cyan-300/35 bg-[#102a3c] p-3 text-xs" data-cod-fee-election="true">
             <label className="mb-2 block font-bold text-cyan-100">COD collection service fee · operator instruction</label>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, FileText, RefreshCw, WalletCards } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { revisedFeePolicyApplies } from "@/lib/revisedFeePolicy";
+import { MAX_MERCHANT_TRANSFERS, MERCHANT_PAYMENT_METHODS, newMerchantTransfer, prepareMerchantTransfers, type MerchantTransfer } from "@/lib/merchantPaymentTransfers";
 import { uploadSettlementReceipt } from "@/lib/merchantSettlementReceipt";
 import MerchantReturnQueue from "@/components/warehouse/MerchantReturnQueue";
 import { EnterpriseMerchantFinanceInbox } from "@/components/MerchantFinanceWorkspace";
@@ -31,7 +31,6 @@ const rtoStatus: Record<RtoRow["fee_status"], string> = {
 const money=(n:unknown)=>Number(n||0).toLocaleString("en-US")+" MMK";
 const field="rounded-xl border border-slate-700 bg-slate-950 p-3 text-white";
 const button="rounded-xl border border-sky-700 px-4 py-2 font-bold disabled:opacity-40";
-const methods=["CASH","BANK_TRANSFER","KBZ_PAY","WAVE_PAY","AYA_PAY","CB_PAY","CHEQUE","OTHER"];
 export default function MerchantSettlementPage(){
  const [data,setData]=useState<Row>({rows:[],batches:[],payments:[],wallet:{}});
  const [canonicalMerchantNames,setCanonicalMerchantNames]=useState<Record<string,string>>({});
@@ -41,26 +40,32 @@ export default function MerchantSettlementPage(){
  const [drawer,setDrawer]=useState<"history"|"rto"|"adjustments"|null>(null);
  const [mobilePayout,setMobilePayout]=useState(false);
  const [search,setSearch]=useState(""),[merchant,setMerchant]=useState(""),[from,setFrom]=useState(""),[to,setTo]=useState("");
- const [selected,setSelected]=useState<string[]>([]),[allocations,setAllocations]=useState<Record<string,string>>({});
- const [payment,setPayment]=useState({method:"BANK_TRANSFER",reference:"",account:"",evidence:""});
+ const [selected,setSelected]=useState<string[]>([]);
+ const [transfers,setTransfers]=useState(()=>[newMerchantTransfer("1")]);
+ const nextTransferId=useRef(2);
+ const payment=transfers[0];
+ function updateTransfer(id:string,patch:Partial<MerchantTransfer>){
+   setTransfers(current=>current.map(transfer=>transfer.id===id?{...transfer,...patch}:transfer));
+ }
  const [adjustment,setAdjustment]=useState({type:"NONE",direction:"CREDIT",amount:"",reason:""});
  const [post,setPost]=useState({batch:"",type:"REFUND",direction:"CREDIT",amount:"",reason:"",evidence:""});
  const [review,setReview]=useState({id:"",action:"APPROVE",note:""});
  const [requests,setRequests]=useState<Row[]>([]);
  const [rtoPreview,setRtoPreview]=useState<{ merchant: string; snapshot: Row; rows: RtoRow[]; error?: string }>();
  const mutation=useRef(false),uploadLock=useRef(false);
- const [uploading,setUploading]=useState(false),[receiptName,setReceiptName]=useState("");
- async function uploadReceipt(event:React.ChangeEvent<HTMLInputElement>){
+ const [uploading,setUploading]=useState<string|null>(null);
+ async function uploadReceipt(event:React.ChangeEvent<HTMLInputElement>,id:string){
    const file=event.target.files?.[0];event.target.value="";
    if(!file||uploadLock.current||mutation.current||!canUploadReceipt)return;
-   uploadLock.current=true;setUploading(true);setError("");setMessage("");
-   setPayment(p=>({...p,evidence:""}));setReceiptName("");
-   try{const receipt=await uploadSettlementReceipt(file);setPayment(p=>({...p,evidence:receipt.url}));setReceiptName(receipt.filename);}
-   catch(e:any){setError(e.message||"Receipt upload failed. Please try again.");}
-   finally{uploadLock.current=false;setUploading(false);}
+   uploadLock.current=true;setUploading(id);setError("");setMessage("");
+   try{
+     const receipt=await uploadSettlementReceipt(file);
+     updateTransfer(id,{evidence:receipt.url,receiptName:receipt.filename});
+   }catch(e:any){setError(e.message||"Receipt upload failed. Please try again.");}
+   finally{uploadLock.current=false;setUploading(null);}
  }
- async function rpc(name:string,args:Row){ const r=await (supabase as any).rpc(name,args); if(r.error||r.data?.ok===false) throw new Error(r.error?.message||r.data?.error||r.data?.code||"Request failed"); return r.data; }
- async function load(){
+ async function rpc(name:string,args:Row){ const r=await (supabase as any).rpc(name,args); if(r.error||r.data?.ok===false) throw Object.assign(new Error(r.error?.message||r.data?.error||r.data?.code||"Request failed"),{code:r.error?.code}); return r.data; }
+ async function load(afterPayment=false){
    setLoading(true); setError("");
    try {
      // Resolve the actual merchant display name from merchant masters, not from
@@ -84,7 +89,7 @@ export default function MerchantSettlementPage(){
      setCanonicalMerchantNames(names);
      setData(next);setMerchant((current:string)=>current||String(next.rows?.find((r:Row)=>r.merchant_id)?.merchant_id||""));
    }
-   catch(e:any){setError(e.message);} finally{setLoading(false);}
+   catch(e:any){setError(afterPayment?"Payment was recorded. Refresh to reload balances and payment history.":e.message);} finally{setLoading(false);}
  }
  async function loadRequests(){try{const x=await rpc("be_finance_post_payment_adjustments_list_v1",{});setRequests(Array.isArray(x)?x:[]);}catch(e:any){setError(e.message);}}
  function exportAdjustments(){
@@ -165,10 +170,10 @@ export default function MerchantSettlementPage(){
    }catch(failure){setError(failure instanceof Error?failure.message:"Could not open the settlement parcel.");}
  }
  const tabs=[{id:"parcels",label:"01 · Merchant settlement"},{id:"batches",label:"02 · Review & approval"},{id:"payments",label:"03 · Record payment"},{id:"adjustments",label:"04 · Adjustments"},{id:"history",label:"05 · Payment history"},{id:"inbox",label:"06 · Merchant messages"}] as const;
- async function mutate(action:()=>Promise<any>,success:string){
+ async function mutate(action:()=>Promise<any>,success:string,recordingPayment=false){
    if(mutation.current||uploadLock.current)return; mutation.current=true;setBusy(true);setError("");setMessage("");
-   try{await action();setSelected([]);setAllocations({});setMessage(success);await load();return true;}
-   catch(e:any){setError(e.message);return false;}finally{mutation.current=false;setBusy(false);}
+   try{await action();setSelected([]);setMessage(success);await load(recordingPayment);return true;}
+   catch(e:any){setError(recordingPayment&&(e.code==="57014"||/timeout|failed to fetch/i.test(e.message))?"The payment request did not finish. Refresh Payment history and check the transfer references before retrying.":e.message);return false;}finally{mutation.current=false;setBusy(false);}
  }
  function toggle(r:Row){
    if(!r.settlement_eligible||Number(r.merchant_final_settlement_amount)<=0)return;
@@ -190,8 +195,8 @@ export default function MerchantSettlementPage(){
    const reason=adjustment.type==="NONE"?"No adjustment":adjustment.type+" / "+adjustment.direction+": "+adjustment.reason.trim();
    await mutate(()=>rpc("be_finance_create_settlement_batch_v3",{p_parcel_ids:selected,p_period_from:from||null,p_period_to:to||null,p_planned_payment_date:null,p_batch_credits:adjustment.type!=="NONE"&&adjustment.direction==="CREDIT"?amount:0,p_batch_deductions:adjustment.type!=="NONE"&&adjustment.direction==="DEDUCTION"?amount:0,p_advance_recovery:0,p_withholding_tax:0,p_payment_method:payment.method,p_merchant_bank_account:payment.account||null,p_finance_remarks:"Created from live merchant settlement. Manual adjustment: "+reason}),"Draft batch created. Submit for independent review and approval.");
  }
- const paymentRows=Object.entries(allocations).filter(([,amount])=>Number(amount)>0).map(([batch_id,amount])=>({batch_id,amount:Number(amount)}));
- const paymentTotal=paymentRows.reduce((s,r)=>s+r.amount,0);
+ const paymentDraft=prepareMerchantTransfers(transfers,new Map(payableBatches.map((batch:Row)=>[String(batch.id),Number(batch.outstanding_amount)])));
+ const paymentTotal=paymentDraft.total;
  const selectedPayable=chosen.reduce((total,r)=>total+Number(r.merchant_final_settlement_amount||0),0);
  const manualAdjustment=adjustment.type==="NONE"?0:(adjustment.direction==="CREDIT"?1:-1)*Number(adjustment.amount||0);
  const payoutBeforeRto=selectedPayable+manualAdjustment;
@@ -211,26 +216,25 @@ export default function MerchantSettlementPage(){
  const stageButton="inline-flex min-h-10 shrink-0 items-center justify-center rounded-lg px-3 py-2 text-xs font-extrabold transition disabled:cursor-not-allowed disabled:opacity-50";
  const primaryStageButton=stageButton+" bg-amber-400 text-[#06101e] hover:bg-amber-300";
  const secondaryStageButton=stageButton+" border border-sky-700 bg-[#112240] text-sky-200 hover:bg-[#19385a]";
- const allocationsValid=paymentRows.every(r=>{
-   const b=payableBatches.find((x:Row)=>x.id===r.batch_id);return b&&Number.isFinite(r.amount)&&r.amount<=Number(b.outstanding_amount)&&Math.round(r.amount*100)/100===r.amount;
- });
  const paymentBlocker = !canPay ? "Your role cannot record payments."
    : loading ? "Loading approved batches…"
    : uploading ? "Wait for the receipt upload to finish."
    : busy ? "A settlement action is in progress."
-   : !paymentRows.length || paymentTotal<=0 ? "Enter a payment amount for an approved batch."
-   : !allocationsValid ? "Check each allocation. Use up to two decimal places and stay within the batch’s outstanding balance."
-   : !payment.reference.trim() ? "Enter the transfer or receipt reference."
-   : ["BANK_TRANSFER","CHEQUE"].includes(payment.method) && !payment.account.trim() ? "Enter the beneficiary account."
-   : !/^https:\/\//.test(payment.evidence) ? "Attach a receipt or enter an HTTPS evidence URL."
+   : paymentDraft.overAllocated ? "Check the amounts across transfers. The total for a batch exceeds its outstanding balance or the batch is unavailable."
+   : paymentDraft.payload.some(transfer=>!transfer.allocations.length) ? "Enter an amount for an approved batch on each transfer."
+   : paymentDraft.payload.some(transfer=>!transfer.reference) ? "Enter a transfer or receipt reference for each transfer."
+   : new Set(paymentDraft.payload.map(transfer=>transfer.reference.toLowerCase())).size!==transfers.length ? "Use a distinct reference for each transfer."
+   : paymentDraft.payload.some(transfer=>["BANK_TRANSFER","CHEQUE"].includes(transfer.method)&&!transfer.account) ? "Enter a beneficiary account for each bank transfer or cheque."
+   : paymentDraft.payload.some(transfer=>!/^https:\/\/\S+$/.test(transfer.evidence_url)) ? "Attach a receipt or enter an HTTPS evidence URL for each transfer."
+   : !paymentDraft.valid ? "Check each amount. Use positive amounts with up to two decimal places."
    : "";
- const receiptPickerDisabled=busy||loading||uploading||!canUploadReceipt;
+ const receiptPickerDisabled=busy||loading||!!uploading||!canUploadReceipt;
  async function recordPayment(){
    if(paymentBlocker||uploadLock.current)return;
    await mutate(async()=>{
-     await rpc("be_finance_record_bulk_payment_v200",{p_payments:paymentRows,p_reference:payment.reference,p_method:payment.method,p_account:payment.account||null,p_evidence_url:payment.evidence});
-     setPayment(p=>({...p,reference:"",evidence:""}));setReceiptName("");
-   },"Confirmed payment recorded. Merchant wallet and transaction history updated.");
+     await rpc("be_finance_record_payment_transfers_v1",{p_transfers:paymentDraft.payload});
+     setTransfers([newMerchantTransfer(String(nextTransferId.current++))]);
+   },"Confirmed transfers recorded.",true);
  }
  function exportPayments(){
    const headers=["confirmed_at","batch_number","merchant_id","merchant_name","amount","payment_method","payment_group_reference","payment_reference","bank_account","evidence_url","entered_by","confirmed_by","status"];
@@ -312,7 +316,7 @@ export default function MerchantSettlementPage(){
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
      <label className="flex min-w-[240px] items-center gap-2 rounded-xl border-2 border-amber-400/70 bg-[#06101e] px-3 py-2 text-xs">
       <span className="shrink-0 rounded bg-amber-400 px-1.5 py-1 font-black text-[#06101e]">STEP 1</span>
-      <select aria-label="Merchant filter" className="min-w-0 flex-1 bg-transparent text-sm font-bold text-white" value={merchant} onChange={e=>{setMerchant(e.target.value);setSelected([]);setAllocations({});setStatusFilter("ALL_UNSETTLED");}}><option value="">Choose merchant</option>{merchants.map(m=><option key={m} value={m} className="bg-[#0a192f]">{merchantLabel(m)}</option>)}</select>
+      <select aria-label="Merchant filter" className="min-w-0 flex-1 bg-transparent text-sm font-bold text-white" value={merchant} onChange={e=>{setMerchant(e.target.value);setSelected([]);setTransfers(current=>current.map(transfer=>({...transfer,allocations:{}})));setStatusFilter("ALL_UNSETTLED");}}><option value="">Choose merchant</option>{merchants.map(m=><option key={m} value={m} className="bg-[#0a192f]">{merchantLabel(m)}</option>)}</select>
      </label>
      <div className="hidden max-w-[40vw] gap-1 overflow-x-auto xl:flex">{merchants.slice(0,12).map(m=><button key={m} className={"shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-bold "+(merchant===m?"bg-amber-400 text-[#06101e]":"bg-[#112240] text-slate-300")} onClick={()=>{setMerchant(m);setSelected([]);setStatusFilter("ALL_UNSETTLED");}} title={merchantLabel(m)}><span className="block max-w-44 truncate">{merchantName(m)}</span><span className="block text-[10px] font-medium opacity-75">{m}</span></button>)}</div>
     </div>
@@ -358,23 +362,39 @@ export default function MerchantSettlementPage(){
   </section>}
   <div className="min-h-0 flex-1 overflow-y-auto p-3 md:p-5">
   {activeTab==="batches"&&<section id="settlement-batches" role="tabpanel" className="rounded-2xl border border-slate-700 bg-[#0a192f] p-4 md:p-5"><h2 className="text-xl font-bold">Batches and approval</h2><p className="mt-2 text-xs text-slate-300">Use the Action column to submit, review or approve individual batches. Buttons are disabled when your role lacks permission.</p>{!batches.length&&<p className="mt-3 rounded-lg border border-slate-700 p-4 text-sm">No batches yet. Select eligible parcels in Merchant settlement and create a draft.</p>}<div className="mt-4 overflow-auto"><table className="w-full min-w-[750px] text-left text-sm"><thead><tr>{["Batch / merchant","Status","Payable","Paid","Outstanding","Action"].map(h=><th className="p-3" key={h}>{h}</th>)}</tr></thead><tbody>{batches.map((b:Row)=><tr key={b.id} className="border-t border-slate-700"><td className="p-3">{b.batch_number}<br/>{merchantLabel(b.merchant_id)}</td><td className="p-3">{b.status}</td><td className="p-3">{money(b.batch_net_payable)}{Number(b.rto_return_fee_deduction)>0&&<p className="text-xs text-slate-400">RTO return fee: {money(b.rto_return_fee_deduction)}</p>}</td><td className="p-3">{money(b.paid_amount)}</td><td className="p-3">{money(b.outstanding_amount)}</td><td className="p-3">{actions(b)} <button type="button" className={button} onClick={()=>window.print()}><FileText size={14} className="mr-1 inline"/>Print</button>{!actions(b)&&<span className="ml-2 text-xs text-slate-400">{["APPROVED","PARTIALLY_PAID","PAID"].includes(b.status)?"Use Payment tab": "No permitted transition"}</span>}</td></tr>)}</tbody></table></div></section>}
-  {activeTab==="payments"&&<section id="settlement-payments" role="tabpanel" className="rounded-2xl border border-slate-700 bg-[#0a192f] p-4 md:p-5"><h2 className="text-xl font-bold">Record confirmed payment</h2><p className="mt-2 text-sm text-slate-300">Record a payment already made. Enter each batch allocation for partial, split or bulk payments. Each transfer needs its own reference and receipt evidence.</p>
-   <div className="mt-4 grid gap-3 sm:grid-cols-2">{payableBatches.map((b:Row)=><label key={b.id} className="rounded-xl border border-slate-700 p-3">{b.batch_number} · {merchantLabel(b.merchant_id)} · outstanding {money(b.outstanding_amount)}<input type="number" min="0" step="0.01" max={b.outstanding_amount} className={field+" mt-2 w-full"} aria-label={"Payment amount "+b.batch_number} value={allocations[b.id]||""} onChange={e=>setAllocations({...allocations,[b.id]:e.target.value})}/></label>)}</div>
-   {payment.method==="KBZ_PAY"&&revisedFeePolicyApplies()&&<p className="mt-3 rounded-lg border border-emerald-700 bg-emerald-950/40 p-2 text-sm text-emerald-100">Britium’s KBZ Pay payout charge is temporarily waived. Record the full merchant payout due.</p>}
-   <div className="mt-4 grid gap-3 md:grid-cols-2"><label>Payment method<select className={field+" mt-1 w-full"} value={payment.method} onChange={e=>setPayment({...payment,method:e.target.value})}>{methods.map(m=><option key={m}>{m}</option>)}</select></label><label>Transfer / receipt reference<input className={field+" mt-1 w-full"} value={payment.reference} onChange={e=>setPayment({...payment,reference:e.target.value})}/></label><label>Beneficiary bank / wallet / cheque account<input className={field+" mt-1 w-full"} value={payment.account} onChange={e=>setPayment({...payment,account:e.target.value})}/></label><label>Receipt / evidence URL (HTTPS)<input disabled={busy||uploading} type="url" className={field+" mt-1 w-full"} value={payment.evidence} onChange={e=>{setPayment({...payment,evidence:e.target.value});setReceiptName("");}}/></label></div>
-   <div className="mt-3 space-y-2">
+  {activeTab==="payments"&&<section id="settlement-payments" role="tabpanel" className="rounded-2xl border border-slate-700 bg-[#0a192f] p-4 md:p-5">
+   <h2 className="text-xl font-bold">Record confirmed payment</h2>
+   <p className="mt-2 text-sm text-slate-300">For each completed transfer, enter the batch amounts, reference and receipt. Use Add transfer for each additional transaction.</p>
+   {transfers.map((transfer,index)=><fieldset key={transfer.id} disabled={busy||!!uploading} className="mt-4 space-y-3 rounded-xl border border-slate-700 p-3">
+    <legend className="px-2 font-bold">Transfer {index+1}</legend>
+    {transfers.length>1&&<button type="button" className={button} onClick={()=>setTransfers(current=>current.filter(item=>item.id!==transfer.id))}>Remove transfer {index+1}</button>}
+    <div className="grid gap-3 sm:grid-cols-2">{payableBatches.map((b:Row)=><label key={b.id} className="rounded-xl border border-slate-700 p-3">
+      {b.batch_number} · {merchantLabel(b.merchant_id)} · outstanding {money(b.outstanding_amount)}
+      <input type="number" min="0" step="0.01" max={b.outstanding_amount} className={field+" mt-2 w-full"} aria-label={"Payment amount "+b.batch_number} value={transfer.allocations[b.id]||""} onChange={e=>updateTransfer(transfer.id,{allocations:{...transfer.allocations,[b.id]:e.target.value}})}/>
+    </label>)}</div>
+    <div className="grid gap-3 md:grid-cols-2">
+     <label>Payment method<select className={field+" mt-1 w-full"} value={transfer.method} onChange={e=>updateTransfer(transfer.id,{method:e.target.value})}>
+       {MERCHANT_PAYMENT_METHODS.map(method=><option key={method} value={method}>{method==="KBZ_PAY"?"KBZ Pay":method}</option>)}
+     </select></label>
+     <label>Transfer / receipt reference<input className={field+" mt-1 w-full"} value={transfer.reference} onChange={e=>updateTransfer(transfer.id,{reference:e.target.value})}/></label>
+     <label>Beneficiary bank / wallet / cheque account<input className={field+" mt-1 w-full"} value={transfer.account} onChange={e=>updateTransfer(transfer.id,{account:e.target.value})}/></label>
+     <label>Receipt / evidence URL (HTTPS)<input type="url" className={field+" mt-1 w-full"} value={transfer.evidence} onChange={e=>updateTransfer(transfer.id,{evidence:e.target.value,receiptName:""})}/></label>
+    </div>
     <label className="inline-flex">
-     <input aria-label={receiptName?"Replace receipt":"Upload receipt"} type="file" accept="image/jpeg,image/png,application/pdf" className="peer sr-only" disabled={receiptPickerDisabled} onChange={uploadReceipt}/>
+     <input aria-label={transfer.receiptName?"Replace receipt":"Upload receipt"} type="file" accept="image/jpeg,image/png,application/pdf" className="peer sr-only" disabled={receiptPickerDisabled} onChange={event=>uploadReceipt(event,transfer.id)}/>
      <span className={button+" cursor-pointer peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-sky-300 peer-disabled:cursor-not-allowed peer-disabled:opacity-40"}>
-      {uploading?"Uploading receipt…":receiptName?"Replace receipt":"Upload receipt"}
+      {uploading===transfer.id?"Uploading receipt…":transfer.receiptName?"Replace receipt":"Upload receipt"}
      </span>
     </label>
-    <p className="text-sm text-slate-300">JPG, PNG or PDF up to 10 MB.</p>
+    <p className="text-sm text-slate-300">JPG, PNG or PDF up to 10 MB per transfer.</p>
     <div role="status" className="break-words text-sm text-emerald-200">
-     {receiptName&&<>Receipt attached · {receiptName} · <SettlementReceiptLink key={payment.evidence} url={payment.evidence} label="Preview receipt"/></>}
+     {transfer.receiptName&&<>Receipt attached · {transfer.receiptName} · <SettlementReceiptLink key={transfer.evidence} url={transfer.evidence} label="Preview receipt"/></>}
     </div>
+   </fieldset>)}
+   <div className="mt-4 flex flex-wrap gap-2">
+    <button type="button" className={button} disabled={busy||!!uploading||transfers.length>=MAX_MERCHANT_TRANSFERS} onClick={()=>setTransfers(current=>[...current,newMerchantTransfer(String(nextTransferId.current++))])}>Add transfer</button>
+    <button type="button" className={primaryStageButton} disabled={Boolean(paymentBlocker)} aria-describedby={paymentBlocker?"settlement-payment-status":undefined} onClick={()=>void recordPayment()}>Record {money(paymentTotal)} · {transfers.length} {transfers.length===1?"transfer":"transfers"} · {paymentDraft.batchCount} {paymentDraft.batchCount===1?"batch":"batches"}</button>
    </div>
-   <button type="button" className={primaryStageButton+" mt-4"} disabled={Boolean(paymentBlocker)} aria-describedby={paymentBlocker?"settlement-payment-status":undefined} onClick={()=>void recordPayment()}>Record {money(paymentTotal)} · {paymentRows.length} {paymentRows.length===1?"batch":"batches"}</button>
    <p id="settlement-payment-status" role="status" className="mt-2 text-sm text-amber-200">{paymentBlocker}</p>
   </section>}
   {activeTab==="adjustments"&&<section id="settlement-adjustments" role="tabpanel" className="rounded-2xl border border-slate-700 bg-[#0a192f] p-4 md:p-5">

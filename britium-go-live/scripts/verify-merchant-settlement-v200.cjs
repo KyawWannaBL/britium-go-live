@@ -66,9 +66,9 @@ async function openPayments(tree) { await act(async()=>button(tree,'03 · Record
  assert.equal(button(tree,'Record ').props.disabled,false);
  const send=button(tree,'Record ').props.onClick;
  await act(async()=>{send();send();});
- const payments=calls.filter(c=>c.name==='be_finance_record_bulk_payment_v200');
+ const payments=calls.filter(c=>c.name==='be_finance_record_payment_transfers_v1');
  assert.equal(payments.length,1,'double click must submit once');
- assert.deepEqual(JSON.parse(JSON.stringify(payments[0].args)),{p_payments:[{batch_id:'B1',amount:10000}],p_reference:'REF1',p_method:'BANK_TRANSFER',p_account:'Merchant bank',p_evidence_url:'https://example.test/receipt'});
+ assert.deepEqual(JSON.parse(JSON.stringify(payments[0].args)),{p_transfers:[{allocations:[{batch_id:'B1',amount:10000}],reference:'REF1',method:'BANK_TRANSFER',account:'Merchant bank',evidence_url:'https://example.test/receipt'}]});
  tree.unmount();tree=await render('FINANCE_MANAGER');
  await openPayments(tree);
  await change(tree.root.findByProps({'aria-label':'Payment amount BATCH1'}),'20000');
@@ -85,14 +85,31 @@ async function openPayments(tree) { await act(async()=>button(tree,'03 · Record
  assert.ok(tree.root.findByProps({'aria-label':'Replace receipt'}));
  assert.match(text(tree.toJSON()),/Receipt attached · kbz\.png/);
  assert.ok(button(tree,'Preview receipt'));
+ await act(async()=>button(tree,'Add transfer').props.onClick());
+ const second=tree.root.findAllByType('fieldset')[1];
+ await change(second.findByProps({'aria-label':'Payment amount BATCH1'}),'10001');
+ await change(second.findByType('select'),'KBZ_PAY');
+ await change(input({root:second},'Transfer / receipt reference'),'F09-SPLIT');
+ await act(async()=>second.findByProps({'aria-label':'Upload receipt'}).props.onChange({target:{files:[{name:'split.png',type:'image/png',size:30}],value:'split.png'}}));
+ assert.equal(button(tree,'Record ').props.disabled,true,'split transfers cannot overpay in aggregate');
+ await change(second.findByProps({'aria-label':'Payment amount BATCH1'}),'10000');
+ await change(input({root:second},'Transfer / receipt reference'),'f09-upload');
+ assert.equal(button(tree,'Record ').props.disabled,true,'duplicate transfer references are blocked');
+ await change(input({root:second},'Transfer / receipt reference'),'F09-SPLIT');
  await act(async()=>button(tree,'Record ').props.onClick());
- const uploadedPayment=calls.find(c=>c.name==='be_finance_record_bulk_payment_v200');
- assert.equal(uploadedPayment.args.p_payments[0].amount,20000);
- assert.match(uploadedPayment.args.p_evidence_url,/object\/authenticated\/merchant-settlement-receipts\/USER1\//);
- assert.ok(!uploadedPayment.args.p_evidence_url.includes('token='));
+ const uploadedPayment=calls.find(c=>c.name==='be_finance_record_payment_transfers_v1');
+ const posted=uploadedPayment.args.p_transfers;
+ assert.equal(posted[0].allocations[0].amount,20000);
+ assert.equal(posted[1].allocations[0].amount,10000);
+ assert.equal(posted[1].method,'KBZ_PAY');
+ for(const transfer of posted){
+   assert.match(transfer.evidence_url,/object\/authenticated\/merchant-settlement-receipts\/USER1\//);
+   assert.ok(!transfer.evidence_url.includes('token='));
+ }
+ assert.notEqual(posted[0].evidence_url,posted[1].evidence_url);
  assert.equal(input(tree,'Receipt / evidence').props.value,'','successful payment clears receipt for next transfer');
  uploadReply={data:null,error:{message:'Upload denied'}};
- await act(async()=>receiptInput.props.onChange({target:{files:[{name:'kbz.png',type:'image/png',size:30}],value:'kbz.png'}}));
+ await act(async()=>tree.root.findByProps({'aria-label':'Upload receipt'}).props.onChange({target:{files:[{name:'kbz.png',type:'image/png',size:30}],value:'kbz.png'}}));
  assert.ok(tree.root.findAllByProps({role:'alert'}).some(n=>text(n).includes('Upload denied')));
  assert.equal(button(tree,'Record ').props.disabled,true,'failed upload must not enable payment');
  tree.unmount();
