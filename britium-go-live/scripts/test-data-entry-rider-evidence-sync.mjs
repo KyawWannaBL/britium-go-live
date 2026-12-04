@@ -225,6 +225,7 @@ test('registration grid opens the exact cross-pickup parcel and shares recipient
  const supabase={
   rpc:async(name,args)=>{
    if(name==='be_data_entry_pickup_list_web_v16')return {data:pickups,error:null};
+   if(name==='be_get_merchants_dropdown')return {data:{source:'merchant_master',options:[{merchant_code:'GSK',merchant_name:'GSK Shop'}]},error:null};
    if(name==='be_data_entry_registration_state_v1')return {data:{rows:registrations.filter(row=>row.pickup_id===args.p_pickup_id)
     .map(row=>({parcel_sequence:row.parcel_sequence,published:row.delivery_way_id==='WAY-B-1'}))},error:null};
    if(name==='be_delivery_location_batch_v10')return {data:[],error:null};
@@ -257,6 +258,7 @@ test('registration grid opens the exact cross-pickup parcel and shares recipient
   '@/components/workflow/DataEntryOsBulkImport':{default:()=>null,BULK_UPLOAD_PICKUP_ID:'BULK'},
   '@/lib/dataEntryLocationReadiness':{locationReadiness:()=>'notRequired'},
   '@/lib/defaultAmountEntryType':{defaultAmountEntryType:()=>'ITEM_PRICE_PLUS_DECLARED_DELIVERY'},
+  '@/lib/dataEntryRegistrationIdentity':{registrationMerchantCode:value=>value},
   '@/lib/dataEntryLocationChoices':{findLocationChoice:()=>undefined,regionChoices:[],townshipChoices:[],wardsForTownship:()=>[]},
   '@/lib/dataEntryRegistrationSpreadsheet':{REGISTRATION_SERVICES:['STANDARD'],REGISTRATION_TIERS:['STANDARD'],REGISTRATION_AMOUNT_TYPES:['ITEM_PRICE_PLUS_DECLARED_DELIVERY','DELIVERY_CHARGE_ONLY','EXACT_COLLECTION_AMOUNT']},
   '@/lib/revisedFeePolicy':{revisedFeePolicyApplies:()=>false},

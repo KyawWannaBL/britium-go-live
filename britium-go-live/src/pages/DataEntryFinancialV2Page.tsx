@@ -1,3 +1,4 @@
+import { registrationMerchantCode, registrationOfficialWayId } from "@/lib/dataEntryRegistrationIdentity";
 import RegistrationLocationCombobox from "@/components/workflow/RegistrationLocationCombobox";
 import { findLocationChoice, regionChoices, townshipChoices, wardsForTownship } from "@/lib/dataEntryLocationChoices";
 import { lookupRegistrationRecipient, normalizeRegistrationPhone } from "@/lib/dataEntryRecipientHistory";
@@ -131,6 +132,7 @@ type Pickup = {
   payment_type?: string;
   pickup_id: string;
   merchant_id: string;
+  merchant_code?: string;
   merchant_name: string;
   township: string;
   city: string;
@@ -353,6 +355,7 @@ function normalizePickup(row: any): Pickup | null {
     pickup_id: pickupId,
     payment_type: text(row?.payment_type || row?.payment_method || row?.payment_terms || "COD"),
     merchant_id: text(row?.merchant_id || row?.merchant_code).trim().toUpperCase(),
+    merchant_code: text(row?.merchant_code).trim().toUpperCase() || undefined,
     merchant_name: text(row?.merchant_name).trim(),
     township: text(row?.township).trim(),
     city: text(row?.city).trim(),
@@ -859,6 +862,17 @@ function RecipientAddressFields({ row, inputClass, disabled, onLabel, onFinal }:
 
 const ORIGINAL_MERCHANT_REQUIRED = "Select the original merchant above Calculate and Save.";
 
+async function loadRegistrationMerchants(signal?:AbortSignal):Promise<RegistrationMerchant[]>{
+  const request=(supabase as any).rpc("be_get_merchants_dropdown");
+  const response=await (signal&&typeof request.abortSignal==="function"?request.abortSignal(signal):request);
+  if(response.error||response.data?.source!=="merchant_master"||!Array.isArray(response.data?.options)){
+    throw new Error("The approved merchant master is unavailable. Try again before downloading or importing.");
+  }
+  return response.data.options.map((row:{merchant_code:string;merchant_name:string})=>({
+    code:registrationMerchantCode(text(row.merchant_code)),name:text(row.merchant_name).trim(),
+  })).filter((row:RegistrationMerchant)=>row.code&&row.name);
+}
+
 function OriginalMerchantField({ row, onSelect, disabled }: {
   row: ParcelRow;
   onSelect: (code: string, name: string) => void;
@@ -871,16 +885,10 @@ function OriginalMerchantField({ row, onSelect, disabled }: {
     const controller=new AbortController();
     async function load(){
       try {
-        const directory: Array<{merchant_code:string;merchant_name:string}> = [];
-        const pageSize=500;
-        for(let offset=0;!controller.signal.aborted;offset+=pageSize){
-          const {data,error}=await supabase.from("be_merchant_master").select("merchant_code,merchant_name")
-            .order("merchant_code").range(offset,offset+pageSize-1).abortSignal(controller.signal);
-          if(error || !Array.isArray(data)) throw new Error("Merchant directory unavailable");
-          directory.push(...data);
-          if(data.length<pageSize) break;
-        }
-        if(!controller.signal.aborted) setOptions(consolidatedMerchantOptions(directory));
+        const directory=await loadRegistrationMerchants(controller.signal);
+        if(!controller.signal.aborted) setOptions(consolidatedMerchantOptions(directory.map(({code,name})=>({
+          merchant_code:code,merchant_name:name,
+        }))));
       } catch {
         if(!controller.signal.aborted) setError(true);
       }
@@ -1940,18 +1948,6 @@ export default function DataEntryFinancialV2Page() {
   const lookupRecipient=useCallback((phone:string)=>{
     return lookupRegistrationRecipient((name,args)=>(supabase as any).rpc(name,args),phone);
   },[]);
-  const loadMerchants=useCallback(async()=>{
-    const directory:RegistrationMerchant[]=[];
-    for(let offset=0;;offset+=500){
-      const {data,error}=await supabase.from("be_merchant_master").select("merchant_code,merchant_name")
-        .order("merchant_code").range(offset,offset+499);
-      if(error) break;
-      const records=data||[];
-      directory.push(...records.map(row=>({code:text(row.merchant_code).trim().toUpperCase(),name:text(row.merchant_name).trim()})).filter(row=>row.code&&row.name));
-      if(records.length<500) break;
-    }
-    return directory;
-  },[]);
   const phoneLookups=useRef(new Map<string,symbol>());
   const lookupPhoneHistory=useCallback(async(index:number,phoneValue:string)=>{
     const origin=rows[index];
@@ -2975,8 +2971,8 @@ export default function DataEntryFinancialV2Page() {
         parcel_sequence:sequence,
         delivery_way_id:canonicalWayId(pickup.pickup_id,sequence),
         sourceMerchantName:sourceRow.merchantName,
-        sourceMerchantCode:undefined,
-        sourceWayId:sourceRow.sourceWayId || (sourceRow.wayId===canonicalWayId(pickup.pickup_id,sequence)?existing.sourceWayId:sourceRow.wayId),
+        sourceMerchantCode:sourceRow.merchantId,
+        sourceWayId:sourceRow.sourceWayId || registrationOfficialWayId(sourceRow.wayId)?.id || existing.sourceWayId,
         recipient_name:sourceRow.recipientName,
         recipient_phone:sourceRow.recipientPhone,
         township:destination.township,
@@ -3135,7 +3131,7 @@ export default function DataEntryFinancialV2Page() {
       const pickup=pickups.find((candidate)=>candidate.pickup_id===batch.targetPickupId);
       if (!pickup) throw new Error(`Pickup ${batch.targetPickupId} was not found. Select an existing pickup; mixed merchants require a BBB consolidated container.`);
       const merchantKey=(value:unknown)=>text(value).trim().toLowerCase().replace(/[^a-z0-9\u1000-\u109f]+/g,"");
-      if (!isConsolidatedBulkPickup(pickup) && batch.rows.some(row=>(row.merchantId||row.merchantName)&&![merchantKey(pickup.merchant_id),merchantKey(pickup.merchant_name)].includes(merchantKey(row.merchantId||row.merchantName)))) {
+      if (!isConsolidatedBulkPickup(pickup) && batch.rows.some(row=>(row.merchantId||row.merchantName)&&![merchantKey(pickup.merchant_code),merchantKey(pickup.merchant_id),merchantKey(pickup.merchant_name)].includes(merchantKey(row.merchantId||row.merchantName)))) {
         throw new Error("Mixed merchants require a Consolidated Bulk (BBB) pickup. Legacy BLK pickups remain compatible; original merchant names must be retained.");
       }
       const pendingDraft=bulkImportDrafts[pickup.pickup_id];
@@ -3155,6 +3151,10 @@ export default function DataEntryFinancialV2Page() {
         : batch.rows;
       const registeredRow=incomingRows.find(row=>registeredSequences.has(row.targetSequence));
       if(registeredRow) throw new Error(`Row ${registeredRow.sourceRowNumber} matches a registered parcel. Open that parcel in the registration grid to edit it.`);
+      const pickupRows=new Map(workspace.rows.map(row=>[row.parcel_sequence,row]));
+      const unconfirmedWay=incomingRows.find(row=>row.officialWayId&&
+        registrationOfficialWayId(pickupRows.get(row.targetSequence)?.delivery_way_id||"")?.id!==row.officialWayId);
+      if(unconfirmedWay) throw new Error(`Row ${unconfirmedWay.sourceRowNumber}: Waybill ID is not assigned to this parcel. Leave it blank for new parcels or re-export the correct draft.`);
       planned.push({pickup,workspace,incomingRows});
     }
     const nextDrafts:Record<string,BulkImportDraft>={};
@@ -3487,7 +3487,7 @@ export default function DataEntryFinancialV2Page() {
     try{
       const isConsolidated=isConsolidatedBulkPickup(selectedPickup);
       const pickupDate=registrationPickupDate(selectedPickup.pickup_date,selectedPickup.created_at);
-      const directory=format==="xlsx"?await loadMerchants():[];
+      const directory=format==="xlsx"?await loadRegistrationMerchants():[];
       for(let offset=0;offset<drafts.length;offset+=MAX_REGISTRATION_UPLOAD_ROWS){
         const exportRows:RegistrationCells[]=drafts.slice(offset,offset+MAX_REGISTRATION_UPLOAD_ROWS).map(row=>{
           const postal=resolvePostalCode([row.delivery_address,row.sourceWard,row.sourcePostalCode].filter(Boolean).join(", "),row.township);
@@ -3496,11 +3496,13 @@ export default function DataEntryFinancialV2Page() {
             pickupDate,
             pickupId:row.pickup_id,
             wayId:canonicalWayId(row.pickup_id,row.parcel_sequence),
-            sourceWayId:row.sourceWayId===row.pickup_id?"":row.sourceWayId,
+            sourceWayId:registrationOfficialWayId(row.sourceWayId||"")?.id,
             merchantName:isConsolidated
-              ?consolidatedMerchantInput(selectedPickup,row)
-              :selectedPickup.merchant_name||selectedPickup.merchant_id,
-            merchantId:isConsolidated?"":selectedPickup.merchant_id,
+              ?directory.find(item=>item.code===row.sourceMerchantCode)?.name||consolidatedMerchantInput(selectedPickup,row)
+              :directory.find(item=>item.code===(selectedPickup.merchant_code||selectedPickup.merchant_id))?.name||selectedPickup.merchant_code||selectedPickup.merchant_id,
+            merchantId:isConsolidated?row.sourceMerchantCode:selectedPickup.merchant_code||selectedPickup.merchant_id,
+            officialWayId:(!isConsolidated||registrationOfficialWayId(row.delivery_way_id)?.code===row.sourceMerchantCode)
+              ?registrationOfficialWayId(row.delivery_way_id)?.id:undefined,
             recipientName:row.recipient_name,
             recipientPhone:row.recipient_phone,
             city:postal.region,
@@ -3532,7 +3534,7 @@ export default function DataEntryFinancialV2Page() {
           const bytes=await registrationXlsx(exportRows,{
             merchants:directory,
             pickups:[{
-              id:selectedPickup.pickup_id,date:pickupDate,code:selectedPickup.merchant_id,name:selectedPickup.merchant_name,
+              id:selectedPickup.pickup_id,date:pickupDate,code:selectedPickup.merchant_code||selectedPickup.merchant_id,name:selectedPickup.merchant_name,
               floor:sequenceFloorByPickup[selectedPickup.pickup_id]||selectedPickup.registered_parcels,consolidated:isConsolidated,
             }],
           });
@@ -4347,7 +4349,7 @@ export default function DataEntryFinancialV2Page() {
               onPickupChange={setSelectedPickupId}
               onApply={applyOsImport}
               lookupRecipient={lookupRecipient}
-              loadMerchants={loadMerchants}
+              loadMerchants={loadRegistrationMerchants}
             />
           </div>
         </section>

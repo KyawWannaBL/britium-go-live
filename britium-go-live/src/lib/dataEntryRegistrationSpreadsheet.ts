@@ -1,3 +1,4 @@
+import { registrationMerchantCode, registrationPickupId } from "./dataEntryRegistrationIdentity";
 import { locationChoiceLabel, regionChoices, townshipChoices, wardsForTownship } from "./dataEntryLocationChoices";
 import { DATA_ENTRY_HANDOFF_STATIONS, dataEntryHandoffStationCharge } from "./dataEntryServiceProviderRouting";
 
@@ -17,7 +18,7 @@ export const REGISTRATION_COLUMNS = [
   ["merchantName", "ကုန်သည်အမည်\n(Merchant Name)", ["merchant name", "os name", "ကုန်သည်အမည်", "merchant name merchant id", "legacy merchant id", "os id"]],
   ["merchantId", "ကုန်သည် ID\n(Merchant ID)", ["merchant id", "merchant code", "ကုန်သည် id"]],
   ["pickupId", "ပစ္စည်းကောက်ယူမှု ID\n(Pickup ID)", ["pickup id"]],
-  ["wayId", "ပို့ဆောင်ရေးစာရွက် ID\n(Waybill ID)", ["waybill id", "way id", "pickup way id", "delivery way id", "ပို့ဆောင်ရေး way id", "ပစ်ကပ် id"]],
+  ["officialWayId", "ပို့ဆောင်ရေးစာရွက် ID\n(Waybill ID)", ["official way id"]],
   ["sourceWayId", "မူရင်း Way ID\n(Original Parcel Reference)", ["original parcel reference", "source_way_id"]],
   ["recipientName", "လက်ခံသူအမည်\n(Receiver Name)", ["receiver name", "recipient name", "လက်ခံသူအမည်"]],
   ["recipientPhone", "လက်ခံသူဖုန်း\n(Receiver Phone)", ["receiver phone", "recipient phone", "လက်ခံသူဖုန်း", "contact 1"]],
@@ -39,6 +40,7 @@ export const REGISTRATION_COLUMNS = [
   ["cbmSurcharge", "ထုထည် အပိုကြေး\n(CBM Surcharge)", ["cbm surcharge"]],
   ["otherSurcharge", "အခြား အပိုကြေး\n(Other Surcharge)", ["other surcharge"]],
   ["remarks", "မှတ်ချက်\n(Remarks)", ["remarks", "remark"]],
+  ["wayId", "ပါဆယ်စာရင်းသွင်းစဉ် ID\n(Import Parcel Slot)", ["waybill id", "way id", "pickup way id", "delivery way id", "ပို့ဆောင်ရေး way id", "ပစ်ကပ် id"]],
 ] as const;
 
 export type RegistrationColumn = typeof REGISTRATION_COLUMNS[number][0];
@@ -95,20 +97,23 @@ export async function registrationXlsx(rows: RegistrationCells[] = [], options: 
   const workbook = xlsx.utils.book_new();
   const sheet = xlsx.utils.aoa_to_sheet(registrationMatrix(rows));
   sheet["!cols"] = REGISTRATION_COLUMNS.map(([key]) => ({
+    hidden:key==="wayId",
     wch: key === "deliveryAddress" || key === "remarks" ? 54 : 29,
   }));
   sheet["!autofilter"] = { ref: sheet["!ref"]! };
   xlsx.utils.book_append_sheet(workbook, sheet, REGISTRATION_SHEET);
   const instructions = xlsx.utils.aoa_to_sheet([
-    ["Britium Express Data Entry Registration", "Version 5"],
+    ["Britium Express Data Entry Registration", "Version 6"],
     ["Upload", "Enter up to 500 parcels per file. Review each draft in Data Entry before saving."],
     ["Start here", options.sample?"Demonstration workbook with fictional merchants and pickups. For live work, download the template inside the signed-in portal.":"Select Pickup Date, then Merchant Name. Merchant ID and a unique eligible Pickup ID fill automatically."],
     ["Multiple pickups", "Use the Pickup ID list to choose the intended pickup when the date and merchant have multiple matches. Select the BBB pickup explicitly for mixed merchants."],
-    ["Sr. and Waybill ID", "Sr. numbers follow row order. The waybill preview uses the existing Pickup ID and its next parcel sequence. The portal validates and issues the official ID. Keep existing IDs in exported drafts."],
+    ["Sr.", "Sr. numbers follow row order. The portal uses an internal parcel slot to match the pickup and parcel sequence."],
+    ["Official Way ID", "Leave blank for a new parcel. The system issues DMMDD-MERCHANT-#### using the current allocator. Existing three-digit delivery IDs are supported."],
+    ["Pickup ID", "Use the approved PMMDD-CODE-### Pickup ID from the portal. BBB is a pickup container. Always select the original merchant for the row."],
     ["Merchant ID", "Select the original merchant name. Merchant ID fills from the directory; the ID dropdown is available if a formula is cleared."],
     ["Customer phone", "Enter the phone as text. After upload, the portal looks up missing recipient and address details using your authorized records."],
     ["Original Parcel Reference", "Optional merchant-supplied parcel ID. Never reuse it for another parcel."],
-    ["Address", "Choose Region, then Township, then Ward from the linked lists. The sheet fills the postal code for a recognized ward."],
+    ["Address", "Choose Region, then Township, then Ward from the linked lists. The sheet fills the postal code when the selected ward has one approved code. If there are several, select the correct code from the Postal Code dropdown."],
     ["Portal location search", "Type the start of a place name in Myanmar or English and select a result. The ward list follows the township."],
     ["Predefined fields", "Use the approved dropdowns for Service Type, Payment Type, Merchant Tier, Service Provider, and Highway Handoff Station."],
     ["Provider", "Leave blank to follow routing rules, or select an eligible provider. The portal validates the choice and calculates the approved tariff."],
@@ -141,7 +146,9 @@ export async function registrationXlsx(rows: RegistrationCells[] = [], options: 
       codes.set(ward,matches);
     }
     addList(`RegistrationWard${index + 1}`, [...codes.keys()]);
-    for (const [ward,matches] of codes) if (matches.size === 1) postalLookup.push([`${townshipKeys[index]}|${ward}`, [...matches][0]]);
+    for (const [ward,matches] of codes) {
+      for(const code of matches) postalLookup.push([`${townshipKeys[index]}|${ward}`,code]);
+    }
   });
   addList("RegistrationBlank", []);
   addList("RegistrationRegions", regions);
@@ -152,10 +159,9 @@ export async function registrationXlsx(rows: RegistrationCells[] = [], options: 
   addList("RegistrationProviders", REGISTRATION_PROVIDERS);
   addList("RegistrationStationCodes", DATA_ENTRY_HANDOFF_STATIONS.map(({code}) => code));
   addList("RegistrationStationNames", DATA_ENTRY_HANDOFF_STATIONS.map(({name}) => name));
-  const pickups=options.pickups || [];
+  const pickups=(options.pickups || []).filter(pickup=>Boolean(registrationPickupId(pickup.id)));
   const merchantsByCode=new Map((options.merchants || []).map(item=>[item.code,item.name]));
-  for(const pickup of pickups) if(!merchantsByCode.has(pickup.code)) merchantsByCode.set(pickup.code,pickup.name);
-  const directory=[...merchantsByCode].filter(([code])=>Boolean(code) && !["BBB","BLK"].includes(code.toUpperCase()));
+  const directory=[...merchantsByCode].filter(([code])=>Boolean(registrationMerchantCode(code)));
   const nameCounts=new Map<string,number>();
   for(const [code,name] of directory){
     const label=name||code;
@@ -196,6 +202,10 @@ export async function registrationXlsx(rows: RegistrationCells[] = [], options: 
   xlsx.utils.sheet_add_aoa(sources,[["Date | Merchant ID","Eligible pickup list"],...eligiblePickupRanges],{origin:"J1"});
   sources["!cols"]=[42,18,5,29,26,5,25,27,5,29,31].map(wch=>({wch}));
   xlsx.utils.book_append_sheet(workbook,sources,"Pickup & Merchants");
+  names.push(
+    {Name:"RegistrationPostalKeys",Ref:`Locations!$C$1:$C$${Math.max(1,postalLookup.length)}`},
+    {Name:"RegistrationPostalCodes",Ref:"Locations!$D$1"},
+  );
   names.push({Name:"RegistrationPickupLookup",Ref:`'Pickup & Merchants'!$J$2:$K$${Math.max(2,eligiblePickupRanges.length+1)}`});
   const locations = xlsx.utils.aoa_to_sheet(lists);
   xlsx.utils.sheet_add_aoa(locations, postalLookup, { origin:"C1" });
@@ -208,9 +218,10 @@ export async function registrationXlsx(rows: RegistrationCells[] = [], options: 
   const col = (key: RegistrationColumn) => xlsx.utils.encode_col(REGISTRATION_COLUMNS.findIndex(([field]) => field === key));
   const address = (key: RegistrationColumn, row: number) => `${col(key)}${row}`;
   const keyFields = (row:number) => `${address("city",row)}&"|"&${address("townshipProvider",row)}`;
+  const postalKey=(row:number)=>`${keyFields(row)}&"|"&${address("ward",row)}`;
   const stationRange = `Locations!$F$1:$H$${DATA_ENTRY_HANDOFF_STATIONS.length}`;
   for (let row = 2; row <= MAX_REGISTRATION_UPLOAD_ROWS + 1; row += 1) {
-    for (const key of ["pickupDate", "wayId", "pickupId", "sourceWayId", "merchantName", "merchantId", "recipientPhone", "postalCode"] as const) {
+    for (const key of ["pickupDate", "wayId", "pickupId", "officialWayId", "sourceWayId", "merchantName", "merchantId", "recipientPhone", "postalCode"] as const) {
       const cell = address(key,row);
       sheet[cell] = { t:"s", v:String(sheet[cell]?.v ?? ""), z:"@" };
     }
@@ -226,7 +237,7 @@ export async function registrationXlsx(rows: RegistrationCells[] = [], options: 
       sheet[pickup]={t:"s",v:"",f:`IF(OR(${date}="",${code}=""),"",IFERROR(VLOOKUP(${date}&"|"&${code},${reference}$D$2:$E$${Math.max(2,uniquePickupRows.length+1)},2,FALSE),""))`};
       sheet[address("wayId",row)]={t:"s",v:"",f:`IF(${pickup}="","",IFERROR(${pickup}&"-"&TEXT(VLOOKUP(${pickup},${reference}$G$2:$H$${Math.max(2,pickups.length+1)},2,FALSE)+COUNTIF($${col("pickupId")}$2:${pickup},${pickup}),"000"),""))`};
       sheet[address("postalCode",row)] = {
-        t:"s",v:"",f:`IFERROR(VLOOKUP(${keyFields(row)}&"|"&${address("ward",row)},Locations!$C$1:$D$${postalLookup.length},2,FALSE),"")`,
+        t:"s",v:"",f:`IF(COUNTIF(RegistrationPostalKeys,${postalKey(row)})=1,IFERROR(VLOOKUP(${postalKey(row)},Locations!$C$1:$D$${postalLookup.length},2,FALSE),""),"")`,
       };
       const stationCode = address("handoffStationCode",row);
       sheet[address("handoffStationName",row)] = {
@@ -237,7 +248,7 @@ export async function registrationXlsx(rows: RegistrationCells[] = [], options: 
       };
     }
   }
-  sheet["!ref"] = `A1:${col("remarks")}${Math.max(rows.length, MAX_REGISTRATION_UPLOAD_ROWS) + 1}`;
+  sheet["!ref"] = `A1:${col("wayId")}${Math.max(rows.length, MAX_REGISTRATION_UPLOAD_ROWS) + 1}`;
 
   const locationLists: Array<[RegistrationColumn,string,boolean?]> = [
     ["pickupDate","RegistrationDates"],
@@ -247,6 +258,7 @@ export async function registrationXlsx(rows: RegistrationCells[] = [], options: 
     ["city","RegistrationRegions"],
     ["townshipProvider",`INDIRECT(IFERROR("RegistrationRegion"&MATCH(${address("city",2)},RegistrationRegions,0),"RegistrationBlank"))`],
     ["ward",`INDIRECT(IFERROR("RegistrationWard"&MATCH(${keyFields(2)},RegistrationTownshipKeys,0),"RegistrationBlank"))`],
+    ["postalCode",`IFERROR(OFFSET(RegistrationPostalCodes,MATCH(${postalKey(2)},RegistrationPostalKeys,0)-1,0,COUNTIF(RegistrationPostalKeys,${postalKey(2)}),1),RegistrationBlank)`],
     ["paymentType","RegistrationPaymentTypes"],
     ["serviceType","RegistrationServices"],
     ["merchantTier","RegistrationTiers"],

@@ -10,7 +10,7 @@ const server = await createServer({ server: { middlewareMode: true, watch: null 
 try {
   const { registrationCsv, registrationXlsx, registrationMatrix, REGISTRATION_SHEET } =
     await server.ssrLoadModule("/src/lib/dataEntryRegistrationSpreadsheet.ts");
-  const { parseUploadMatrix, buildOsImportPlan, enrichImportRecipients } =
+  const { parseUploadMatrix, buildOsImportPlan, enrichImportRecipients, validateRegistrationIdentities } =
     await server.ssrLoadModule("/src/components/workflow/DataEntryOsBulkImport.tsx");
 
   const { lookupRegistrationRecipient, normalizeRegistrationPhone } =
@@ -97,13 +97,15 @@ try {
 
   const archive = xlsx.CFB.read(new Uint8Array(workbook), { type: "array" });
   const sheet = new TextDecoder().decode(xlsx.CFB.find(archive, "/xl/worksheets/sheet1.xml").content);
-  assert.match(sheet, /<dataValidations count="19">/);
+  assert.match(sheet, /<dataValidations count="20">/);
   const stored = xlsx.read(workbook,{type:"array",cellFormula:true});
   const upload=stored.Sheets[REGISTRATION_SHEET];
   assert.match(upload.D3.f,/VLOOKUP\(C3/);
   assert.match(upload.E3.f,/VLOOKUP\(B3&"\|"&D3/);
-  assert.match(upload.F3.f,/COUNTIF\(\$E\$2:E3,E3\)/);
-  assert.match(upload.M3.f,/VLOOKUP/);
+  assert.equal(upload.F3?.f,undefined);
+  assert.match(upload.AB3.f,/COUNTIF\(\$E\$2:E3,E3\)/);
+  assert.match(upload.M3.f,/COUNTIF.*VLOOKUP/);
+  assert.match(sheet,/sqref="M2:M501"><formula1>IFERROR\(OFFSET/);
   assert.match(upload.Q3.f,/VLOOKUP/);
   assert.equal(stored.Sheets["Pickup & Merchants"].H2.v,3);
   assert.match(sheet,/sqref="B2:B501"><formula1>RegistrationDates/);
@@ -185,6 +187,18 @@ try {
   assert.match(buildOsImportPlan([{...pending[0],pickupDate:"2026-12-02",requestedPickupId:datedPickup.pickup_id}],[datedPickup]).issues[0],/Pickup date does not match/);
   assert.match(buildOsImportPlan([{...pending[0],wayId:datedPickup.pickup_id+"-004",requestedPickupId:"other"}],[datedPickup]).issues[0],/different pickups/);
   assert.equal(parseUploadMatrix(registrationMatrix([fixture,{serial:2}])).rows.length,1);
+  const master=[{code:"GRS",name:"GRS Express"},{code:"PRE",name:"Premier"}];
+  const verified=validateRegistrationIdentities([{...pending[0],sourceWayId:"D1201-GRS-0004"}],master);
+  assert.equal(verified[0].merchantName,"GRS Express");
+  assert.equal(verified[0].merchantId,"GRS");
+  assert.throws(()=>validateRegistrationIdentities([{...pending[0],merchantName:"GRS-Express"}],master),/do not match/);
+  assert.throws(()=>validateRegistrationIdentities([{...pending[0],merchantName:"BBB",merchantId:"BBB"}],master),/approved master/);
+  assert.throws(()=>validateRegistrationIdentities([{...pending[0],requestedPickupId:"P1399-GRS-001"}],master),/Pickup ID must/);
+  assert.throws(()=>validateRegistrationIdentities([{...pending[0],officialWayId:"P1201-GRS-001-004"}],master),/Delivery Way ID must/);
+  assert.throws(()=>validateRegistrationIdentities([{...pending[0],sourceWayId:"D1201-PRE-004"}],master),/original merchant/);
+  assert.throws(()=>parseUploadMatrix(registrationMatrix([{...fixture,pickupDate:"2026-12-01",city:"Yangon Region",townshipProvider:"Nyawm Broken Town"}])),/approved region/);
+  assert.throws(()=>parseUploadMatrix(registrationMatrix([{...fixture,city:"Unlisted Region"}])),/approved location master/);
+  assert.throws(()=>parseUploadMatrix(registrationMatrix([{...fixture,ward:"Unknown Ward",postalCode:"9999999"}])),/Ward and Postal Code/);
   console.log("PASS XLSX and CSV round-trip, workbook dropdowns, legacy headers, zero COD, routing safeguards, automatic charges, customer autofill, and 500-row limit");
 } finally {
   await server.close();
