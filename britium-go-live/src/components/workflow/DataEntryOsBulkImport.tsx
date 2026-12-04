@@ -1,9 +1,11 @@
+import { normalizeRegistrationPhone, type RecipientHistory } from "@/lib/dataEntryRecipientHistory";
 import {
   downloadRegistrationBlob as downloadBlob,
   MAX_REGISTRATION_UPLOAD_ROWS,
   REGISTRATION_AMOUNT_TYPES,
   REGISTRATION_COLUMNS,
   REGISTRATION_SERVICES,
+  REGISTRATION_PROVIDERS,
   REGISTRATION_SHEET,
   REGISTRATION_TIERS,
   registrationCsv,
@@ -57,6 +59,7 @@ export type OsImportRow = {
   itemPrice: number | "";
   osSetPrice: number | "";
   merchantTier: string;
+  serviceProvider: string;
   sourceWayId: string;
   exactCollection: number | "";
   cbmSurcharge: number | "";
@@ -96,6 +99,9 @@ type Props = {
   busy?: boolean;
   onPickupChange: (pickupId: string) => void;
   onApply: (payload: OsImportApplyPayload) => Promise<void>;
+  lookupRecipient?: (phone:string) => Promise<RecipientHistory[]>;
+  loadMerchantCodes?: () => Promise<string[]>;
+
 };
 
 const REGISTRATION_COLUMN_KEYS: ColumnKey[] = [
@@ -263,7 +269,7 @@ function canonicalLocationPair(cityValue: unknown, townshipValue: unknown) {
   const inferredTownship = inferred.matchLevel !== "UNRESOLVED" ? inferred.township : "";
   const inferredRegion = inferred.matchLevel !== "UNRESOLVED" ? inferred.region : "";
   const cityIndex = POSTAL_CODE_REGIONS.findIndex(([en, mm]) => routingKey(en) === routingKey(city) || routingKey(mm) === routingKey(clean(cityValue)));
-  const townshipMatch = POSTAL_CODE_TOWNSHIPS.find(([en, mm]) =>
+  const townshipMatches = POSTAL_CODE_TOWNSHIPS.filter(([en, mm]) =>
     en !== "-" && mm !== "-" && (
       routingKey(en) === routingKey(township)
       || routingKey(mm) === routingKey(clean(townshipValue))
@@ -273,6 +279,7 @@ function canonicalLocationPair(cityValue: unknown, townshipValue: unknown) {
   const resolvedCityIndex = cityIndex >= 0
     ? cityIndex
     : POSTAL_CODE_REGIONS.findIndex(([en]) => routingKey(en) === routingKey(inferredRegion));
+  const townshipMatch = townshipMatches.find(([, , regionIndex])=>regionIndex===resolvedCityIndex) || townshipMatches[0];
   return {
     city: resolvedCityIndex >= 0 ? POSTAL_CODE_REGIONS[resolvedCityIndex][0] : city,
     township: townshipMatch?.[0] || inferredTownship || township,
@@ -301,12 +308,13 @@ function canonicalWardPostal(cityValue: unknown, townshipValue: unknown, wardVal
   const match = POSTAL_CODE_ROWS.find(([townshipIndex, wardEn, code, wardMm]) =>
     townshipIndexes.includes(townshipIndex)
     && (!postalCode || code === postalCode)
-    && (routingKey(wardEn) === routingKey(selected.ward) || routingKey(wardMm) === routingKey(selected.ward))
+    && ([wardEn,wardMm,[wardEn,wardMm].filter(Boolean).join(" / ")].some(name=>routingKey(name)===routingKey(selected.ward)))
   );
   return {
     ward: match ? (/[\u1000-\u109f]/.test(selected.ward) ? match[3] : match[1]) : selected.ward,
     postalCode: match?.[2] || postalCode,
-    recognized: Boolean(match),
+    recognized: Boolean(match) || (!selected.ward && Boolean(postalCode) &&
+      POSTAL_CODE_ROWS.some(([townshipIndex,,code])=>townshipIndexes.includes(townshipIndex)&&code===postalCode)),
     coreRegion: ["Yangon Region", "Mandalay Region", "Naypyitaw Union Territory"].includes(location.city),
   };
 }
@@ -606,7 +614,7 @@ function classifyRow(row: Omit<OsImportRow, "completionStatus" | "issues">, requ
   if (!REGISTRATION_AMOUNT_TYPES.some((value) => value === row.paymentType)) issues.push("Payment type is not recognized");
   if (!REGISTRATION_TIERS.some((value) => value === row.merchantTier)) issues.push("Merchant tier is not recognized");
   if (row.paymentType === "EXACT_COLLECTION_AMOUNT" && row.exactCollection === "" && row.itemPrice === "" && row.osSetPrice === "") issues.push("Exact collection amount is missing");
-  if (row.handoffStationCode === "OTHER" && row.handoffStationName.length < 3) issues.push("Enter the actual highway station name");
+  if (row.handoffStationCode === "OTHER" && (row.handoffStationName.length < 3 || row.handoffStationName === DATA_ENTRY_HANDOFF_STATIONS.find(({code})=>code==="OTHER")?.name)) issues.push("Enter the actual highway station name");
   return { issues, completionStatus: issues.length ? "PARTIAL" as const : "COMPLETE" as const };
 }
 
@@ -666,8 +674,14 @@ export function parseOsImportMatrix(matrix: unknown[][], csv = false) {
     const location = providedLocation.recognizedTownship
       ? providedLocation
       : canonicalLocationPair(city, postalEvidence.township || value("townshipProvider"));
-    const wardPostal = canonicalWardPostal(location.city, location.township, rawWard, rawPostal);
-    const handoffStationCode = clean(value("handoffStationCode")).toUpperCase();
+    const wardPostal = canonicalWardPostal(location.city, location.township, rawWard || postalEvidence.quarter, rawPostal || postalEvidence.postalCode);
+    const suppliedStationName = clean(value("handoffStationName"));
+    const namedStation = DATA_ENTRY_HANDOFF_STATIONS.find(({ name }) => routingKey(name) === routingKey(suppliedStationName));
+    const handoffStationCode = clean(value("handoffStationCode")).toUpperCase() || namedStation?.code || (suppliedStationName ? "OTHER" : "");
+    const provider = clean(value("serviceProvider")).toUpperCase();
+    if (provider && !REGISTRATION_PROVIDERS.includes(provider)) {
+      throw new Error(`Row ${bestIndex + offset + 2}: Service provider is not recognized.`);
+    }
     if (handoffStationCode && !DATA_ENTRY_HANDOFF_STATIONS.some(({ code }) => code === handoffStationCode)) {
       throw new Error(`Row ${bestIndex + offset + 2}: Highway station code is not recognized.`);
     }
@@ -689,12 +703,13 @@ export function parseOsImportMatrix(matrix: unknown[][], csv = false) {
       itemPrice,
       osSetPrice,
       merchantTier: normalizeTier(value("merchantTier")),
+      serviceProvider: provider,
       sourceWayId: clean(value("sourceWayId")),
       exactCollection: amount("exactCollection"),
       cbmSurcharge: amount("cbmSurcharge"),
       otherSurcharge: amount("otherSurcharge"),
       handoffStationCode,
-      handoffStationName: clean(value("handoffStationName")),
+      handoffStationName: suppliedStationName || (handoffStationCode==="OTHER"?"":DATA_ENTRY_HANDOFF_STATIONS.find(({code})=>code===handoffStationCode)?.name || ""),
       remarks: clean(value("remarks")),
     };
     const classification = classifyRow(base, bestColumns.has("ward") || bestColumns.has("postalCode"));
@@ -736,6 +751,43 @@ export function parseUploadMatrix(matrix: unknown[][], csv = false) {
   return {...parsed,convertedInventory:true,rows:parsed.rows.map((row)=>({...row,sourceRowNumber:sourceRows.get(clean(row.wayId).toUpperCase())!}))};
 }
 
+export async function enrichImportRecipients(
+  rows: OsImportRow[],
+  lookup: (phone:string) => Promise<RecipientHistory[]>,
+) {
+  const completed = [...rows];
+  const pending = new Map<string, Promise<RecipientHistory[]>>();
+  let cursor = 0;
+  let matched = 0;
+  let failures = 0;
+  const worker = async () => {
+    while (cursor < rows.length) {
+      const index = cursor++;
+      const row = rows[index];
+      const phone = normalizeRegistrationPhone(row.recipientPhone);
+      if (phone.length < 6 || (row.recipientName && row.deliveryAddress && row.townshipProvider)) continue;
+      try {
+        if (!pending.has(phone)) pending.set(phone, lookup(phone));
+        const [history] = await pending.get(phone)!;
+        if (!history) continue;
+        const deliveryAddress = row.deliveryAddress || clean(history.recipient_address);
+        const postal = resolvePostalCode(deliveryAddress, row.townshipProvider || history.township);
+        const city = row.city || postal.region || clean(history.region_state || history.city);
+        const townshipProvider = row.townshipProvider || postal.township || clean(history.township);
+        const ward = canonicalWardPostal(city,townshipProvider,row.ward || postal.quarter,row.postalCode || postal.postalCode);
+        const base = { ...row, recipientName:row.recipientName || clean(history.recipient_name), deliveryAddress,
+          city,townshipProvider,ward:ward.ward,postalCode:ward.postalCode };
+        completed[index] = { ...base, ...classifyRow(base) };
+        matched += 1;
+      } catch {
+        failures += 1;
+      }
+    }
+  };
+  await Promise.all(Array.from({length:Math.min(4,rows.length)},worker));
+  return { rows:completed, matched, failures };
+}
+
 function pickupTimestamp(pickup: OsBulkPickup) {
   const parsed = new Date(pickup.pickup_date || pickup.created_at || "");
   return Number.isNaN(parsed.getTime()) ? null : parsed.getTime();
@@ -745,7 +797,7 @@ function authorizedCount(pickup: OsBulkPickup) {
   return Math.max(Number(pickup.expected_parcels || 0), Number(pickup.verified_parcels || 0));
 }
 
-export default function DataEntryOsBulkImport({ pickups, selectedPickupId, sequenceFloorByPickup = {}, busy = false, onPickupChange, onApply }: Props) {
+export default function DataEntryOsBulkImport({ pickups, selectedPickupId, sequenceFloorByPickup = {}, busy = false, onPickupChange, onApply, lookupRecipient, loadMerchantCodes }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const converterInputRef = useRef<HTMLInputElement | null>(null);
   const [open, setOpen] = useState(false);
@@ -838,12 +890,13 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
       const matrix = XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[sheetName], { header: 1, defval: "", raw: false });
       const parsed = parseUploadMatrix(matrix, csv);
       setFilename(file.name);
-      setRows(parsed.rows);
+      const filled = lookupRecipient ? await enrichImportRecipients(parsed.rows, lookupRecipient) : { rows:parsed.rows, matched:0, failures:0 };
+      setRows(filled.rows);
       setMissingHeaders(parsed.missingHeaders);
       setMissingBulkRoutingHeaders(parsed.missingBulkRoutingHeaders);
       setOpen(true);
-      const incomplete = parsed.rows.filter((row) => row.completionStatus === "PARTIAL").length;
-      setMessage(`${parsed.convertedInventory ? "Inventory format recognized and converted automatically. " : ""}Loaded ${parsed.rows.length} row(s): ${parsed.rows.length - incomplete} complete, ${incomplete} partial. Missing details remain blank for review. Explicit zero Final COD is preserved.`);
+      const incomplete = filled.rows.filter((row) => row.completionStatus === "PARTIAL").length;
+      setMessage(`${parsed.convertedInventory ? "Inventory format recognized and converted automatically. " : ""}Loaded ${parsed.rows.length} row(s): ${parsed.rows.length - incomplete} complete, ${incomplete} partial. Customer history filled ${filled.matched} row(s).${filled.failures ? ` Lookup unavailable for ${filled.failures} row(s). Review those details manually.` : ""} Explicit zero Final COD is preserved.`);
     } catch (error: any) {
       setFilename("");
       setRows([]);
@@ -891,15 +944,19 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
   }
 
   function downloadCsvTemplate() {
-    downloadBlob("Britium_Registration_Template_v2.csv", new Blob([registrationCsv([])], { type: "text/csv;charset=utf-8" }));
+    downloadBlob("Britium_Registration_Template_v4.csv", new Blob([registrationCsv([])], { type: "text/csv;charset=utf-8" }));
   }
 
   async function downloadXlsxTemplate() {
     setFileBusy(true);
     setMessage("");
     try {
-      const bytes = await registrationXlsx();
-      downloadBlob("Britium_Registration_Template_v2.xlsx", new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+      const masterCodes = loadMerchantCodes ? await loadMerchantCodes() : [];
+      const bytes = await registrationXlsx([], {
+        pickupIds:eligiblePickups.map(({ pickup_id }) => pickup_id),
+        merchantCodes:[...merchants.map(({id}) => id), ...masterCodes],
+      });
+      downloadBlob("Britium_Registration_Template_v4.xlsx", new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "The Excel template could not be created.");
     } finally {

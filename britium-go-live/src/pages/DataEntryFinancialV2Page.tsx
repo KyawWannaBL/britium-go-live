@@ -1,7 +1,12 @@
+import RegistrationLocationCombobox from "@/components/workflow/RegistrationLocationCombobox";
+import { findLocationChoice, regionChoices, townshipChoices, wardsForTownship } from "@/lib/dataEntryLocationChoices";
+import { lookupRegistrationRecipient, normalizeRegistrationPhone } from "@/lib/dataEntryRecipientHistory";
 import {
   downloadRegistrationBlob,
   MAX_REGISTRATION_UPLOAD_ROWS,
   REGISTRATION_AMOUNT_TYPES as AMOUNT_TYPES,
+  REGISTRATION_SERVICES,
+  REGISTRATION_TIERS,
   registrationCsv,
   registrationXlsx,
   spreadsheetCsv,
@@ -33,6 +38,7 @@ import DataEntryOsBulkImport, { BULK_UPLOAD_PICKUP_ID, SAFE_TRANSACTION_ROWS, ty
 import { consolidatedMerchantInput, consolidatedMerchantOptions, isConsolidatedBulkPickup, originalMerchantReference } from "@/lib/consolidatedBulkV115";
 import {
   DATA_ENTRY_HANDOFF_STATIONS,
+  dataEntryHandoffStationCharge,
   providerRoutingMessage,
   serviceProviderOfficeLabel,
   resolveDataEntryServiceProvider,
@@ -189,6 +195,8 @@ type ParcelRow = {
   sourceFileName: string;
   sourceRowNumber: number | null;
   sourceRowCount: number | null;
+  masterRegionId?: number | null;
+  masterTownshipId?: number | null;
   sourceWard: string;
   sourcePostalCode: string;
   photoEvidenceMode: "PICKER_PHOTO" | "OS_SOFTCOPY";
@@ -202,6 +210,7 @@ type ParcelRow = {
   saved: boolean;
   skipped?: boolean;
   calculationFailed?: boolean;
+  historyAutoFilled?: Partial<Pick<ParcelRow,"recipient_name"|"delivery_address"|"township"|"sourceWard"|"sourcePostalCode">>;
   historyLookupStatus?: "IDLE" | "CHECKING" | "MATCHED" | "NO_MATCH" | "ERROR";
   historyMatchCount?: number;
   historyMatchWayId?: string;
@@ -222,20 +231,6 @@ type BulkImportDraft = {
   rows: ParcelRow[];
   tierAccess: MerchantTierAccess;
   saved: boolean;
-};
-
-type PhoneHistoryMatch = {
-  history_rank?: number;
-  recipient_name?: string;
-  recipient_phone?: string;
-  secondary_phone?: string;
-  township?: string;
-  city?: string;
-  region_state?: string;
-  recipient_address?: string;
-  merchant_id?: string;
-  delivery_way_id?: string;
-  saved_at?: string;
 };
 
 const inputClass =
@@ -281,26 +276,35 @@ function requestId(prefix: string): string {
 function canonicalWayId(pickupId: string, sequence: number): string {
   return `${pickupId}-${String(sequence).padStart(3,"0")}`;
 }
-function resolveImportedDestination(value: unknown,address: unknown,itemPrice: unknown,options: TariffOption[],ward?: unknown,postalCode?: unknown) {
-  return resolveDataEntryServiceProvider(value,address,options,{fallbackUnknownToRoyal:true,itemPrice,ward,postalCode});
-}
 function routeForRow(row: ParcelRow, options: TariffOption[]): DataEntryProviderRouting {
   return resolveDataEntryServiceProvider(row.township,row.delivery_address,options,{
     fallbackUnknownToRoyal:true,
-    itemPrice:row.item_price, requestedProvider:row.service_provider_code,
+    itemPrice:row.item_price, requestedProvider:row.service_provider_code,ward:row.sourceWard,postalCode:row.sourcePostalCode,
+    region:row.masterRegionId==null?undefined:regionChoices[row.masterRegionId]?.english,
   });
 }
 function automaticDeliveryCharge(row: ParcelRow, options: TariffOption[]): number | null {
-  if (row.amount_entry_type !== "ITEM_PRICE_PLUS_DECLARED_DELIVERY") return null;
+  if (row.waybillPublished) return null;
   const route = routeForRow(row, options);
-  if (route.providerCode === "ROYAL EXPRESS" && route.reason === "EXPLICIT_ROYAL_DAGON" && route.option && !row.waybillPublished) {
-    const rate = tariffRate(route.option as TariffOption,row.customer_tier);
-    return Number.isFinite(rate) && rate > 0 && num(row.delivery_charges) !== rate ? rate : null;
+  if (route.stationRequired) {
+    return row.delivery_charges === "" ? dataEntryHandoffStationCharge(row.handoffStationCode) : null;
   }
-  if (num(row.delivery_charges) > 0) return null;
-  if (route.providerCode !== "BRITIUM" || !route.option) return null;
-  const approved = tariffRate(route.option as TariffOption, row.customer_tier);
-  return Number.isFinite(approved) && approved > 0 ? approved : null;
+  if (isExact(row.amount_entry_type) || !route.option) return null;
+  const rate = tariffRate(route.option as TariffOption, row.customer_tier);
+  if (!Number.isFinite(rate) || rate < 0) return null;
+  if (route.reason === "EXPLICIT_ROYAL_DAGON" && Number(row.delivery_charges) !== rate) return rate;
+  return row.delivery_charges === "" ? rate : null;
+}
+function rowWithAutomaticCharge(row:ParcelRow,options:TariffOption[]):ParcelRow {
+  const charge=automaticDeliveryCharge(row,options);
+  return charge===null?row:{...row,delivery_charges:charge};
+}
+function readyForAutomaticQuote(row:ParcelRow,pickup:Pickup,options:TariffOption[]) {
+  if(row.saved||row.skipped||row.waybillPublished||!row.recipient_name.trim()||!row.delivery_address.trim()||
+    !row.recipient_phone.trim()||!(Number(row.weight_kg)>0)||!routeReady(row,options)) return false;
+  if(isConsolidatedBulkPickup(pickup)&&!consolidatedMerchantInput(pickup,row)) return false;
+  if(isExact(row.amount_entry_type)) return row.merchant_stated_total_amount!=="";
+  return row.delivery_charges!==""&&(row.amount_entry_type==="DELIVERY_CHARGE_ONLY"||row.item_price!=="");
 }
 function codFeePreview(codValue: unknown, paymentType: unknown = "COD") {
   const cod = Math.max(0, num(codValue));
@@ -332,7 +336,8 @@ function routingPatch(route: DataEntryProviderRouting,row: ParcelRow): Partial<P
 function handoffStationReady(row: ParcelRow,route: DataEntryProviderRouting): boolean {
   if(!route.stationRequired) return true;
   if(!DATA_ENTRY_HANDOFF_STATIONS.some((station)=>station.code===row.handoffStationCode)) return false;
-  return row.handoffStationName.trim().length>=3 && row.delivery_charges!=="" && Number.isSafeInteger(Number(row.delivery_charges)) && Number(row.delivery_charges)>=0;
+  const charge=row.delivery_charges===""?dataEntryHandoffStationCharge(row.handoffStationCode):row.delivery_charges;
+  return row.handoffStationName.trim().length>=3 && charge!==null && Number.isSafeInteger(Number(charge)) && Number(charge)>=0;
 }
 function routeReady(row: ParcelRow, options: TariffOption[]): boolean {
   const route=routeForRow(row,options);
@@ -641,15 +646,61 @@ function MoneyBox({ label, value, highlight = false }: { label: string; value: u
   );
 }
 
+function RegistrationLocationFields({row,index,updateRow,tariffOptions}:{
+  row:ParcelRow;index:number;updateRow:(index:number,patch:Partial<ParcelRow>)=>void;tariffOptions:TariffOption[];
+}){
+  const postal=routeForRow(row,tariffOptions).postal;
+  const region=row.masterRegionId==null
+    ?findLocationChoice(regionChoices,postal?.region||postal?.regionMm||"")
+    :regionChoices[row.masterRegionId];
+  const towns=region?townshipChoices.filter(option=>option.regionId===region.id):townshipChoices;
+  const town=row.township==="Unknown"?undefined:row.masterTownshipId==null
+    ?findLocationChoice(towns,postal?.townshipMm||row.township)||findLocationChoice(towns,postal?.township||"")
+    :towns.find(option=>option.id===row.masterTownshipId);
+  const selectedRegion=region||(town?regionChoices[town.regionId]:undefined);
+  const wards=wardsForTownship(town?.id);
+  const ward=findLocationChoice(wards,row.sourceWard||postal?.quarterMm||postal?.quarter||"",row.sourcePostalCode||postal?.postalCode)
+    ||findLocationChoice(wards,row.sourceWard||"");
+  const disabled=row.waybillPublished||row.skipped||row.checking;
+  const key=row.pickup_id+":"+row.parcel_sequence;
+  return <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+    <RegistrationLocationCombobox key={key+":region"} label="တိုင်း/ပြည်နယ် / Region" placeholder="ရန်ကုန် / Yangon" inputClass={inputClass}
+      value={selectedRegion} options={regionChoices} disabled={disabled} onSelect={choice=>{
+        if(choice.id===selectedRegion?.id)return;
+        updateRow(index,{
+          masterRegionId:choice.id,masterTownshipId:null,township:"Unknown",sourceWard:"",sourcePostalCode:"",
+          service_provider_code:"",deliveryRegion:"UNRESOLVED",deliveryMode:"UNRESOLVED",
+          handoffStationCode:"",handoffStationName:"",message:"Select a township in the selected region.",
+        });
+      }}/>
+    <RegistrationLocationCombobox key={key+":township"} label="မြို့နယ် / Township" placeholder="မြို့နယ်အမည် ရိုက်ပါ / Search township" inputClass={inputClass}
+      value={town} options={towns} disabled={disabled} onSelect={choice=>{
+        const nextTown=towns.find(option=>option.id===choice.id);
+        if(!nextTown||nextTown.id===town?.id)return;
+        const township=nextTown.myanmar||nextTown.english;
+        const next={...row,township,masterRegionId:nextTown.regionId,masterTownshipId:nextTown.id,sourceWard:"",sourcePostalCode:"",service_provider_code:""};
+        const route=routeForRow(next,tariffOptions);
+        updateRow(index,{...routingPatch(route,next),township,masterRegionId:nextTown.regionId,masterTownshipId:nextTown.id,
+          sourceWard:"",sourcePostalCode:"",message:providerRoutingMessage(route)});
+      }}/>
+    <RegistrationLocationCombobox key={key+":ward:"+(town?.id??"")} label="ရပ်ကွက် / ကျေးရွာအုပ်စု" placeholder={town?"ရပ်ကွက်အမည် ရိုက်ပါ / Search ward":"မြို့နယ်ကို အရင်ရွေးပါ / Select township first"}
+      inputClass={inputClass} value={ward} options={wards} disabled={disabled||!town} onSelect={choice=>{
+        if(!town)return;
+        const township=town.myanmar||town.english;
+        const next={...row,township,masterRegionId:town.regionId,masterTownshipId:town.id,sourceWard:choice.myanmar||choice.english,sourcePostalCode:choice.postalCode||""};
+        const route=routeForRow(next,tariffOptions);
+        updateRow(index,{...routingPatch(route,next),township,masterRegionId:town.regionId,masterTownshipId:town.id,
+          sourceWard:next.sourceWard,sourcePostalCode:next.sourcePostalCode,message:providerRoutingMessage(route)});
+      }}/>
+  </div>;
+}
+
 function TownshipTariffField({ row, index, updateRow, tariffOptions, providerOptions }: any) {
   const [open, setOpen] = useState(false);
   const [draftTownship, setDraftTownship] = useState(row.township);
   useEffect(() => { setDraftTownship(row.township); }, [row.township]);
   const [providerFilter, setProviderFilter] = useState(() => row.service_provider_code || "ALL");
-  const route = useMemo(()=>resolveDataEntryServiceProvider(row.township,row.delivery_address,tariffOptions,{
-    fallbackUnknownToRoyal:true,
-    itemPrice:row.item_price, requestedProvider:row.service_provider_code,
-  }),[row.township,row.delivery_address,row.item_price,row.service_provider_code,tariffOptions]);
+  const route = routeForRow(row,tariffOptions);
   useEffect(()=>{if(!open)setProviderFilter(row.service_provider_code||"ALL");},[row.service_provider_code,open]);
   const query = text(draftTownship).trim().toLowerCase();
   const [debouncedTownshipQuery,setDebouncedTownshipQuery]=useState(query);
@@ -691,28 +742,16 @@ function TownshipTariffField({ row, index, updateRow, tariffOptions, providerOpt
     });
     setOpen(false);
   };
-  const commitTownship = (township: string) => {
-    const nextRoute=resolveDataEntryServiceProvider(township,row.delivery_address,tariffOptions,{
-      fallbackUnknownToRoyal:true,
-      itemPrice:row.item_price,
-    });
-    const option=nextRoute.option as TariffOption|null;
-    updateRow(index,nextRoute.providerCode?{
-      ...routingPatch(nextRoute,{...row,township}),
-      township,
-      message:providerRoutingMessage(nextRoute),
-    }:{...routingPatch(nextRoute,{...row,township}),township,message:providerRoutingMessage(nextRoute)});
-    setOpen(false);
-  };
   return (
-    <Field label="မြို့နယ် / ဝန်ဆောင်မှုပေးသူ">
+    <div>
+      <RegistrationLocationFields row={row} index={index} updateRow={updateRow} tariffOptions={tariffOptions}/>
       <div className="relative">
         <div className="mb-2 flex flex-wrap gap-1.5">
           <button type="button" aria-pressed={row.township==="Unknown"} className={`rounded-full border px-3 py-1 text-xs ${row.township==="Unknown" ? "border-amber-300 bg-amber-400/20 text-amber-100" : "border-[#2a5272] text-[#8db4ce]"}`} onClick={()=>{
             updateRow(index,{township:"Unknown",service_provider_code:"",deliveryRegion:"UNRESOLVED",deliveryMode:"UNRESOLVED",locationStatus:"NOT_REQUIRED",handoffStationCode:"",handoffStationName:"",calculation:{},message:"Pending clarification with customer or merchant. Select a confirmed destination before final calculation and waybill generation."});setOpen(false);
           }}>Unknown / စုံစမ်းရန်</button>
           <button type="button" className="rounded-full border border-cyan-300 px-3 py-1 text-xs text-cyan-100" onClick={()=>{
-            updateRow(index,{township:"ဂိတ်ချ",service_provider_code:"H.TERMINAL DROP-OFF",deliveryRegion:"OUTSIDE_CORE",deliveryMode:"HIGHWAY_BUS_STATION",locationStatus:"NOT_REQUIRED",handoffStationCode:"OTHER",handoffStationName:"",delivery_charges:"",calculation:{},message:"Enter the highway terminal name and delivery charge."});setOpen(false);
+            updateRow(index,{township:"ဂိတ်ချ",service_provider_code:"H.TERMINAL DROP-OFF",deliveryRegion:"OUTSIDE_CORE",deliveryMode:"HIGHWAY_BUS_STATION",locationStatus:"NOT_REQUIRED",handoffStationCode:"OTHER",handoffStationName:"",delivery_charges:"",calculation:{},message:"Select the highway station to apply its delivery charge."});setOpen(false);
           }}>Highway terminal drop-off / အဝေးပြေးဂိတ်ချ</button>
           <button type="button" onClick={() => { setProviderFilter("ALL"); setOpen(true); }} className={`rounded-full border px-2.5 py-1 text-[9px] font-black ${providerFilter === "ALL" ? "border-cyan-300 bg-cyan-400/20 text-cyan-100" : "border-[#2a5272] text-[#8db4ce]"}`}>ALL</button>
           {(providerOptions as ProviderOption[]).filter((provider) => ["BRITIUM","ROYAL EXPRESS","MDY BRANCH","DK DELIVERY","NPT BRANCH","H.TERMINAL DROP-OFF","GRS"].includes(provider.provider_code)).map((provider) => (
@@ -725,12 +764,13 @@ function TownshipTariffField({ row, index, updateRow, tariffOptions, providerOpt
           className={inputClass}
           value={draftTownship}
           autoComplete="off"
-          placeholder="မြို့နယ်၊ ရပ်ကွက်၊ ကျေးရွာအုပ်စု / Township, ward, village tract…"
+          aria-label="ဝန်ဆောင်မှုနှုန်းထား / Search approved tariff areas"
+          placeholder="ဝန်ဆောင်မှုနှုန်းထား / Search approved tariff areas…"
           onFocus={() => setOpen(true)}
           onChange={(event) => { setDraftTownship(event.target.value); setOpen(true); }}
-          onBlur={() => { if(draftTownship!==row.township) commitTownship(draftTownship); else setOpen(false); }}
+          onBlur={() => { setDraftTownship(row.township); setOpen(false); }}
           onKeyDown={(event) => {
-            if (event.key === "Escape") setOpen(false);
+            if (event.key === "Escape") { setDraftTownship(row.township); setOpen(false); }
             if (event.key === "Enter" && open) {
               event.preventDefault();
               // Never choose the first of several same-name geographic results.
@@ -768,7 +808,7 @@ function TownshipTariffField({ row, index, updateRow, tariffOptions, providerOpt
           <div className="rounded-lg border border-cyan-300/20 bg-[#061524] px-2 py-1.5 text-cyan-100">Region: <b>{route.routeRegion.replaceAll("_"," ")}</b></div>
         </div>
       </div>
-    </Field>
+    </div>
   );
 }
 
@@ -909,7 +949,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
   const codFeeAmount = revisedFees && !row.saved && !row.waybillPublished ? 0 : c.cod_service_fee_amount ?? (revisedFees ? null : feePreview.amount);
   const codFeeStatus = revisedFees && !row.saved && !row.waybillPublished ? "No separate COD service fee" : text(c.cod_fee_policy_status) || (revisedFees ? "" : feePreview.status);
   const type = row.amount_entry_type as AmountType;
-  const route = useMemo(()=>routeForRow(row,tariffOptions),[row.township,row.delivery_address,row.item_price,row.service_provider_code,tariffOptions]);
+  const route = useMemo(()=>routeForRow(row,tariffOptions),[row.township,row.delivery_address,row.item_price,row.service_provider_code,row.sourceWard,row.sourcePostalCode,tariffOptions]);
   const stationReady = handoffStationReady(row,route);
   const tierRule = tierAccess?.tier_rules?.[row.customer_tier] || {};
   const [photoPreviewOpen, setPhotoPreviewOpen] = useState(false);
@@ -999,7 +1039,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
                             </div>
                             <div className="grid grid-cols-1 gap-3">
                               <Field label="ဖုန်းနံပါတ် / Phone Number">
-                                <BufferedDataEntryInput className={inputClass} value={row.recipient_phone} placeholder="Enter recipient phone number" onCommit={(value)=>{updateRow(index,{recipient_phone:value,historyLookupStatus:"CHECKING",historyMatchCount:0,historyMatchWayId:""});void lookupPhoneHistory(index,value);}}/>
+                                <BufferedDataEntryInput className={inputClass} value={row.recipient_phone} placeholder="Enter recipient phone number" commitDelayMs={350} onCommit={(value)=>{updateRow(index,{recipient_phone:value,historyLookupStatus:"CHECKING",historyMatchCount:0,historyMatchWayId:""});void lookupPhoneHistory(index,value);}}/>
                               </Field>
                               <div className="flex flex-wrap items-center gap-2">
                                 <button type="button" disabled={busy||text(row.recipient_phone).replace(/\D/g,"").length<6||row.historyLookupStatus==="CHECKING"} onClick={()=>void lookupPhoneHistory(index,row.recipient_phone)} className="rounded-lg border border-cyan-300/40 bg-cyan-400/10 px-3 py-2 text-[10px] font-black text-cyan-100 disabled:opacity-40">{row.historyLookupStatus==="CHECKING"?"CHECKING HISTORY…":"CHECK MOBILE HISTORY"}</button>
@@ -1014,7 +1054,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
                                 <Field label="Weight (kg)"><BufferedDataEntryInput type="number" step="0.01" className={inputClass} value={row.weight_kg} onCommit={(value)=>updateRow(index,{weight_kg:value===""?"":Number(value)})}/></Field>
                                 {!isExact(type)&&type!=="DELIVERY_CHARGE_ONLY"?<Field label="Item Price"><BufferedDataEntryInput type="number" className={inputClass} value={row.item_price} onCommit={(value)=>updateRow(index,{item_price:value===""?"":Number(value)})}/></Field>:<div/>}
                               </div>
-                              {!isExact(type)?<Field label="Deli Fee (OS)"><BufferedDataEntryInput type="number" className={inputClass} value={row.delivery_charges} onCommit={(value)=>updateRow(index,{delivery_charges:value===""?"":Number(value)})}/></Field>:null}
+                              {!isExact(type)?<Field label="Deli Fee (OS)"><BufferedDataEntryInput type="number" className={inputClass} value={row.delivery_charges} placeholder={String(automaticDeliveryCharge(row,tariffOptions)??"Approved tariff")} onCommit={(value)=>updateRow(index,{delivery_charges:value===""?"":Number(value)})}/></Field>:null}
                               {isExact(type)?<Field label="Final COD to Collect"><BufferedDataEntryInput type="number" className={inputClass} value={row.merchant_stated_total_amount} onCommit={(value)=>updateRow(index,{merchant_stated_total_amount:value===""?"":Number(value)})}/></Field>:null}
                               <Field label="Remarks"><BufferedDataEntryInput multiline rows={2} className={inputClass} value={row.remarks} onCommit={(value)=>updateRow(index,{remarks:value})}/></Field>
                               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -1076,6 +1116,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
                   <BufferedDataEntryInput
                     className={inputClass}
                     value={row.recipient_phone}
+                    commitDelayMs={350}
                     placeholder="Enter recipient phone number"
                     onCommit={(value) => {
                       updateRow(index,{recipient_phone:value,historyLookupStatus:"CHECKING",historyMatchCount:0,historyMatchWayId:""});
@@ -1114,6 +1155,9 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
 
               <TownshipTariffField row={row} index={index} updateRow={updateRow} tariffOptions={tariffOptions} providerOptions={providerOptions} />
 
+              <Field label="စာတိုက်သင်္ကေတ / Postal Code">
+                <input className={inputClass} value={row.sourcePostalCode||route.postal?.postalCode||""} readOnly/>
+              </Field>
               <div className="sm:col-span-2">{addressFields}</div>
 
               <Field label="အလေးချိန် / Weight (kg)">
@@ -1122,11 +1166,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
 
               <Field label="ဝန်ဆောင်မှု / Service Type">
                 <select className={`${inputClass} !bg-white !text-black`} value={row.service_type} onChange={(e)=>updateRow(index,{service_type:e.target.value})}>
-                  <option value="STANDARD">STANDARD</option>
-                  <option value="EXPRESS">EXPRESS</option>
-                  <option value="SAME_DAY">SAME DAY</option>
-                  <option value="NEXT_DAY">NEXT DAY</option>
-                  <option value="ECONOMY">ECONOMY</option>
+                  {REGISTRATION_SERVICES.map(service=><option key={service} value={service}>{service.replaceAll("_"," ")}</option>)}
                 </select>
               </Field>
 
@@ -1136,7 +1176,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
                   const tier_override=Boolean(tierAccess?.registered && tierAccess?.profile_tier && customer_tier!==tierAccess.profile_tier);
                   updateRow(index,{customer_tier,tier_override});
                 }}>
-                  <option>STANDARD</option><option>ROYAL</option><option>COMMITMENT</option>
+                  {REGISTRATION_TIERS.map(tier=><option key={tier} value={tier}>{tier}</option>)}
                 </select>
                 <span className="mt-1 block text-[9px] leading-4 text-[#8db4ce]">
                   {row.customer_tier === "STANDARD" ? `Standard · ${tierRule.included_kg ?? 3} kg included` : row.customer_tier === "ROYAL" ? `Royal · ${tierRule.included_kg ?? 5} kg included` : `Commitment · ${tierRule.included_kg ?? 5} kg included`}
@@ -1173,7 +1213,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
               </Field>:null}
 
               {!isExact(type) ? <Field label="ကုန်သည်သတ်မှတ် ပို့ဆောင်ခ / Deli Fee (OS)">
-                <BufferedDataEntryInput type="number" className={inputClass} value={row.delivery_charges} onCommit={(value)=>updateRow(index,{delivery_charges:value===""?"":Number(value)})}/>
+                <BufferedDataEntryInput type="number" className={inputClass} value={row.delivery_charges} placeholder={String(automaticDeliveryCharge(row,tariffOptions)??"Approved tariff")} onCommit={(value)=>updateRow(index,{delivery_charges:value===""?"":Number(value)})}/>
               </Field>:null}
 
               {isExact(type) ? <div className="sm:col-span-2"><Field label="အတိအကျ / Final COD to Collect">
@@ -1199,14 +1239,26 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
           {route.stationRequired?<div data-highway-station-selection-v19="true" className="rounded-xl border border-amber-300/40 bg-amber-400/10 p-3">
             <div className="mb-2 text-[10px] font-black uppercase tracking-[0.16em] text-amber-200">Highway Bus-Station Handoff</div>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Terminal / Gate Name">
-                <BufferedDataEntryInput className={inputClass} value={row.handoffStationName} onCommit={(value)=>updateRow(index,{handoffStationCode:"OTHER",handoffStationName:value,calculation:{}})} placeholder="Type terminal / gate name"/>
+              <Field label="Highway Handoff Station Code">
+                <select className={inputClass} value={row.handoffStationCode} disabled={row.waybillPublished||busy} onChange={event=>{
+                  const station=DATA_ENTRY_HANDOFF_STATIONS.find(({code})=>code===event.target.value);
+                  updateRow(index,{handoffStationCode:station?.code||"",handoffStationName:station?.code==="OTHER"?"":station?.name||"",
+                    delivery_charges:"",calculation:{}});
+                }}>
+                  <option value="">Select highway station</option>
+                  {DATA_ENTRY_HANDOFF_STATIONS.map(({code,name})=><option key={code} value={code}>{name}</option>)}
+                </select>
               </Field>
-              <Field label="Delivery Charge (MMK)">
-                <BufferedDataEntryInput className={inputClass} type="number" min="0" step="1" value={row.delivery_charges} onCommit={(value)=>updateRow(index,{delivery_charges:value===""?"":Number(value),calculation:{}})} placeholder="Enter delivery charge"/>
+              <Field label="Highway Handoff Station Name">
+                {row.handoffStationCode==="OTHER"
+                  ? <BufferedDataEntryInput className={inputClass} value={row.handoffStationName} disabled={row.waybillPublished||busy} onCommit={value=>updateRow(index,{handoffStationName:value})} placeholder="Type the actual gate name"/>
+                  : <input className={inputClass} value={row.handoffStationName} readOnly/>}
+              </Field>
+              <Field label="Highway Delivery Charge (MMK)">
+                <input className={inputClass} value={row.delivery_charges===""?(dataEntryHandoffStationCharge(row.handoffStationCode)??""):row.delivery_charges} readOnly/>
               </Field>
             </div>
-            {!stationReady?<div className="mt-2 text-[10px] font-bold text-rose-300">Terminal name and delivery charge are required before Calculate/Save.</div>:null}
+            {!stationReady?<div className="mt-2 text-[10px] font-bold text-rose-300">Select a station and confirm the actual gate name before Calculate/Save.</div>:null}
           </div>:null}
 
           {deliverySurplus>0 && !isExact(type) ? <div className="rounded-xl border border-amber-300/40 bg-[#132b39] p-3 text-xs text-white" data-surplus-beneficiary-choice="true">
@@ -1848,9 +1900,27 @@ export default function DataEntryFinancialV2Page() {
     setRows(current=>{
       const row=current[index];
       if(!row) return current;
-      const editableKeys: (keyof ParcelRow)[] = ['sourceMerchantCode','sourceMerchantName','recipient_name','recipient_phone','township','delivery_address','weight_kg','customer_tier','service_type','amount_entry_type','item_price','delivery_charges','merchant_stated_total_amount','cbm_surcharge','other_surcharge','remarks','handoffStationName','handoffStationCode','sourceWard','sourcePostalCode','service_provider_code'];
+      if(patch.recipient_phone!==undefined&&row.historyAutoFilled&&
+        normalizeRegistrationPhone(patch.recipient_phone)!==normalizeRegistrationPhone(row.recipient_phone)){
+        const reset:Partial<ParcelRow>={historyAutoFilled:undefined};
+        for(const key of ["recipient_name","delivery_address","township","sourceWard","sourcePostalCode"] as const){
+          if(row.historyAutoFilled[key]!==undefined&&row[key]===row.historyAutoFilled[key]) reset[key]="";
+        }
+        if(reset.delivery_address==="") Object.assign(reset,{merchantLabelAddress:"",addressLandmarks:[],addressNeedsReview:false});
+        patch={...reset,...patch};
+      }
+      if(patch.township!==undefined&&patch.township!==row.township&&patch.masterTownshipId===undefined){
+        patch={...patch,masterRegionId:null,masterTownshipId:null,sourceWard:patch.sourceWard??"",sourcePostalCode:patch.sourcePostalCode??""};
+      }
+      if(patch.delivery_address!==undefined&&patch.delivery_address!==row.delivery_address&&patch.sourcePostalCode===undefined){
+        const postal=resolvePostalCode(patch.delivery_address,patch.township??row.township);
+        if(postal.postalCode||row.masterTownshipId==null) patch={...patch,sourceWard:postal.quarter,sourcePostalCode:postal.postalCode};
+      }
+      const editableKeys: (keyof ParcelRow)[] = ['sourceMerchantCode','sourceMerchantName','recipient_name','recipient_phone','township','delivery_address','weight_kg','customer_tier','service_type','amount_entry_type','item_price','delivery_charges','merchant_stated_total_amount','cbm_surcharge','other_surcharge','remarks','handoffStationName','handoffStationCode','sourceWard','sourcePostalCode','service_provider_code','masterRegionId','masterTownshipId'];
       const entryChanged = editableKeys.some(key => patch[key] !== undefined && patch[key] !== row[key]);
-      const destinationChanged=(patch.township!==undefined&&patch.township!==row.township)
+      const destinationChanged=(patch.masterRegionId!==undefined&&patch.masterRegionId!==row.masterRegionId)
+        ||(patch.masterTownshipId!==undefined&&patch.masterTownshipId!==row.masterTownshipId)
+        ||(patch.township!==undefined&&patch.township!==row.township)
         ||(patch.delivery_address!==undefined&&patch.delivery_address!==row.delivery_address)
         ||(patch.sourceWard!==undefined&&patch.sourceWard!==row.sourceWard)
         ||(patch.sourcePostalCode!==undefined&&patch.sourcePostalCode!==row.sourcePostalCode)
@@ -1865,89 +1935,86 @@ export default function DataEntryFinancialV2Page() {
       return updated;
     });
   },[]);
+  const lookupRecipient=useCallback((phone:string)=>{
+    return lookupRegistrationRecipient((name,args)=>(supabase as any).rpc(name,args),phone);
+  },[]);
+  const loadMerchantCodes=useCallback(async()=>{
+    const codes:string[]=[];
+    for(let offset=0;;offset+=500){
+      const {data,error}=await supabase.from("be_merchant_master").select("merchant_code")
+        .order("merchant_code").range(offset,offset+499);
+      if(error) break;
+      const records=data||[];
+      codes.push(...records.map(row=>text(row.merchant_code)).filter(Boolean));
+      if(records.length<500) break;
+    }
+    return codes;
+  },[]);
+  const phoneLookups=useRef(new Map<string,symbol>());
   const lookupPhoneHistory=useCallback(async(index:number,phoneValue:string)=>{
-    const phone=text(phoneValue).trim();
-    const digits=phone.replace(/\D/g,"");
-    if(digits.length<6){
-      updateRow(index,{historyLookupStatus:"NO_MATCH",historyMatchCount:0,historyMatchWayId:"",message:"Enter at least 6 phone digits before checking historical records."});
-      return {matched:false,count:0};
+    const origin=rows[index];
+    if(!origin||origin.waybillPublished) return;
+    const key=origin.pickup_id+":"+origin.parcel_sequence;
+    const revision=Symbol();
+    phoneLookups.current.set(key,revision);
+    const phone=normalizeRegistrationPhone(phoneValue);
+    const patch=(resolve:(row:ParcelRow)=>Partial<ParcelRow>)=>setRows(current=>{
+      const row=current[index];
+      if(!row||row.pickup_id!==origin.pickup_id||row.parcel_sequence!==origin.parcel_sequence||
+        row.waybillPublished||normalizeRegistrationPhone(row.recipient_phone)!==phone||
+        phoneLookups.current.get(key)!==revision) return current;
+      const updated=current.slice();
+      updated[index]={...row,...resolve(row)};
+      return updated;
+    });
+    if(phone.length<6){
+      patch(()=>({historyLookupStatus:"IDLE",historyMatchCount:0,historyMatchWayId:""}));
+      return;
     }
-    updateRow(index,{historyLookupStatus:"CHECKING",historyMatchCount:0,historyMatchWayId:""});
+    patch(()=>({historyLookupStatus:"CHECKING",historyMatchCount:0,historyMatchWayId:""}));
     try{
-      let matches:PhoneHistoryMatch[]=[];
-      const response=await (supabase as any).rpc("be_data_entry_phone_history_v81",{p_phone:phone,p_limit:3});
-      if(!response.error && Array.isArray(response.data)){
-        matches=response.data;
-      }else{
-        const fallback=await (supabase as any)
-          .from("be_data_entry_parcel_details")
-          .select("recipient_name,contact_no_1,contact_no_2,township,city,region_state,recipient_address,merchant_id,delivery_way_id,saved_at")
-          .or(`contact_no_1.eq.${phone},contact_no_2.eq.${phone}`)
-          .order("saved_at",{ascending:false})
-          .limit(3);
-        if(!fallback.error){
-          matches=(fallback.data||[]).map((item:any,index:number)=>({
-            history_rank:index+1,
-            recipient_name:text(item.recipient_name),
-            recipient_phone:text(item.contact_no_1),
-            secondary_phone:text(item.contact_no_2),
-            township:text(item.township),
-            city:text(item.city),
-            region_state:text(item.region_state),
-            recipient_address:text(item.recipient_address),
-            merchant_id:text(item.merchant_id),
-            delivery_way_id:text(item.delivery_way_id),
-            saved_at:text(item.saved_at),
-          }));
-        }else if(response.error){
-          console.warn("Phone-history lookup unavailable.",response.error.message,fallback.error.message);
-        }
-      }
-      const match=matches[0];
+      const matches=await lookupRecipient(phone);
+      const [match]=matches;
       if(!match){
-        updateRow(index,{historyLookupStatus:"NO_MATCH",historyMatchCount:0,historyMatchWayId:"",historyMatchedAt:new Date().toISOString(),message:"No historical registration matched this mobile number. Continue with manual entry."});
-        return {matched:false,count:0};
+        patch(()=>({historyLookupStatus:"NO_MATCH",historyMatchCount:0,historyMatchWayId:"",
+          message:"No saved customer matches this phone. Enter the recipient details."}));
+        return;
       }
-      setRows((current)=>{
-        const row=current[index];
-        if(!row || row.waybillPublished || text(row.recipient_phone).trim()!==phone) return current;
+      patch(row=>{
         const recipient_name=row.recipient_name||text(match.recipient_name);
-        const township=row.township||text(match.township);
-        const historyAddress = !row.delivery_address && !row.merchantLabelAddress && text(match.recipient_address);
-        const candidate = {
-          ...row, recipient_name, township,
-          ...(historyAddress ? addressLabelPatch(historyAddress, { ...row, township }) : {}),
-        };
+        const historyAddress=!row.delivery_address&&!row.merchantLabelAddress?text(match.recipient_address):"";
+        const useHistoryTownship=!row.township||(historyAddress&&!row.sourcePostalCode&&row.township===selectedPickup?.township);
+        const township=useHistoryTownship?text(match.township)||row.township:row.township;
+        const candidate={...row,recipient_name,township,
+          ...(historyAddress?addressLabelPatch(historyAddress,{...row,township}):{})};
+        const postal=resolvePostalCode(candidate.delivery_address,township);
+        const sourceWard=row.sourceWard||postal.quarter;
+        const sourcePostalCode=row.sourcePostalCode||postal.postalCode;
+        const changed=recipient_name!==row.recipient_name||Boolean(historyAddress)||township!==row.township||
+          sourceWard!==row.sourceWard||sourcePostalCode!==row.sourcePostalCode;
         const route=routeForRow(candidate,tariffOptions);
-        const filled=[
-          !row.recipient_name&&Boolean(recipient_name)?"recipient name":"",
-          historyAddress?"address":"",
-          !row.township&&Boolean(township)?"township":"",
-        ].filter(Boolean);
-        const updated=current.slice();
-        updated[index]={
-          ...candidate,
-          ...(route.providerCode?routingPatch(route,candidate):{}),
-          saved:filled.length?false:row.saved,
-          calculation:filled.length?{}:row.calculation,
-          calculationFailed:filled.length?false:row.calculationFailed,
-          historyLookupStatus:"MATCHED",
-          historyMatchCount:matches.length,
-          historyMatchWayId:text(match.delivery_way_id),
-          historyMatchedAt:new Date().toISOString(),
-          message:filled.length
-            ? `Historical contact match autofilled ${filled.join(", ")} from ${text(match.delivery_way_id)||"a previous registration"}${matches.length>1?` · ${matches.length} recent matches found; latest used.`:"."}`
-            : `Historical mobile match found in ${matches.length} record(s). Current fields already contain values, so nothing was overwritten.`,
+        const historyAutoFilled={
+          ...(recipient_name!==row.recipient_name?{recipient_name}:{}),
+          ...(historyAddress?{delivery_address:candidate.delivery_address}:{}),
+          ...(township!==row.township?{township}:{}),
+          ...(sourceWard!==row.sourceWard?{sourceWard}:{}),
+          ...(sourcePostalCode!==row.sourcePostalCode?{sourcePostalCode}:{}),
         };
-        return updated;
+        return {...candidate,sourceWard,sourcePostalCode,historyAutoFilled:{...row.historyAutoFilled,...historyAutoFilled},
+          ...(township!==row.township?{masterRegionId:null,masterTownshipId:null}:{}),
+          ...(changed?{...routingPatch(route,candidate),saved:false,calculation:{},calculationFailed:false,
+            ...(historyAddress||township!==row.township?{locationCandidate:null,locationStatus:route.mapRequired?"PENDING":"NOT_REQUIRED"}:{})}:{}),
+          historyLookupStatus:"MATCHED",historyMatchCount:matches.length,historyMatchWayId:text(match.delivery_way_id),
+          historyMatchedAt:new Date().toISOString(),
+          message:changed?"Customer details filled from the latest matching registration. Confirm the delivery address.":
+            "Customer matched. The current recipient and address fields were kept.",
+        };
       });
-      return {matched:true,count:matches.length,sourceWayId:text(match.delivery_way_id)};
-    }catch(error:any){
-      console.warn("Phone-history autofill failed.",error?.message||error);
-      updateRow(index,{historyLookupStatus:"ERROR",historyMatchCount:0,historyMatchWayId:"",historyMatchedAt:new Date().toISOString(),message:error?.message||"Historical mobile-number check failed. You can continue manual entry and retry later."});
-      return {matched:false,count:0};
+    }catch{
+      patch(()=>({historyLookupStatus:"ERROR",historyMatchCount:0,historyMatchWayId:"",
+        message:"Customer lookup is temporarily unavailable. Enter the details or retry."}));
     }
-  },[tariffOptions,updateRow]);
+  },[lookupRecipient,rows,selectedPickup?.township,tariffOptions]);
 
   const rowActionsRef=useRef({calculateRow,saveRow,saveAndNextRow,saveDraftRow,validateInputRow,reviewPhoto,togglePhotoWaiver,toggleSkip,deleteRegistration});
   useLayoutEffect(()=>{rowActionsRef.current={calculateRow,saveRow,saveAndNextRow,saveDraftRow,validateInputRow,reviewPhoto,togglePhotoWaiver,toggleSkip,deleteRegistration};});
@@ -2364,6 +2431,31 @@ export default function DataEntryFinancialV2Page() {
     }
   }
 
+  async function requestRegistrationQuote(pricingRow:ParcelRow,pickup:Pickup):Promise<Partial<ParcelRow>>{
+    try{
+      const response=await calculateWithTimeoutRetry<any>(()=>(supabase as any).rpc("be_data_entry_financial_v2_calculate",{p_payload:payload(pricingRow,pickup)}));
+      if(response.error) throw response.error;
+      const result=envelope(response.data);
+      const mismatch=result.ok?receiverQuoteMismatch(pricingRow,result.data||{}):null;
+      const resolution=result.raw?.server_resolution||{};
+      const resolvedTier=text(resolution.resolved_customer_tier||result.data?.customer_tier).toUpperCase();
+      const resolvedProvider=text(result.data?.service_provider_code||resolution.service_provider_code).toUpperCase();
+      const resolvedRegion=text(result.data?.delivery_region||resolution.delivery_region).toUpperCase() as DataEntryRouteRegion;
+      const resolvedMode=text(result.data?.delivery_route_mode||resolution.delivery_route_mode).toUpperCase() as DataEntryDeliveryMode;
+      return {
+        ...(result.ok&&resolvedTier?{customer_tier:resolvedTier}:{}),
+        ...(result.ok&&resolvedProvider?{service_provider_code:resolvedProvider}:{}),
+        ...(result.ok&&resolvedRegion?{deliveryRegion:resolvedRegion}:{}),
+        ...(result.ok&&resolvedMode?{deliveryMode:resolvedMode}:{}),
+        calculation:{...result.data,server_resolution:resolution},
+        calculationFailed:!result.ok||Boolean(mismatch),
+        message:mismatch||(result.ok?"Tariff, collection and settlement calculated.":envelopeMessage(result)||"Calculation failed."),
+      };
+    }catch(error:any){
+      return {calculation:{},calculationFailed:true,message:error?.message||"Backend calculation failed."};
+    }
+  }
+
   async function calculateRow(index:number):Promise<boolean>{
     if(!selectedPickup) return false;
     const row=rows[index]; if(!row || row.skipped) return false;
@@ -2371,39 +2463,37 @@ export default function DataEntryFinancialV2Page() {
       updateRow(index,{message:ORIGINAL_MERCHANT_REQUIRED});
       return false;
     }
-    const autoDelivery=automaticDeliveryCharge(row,tariffOptions);
-    const pricingRow=autoDelivery==null?row:{...row,delivery_charges:autoDelivery};
-    updateRow(index,{calculating:true,calculation:{},message:autoDelivery==null?"":`Approved provider delivery tariff ${money(autoDelivery)} applied automatically.`,...(autoDelivery==null?{}:{delivery_charges:autoDelivery})});
-    try{
-      const r=await calculateWithTimeoutRetry<any>(()=>(supabase as any).rpc("be_data_entry_financial_v2_calculate",{p_payload:payload(pricingRow,selectedPickup)}));
-      if(r.error) throw r.error;
-      const e=envelope(r.data);
-      const mismatch = e.ok ? receiverQuoteMismatch(pricingRow, e.data || {}) : null;
-      if (mismatch) {
-        updateRow(index,{calculating:false,calculation:{...e.data},calculationFailed:true,message:mismatch});
-        return false;
-      }
-      const resolution=e.raw?.server_resolution||{};
-      const resolvedTier=text(resolution.resolved_customer_tier||e.data?.customer_tier).toUpperCase();
-      const resolvedProvider=text(e.data?.service_provider_code||resolution.service_provider_code).toUpperCase();
-      const resolvedRegion=text(e.data?.delivery_region||resolution.delivery_region).toUpperCase() as DataEntryRouteRegion;
-      const resolvedMode=text(e.data?.delivery_route_mode||resolution.delivery_route_mode).toUpperCase() as DataEntryDeliveryMode;
-      updateRow(index,{
-        calculating:false,
-        calculation:{...e.data,server_resolution:resolution},
-        calculationFailed:!e.ok,
-        ...(resolvedTier?{customer_tier:resolvedTier}:{}),
-        ...(resolvedProvider?{service_provider_code:resolvedProvider}:{}),
-        ...(resolvedRegion?{deliveryRegion:resolvedRegion}:{}),
-        ...(resolvedMode?{deliveryMode:resolvedMode}:{}),
-        message:e.ok
-          ? `Calculation completed. Tier source: ${text(resolution.customer_tier_source)||"server"}.`
-          :(envelopeMessage(e)||"Calculation failed.")
-      });
-      return e.ok;
-    }catch(error:any){
-      updateRow(index,{calculating:false,calculationFailed:true,message:error?.message||"Backend calculation failed."});
-      return false;
+    const pickup=selectedPickup;
+    const pricingRow=rowWithAutomaticCharge(row,tariffOptions);
+    const inputs=JSON.stringify(payload(pricingRow,pickup));
+    updateRow(index,{calculating:true,calculation:{}});
+    const result=await requestRegistrationQuote(pricingRow,pickup);
+    setRows(current=>current.map(candidate=>{
+      if(candidate.pickup_id!==row.pickup_id||candidate.parcel_sequence!==row.parcel_sequence||candidate.saved) return candidate;
+      if(JSON.stringify(payload(rowWithAutomaticCharge(candidate,tariffOptions),pickup))!==inputs) return {...candidate,calculating:false};
+      return {...candidate,...result,calculating:false};
+    }));
+    return !result.calculationFailed;
+  }
+
+  async function calculateImportedQuotes(drafts:Record<string,BulkImportDraft>,targets:Pickup[]){
+    const jobs=targets.flatMap(pickup=>drafts[pickup.pickup_id].rows.flatMap(row=>{
+      const pricing=rowWithAutomaticCharge(row,tariffOptions);
+      return row.importedFromOs&&readyForAutomaticQuote(pricing,pickup,tariffOptions)?[{row,pricing,pickup}]:[];
+    }));
+    for(let start=0;start<jobs.length;start+=3){
+      const updates=await Promise.all(jobs.slice(start,start+3).map(async({row,pricing,pickup})=>({
+        row,pickup,inputs:JSON.stringify(payload(pricing,pickup)),result:await requestRegistrationQuote(pricing,pickup),
+      })));
+      const apply=(row:ParcelRow)=>{
+        const update=updates.find(entry=>entry.row.pickup_id===row.pickup_id&&entry.row.parcel_sequence===row.parcel_sequence);
+        if(!update||row.saved||row.skipped||row.calculating||row.sourceFileName!==update.row.sourceFileName||
+          row.sourceRowNumber!==update.row.sourceRowNumber||
+          JSON.stringify(payload(rowWithAutomaticCharge(row,tariffOptions),update.pickup))!==update.inputs) return row;
+        return {...row,...update.result};
+      };
+      setRows(current=>current.map(apply));
+      setBulkImportDrafts(current=>Object.fromEntries(Object.entries(current).map(([id,draft])=>[id,{...draft,rows:draft.rows.map(apply)}])));
     }
   }
 
@@ -2516,7 +2606,7 @@ export default function DataEntryFinancialV2Page() {
   async function saveRow(index:number):Promise<boolean>{
     const prior = rows[index];
     const quoteError = prior && Object.keys(prior.calculation || {}).length
-      ? receiverQuoteMismatch(prior, prior.calculation)
+      ? receiverQuoteMismatch(rowWithAutomaticCharge(prior,tariffOptions), prior.calculation)
       : null;
     if (quoteError) {
       updateRow(index,{calculation:{},calculationFailed:true,message:quoteError});
@@ -2564,7 +2654,7 @@ export default function DataEntryFinancialV2Page() {
     }
     updateRow(index,{checking:true,message:""});
     try{
-      const r=await (supabase as any).rpc("be_data_entry_financial_v2_save",{p_payload:{...payload(row,selectedPickup),request_id:requestId("FINANCIAL_V2_SAVE"),dry_run:false,source_file_name:row.sourceFileName||"PORTAL_FINANCIAL_V2_LIVE",reason:row.photoUnavailableAcknowledged?row.photoBypassReason:row.isAdditionalRegistration?"AUTHORIZED_MERCHANT_ADDITION_SAVE":"PORTAL_FINANCIAL_V2_SAVE",destination:selectedPickup.city||null}});
+      const r=await (supabase as any).rpc("be_data_entry_financial_v2_save",{p_payload:{...payload(rowWithAutomaticCharge(row,tariffOptions),selectedPickup),request_id:requestId("FINANCIAL_V2_SAVE"),dry_run:false,source_file_name:row.sourceFileName||"PORTAL_FINANCIAL_V2_LIVE",reason:row.photoUnavailableAcknowledged?row.photoBypassReason:row.isAdditionalRegistration?"AUTHORIZED_MERCHANT_ADDITION_SAVE":"PORTAL_FINANCIAL_V2_SAVE",destination:selectedPickup.city||null}});
       if(r.error) throw r.error;
       const e=envelope(r.data);
       if(!e.ok || r.data?.persisted===false) throw new Error(envelopeMessage(e)||"Live save was not confirmed.");
@@ -2655,7 +2745,7 @@ export default function DataEntryFinancialV2Page() {
         const result=results.get(index);
         if(!result || row.skipped) return row;
         if(row.pickup_id!==sourceRows[index]?.pickup_id || row.parcel_sequence!==sourceRows[index]?.parcel_sequence) return row;
-        if(JSON.stringify(payload(row,sourcePickup))!==sourcePayloads[index]) return {...row,calculating:false,calculationFailed:true,calculation:{},message:"This parcel was edited during bulk calculation. Calculate it again to use the updated values."};
+        if(JSON.stringify(payload(rowWithAutomaticCharge(row,tariffOptions),sourcePickup))!==sourcePayloads[index]) return {...row,calculating:false,calculationFailed:true,calculation:{},message:"This parcel was edited during bulk calculation. Calculate it again to use the updated values."};
         return {...row,...result.patch};
       }));
       setBulkMessage(`Attempted ${completed} row(s): ${calculated} successful; ${failures.length} failed; ${sourceRows.filter(r=>r.skipped).length} skipped pending clarification. ${failures.slice(0,8).join(" | ")}${failures.length>8?" · Additional errors are shown on their parcel rows.":""}`);
@@ -2735,7 +2825,7 @@ export default function DataEntryFinancialV2Page() {
         pickup_id:selectedPickup.pickup_id,
         reason:`${reason} · consecutive batch ${batchNumber}/${batchCount}`,
         rows:batchRows.map((row)=>({
-          ...payload(row,selectedPickup),
+          ...payload(rowWithAutomaticCharge(row,tariffOptions),selectedPickup),
           destination:selectedPickup.city||null,
         })),
       }});
@@ -2865,7 +2955,10 @@ export default function DataEntryFinancialV2Page() {
         township: sourceRow.townshipProvider,
         remarks: [sourceRow.remarks || existing.remarks, importRemark].filter(Boolean).join("\n"),
       });
-      const destination=resolveImportedDestination(sourceRow.townshipProvider,address.delivery_address,routedItemPrice,tariffOptions,sourceRow.ward,sourceRow.postalCode);
+      const destination=resolveDataEntryServiceProvider(sourceRow.townshipProvider,address.delivery_address,tariffOptions,{
+        itemPrice:routedItemPrice,ward:sourceRow.ward,postalCode:sourceRow.postalCode,requestedProvider:sourceRow.serviceProvider,
+        fallbackUnknownToRoyal:true,
+      });
       const station=DATA_ENTRY_HANDOFF_STATIONS.find(({code})=>code===sourceRow.handoffStationCode);
       const declaredDelivery:number|""=sourceRow.osSetPrice;
       const exactValues=[sourceRow.itemPrice,sourceRow.osSetPrice]
@@ -2897,13 +2990,14 @@ export default function DataEntryFinancialV2Page() {
         service_type:sourceRow.serviceType||"STANDARD",
         amount_entry_type:amountType,
         item_price:amountType==="ITEM_PRICE_PLUS_DECLARED_DELIVERY"?sourceRow.itemPrice:"",
-        delivery_charges:amountType==="EXACT_COLLECTION_AMOUNT"?"":declaredDelivery,
+        delivery_charges:destination.stationRequired&&station?.code!=="OTHER"? "":amountType==="EXACT_COLLECTION_AMOUNT"?"":declaredDelivery,
         merchant_stated_total_amount:amountType==="EXACT_COLLECTION_AMOUNT"?exactTotal:"",
         cbm_surcharge:sourceRow.cbmSurcharge===""?existing.cbm_surcharge:sourceRow.cbmSurcharge,
         other_surcharge:sourceRow.otherSurcharge===""?existing.other_surcharge:sourceRow.otherSurcharge,
         calculation:{},
         calculating:false,
         checking:false,
+        calculationFailed:undefined,
         message:`Imported from spreadsheet row ${sourceRow.sourceRowNumber}. ${postalNote} ${destination.mapRequired?"Queued for controlled background location validation.":destination.stationRequired?"Choose the highway handoff station.":"Google Map is not required for this route."} Then Calculate All and Save All.`,
         photoReviewed:importPayload.skipPhotoReview?false:existing.photoReviewed,
         photoUnavailableAcknowledged:importPayload.skipPhotoReview,
@@ -3102,6 +3196,7 @@ export default function DataEntryFinancialV2Page() {
       :`Filled ${importPayload.rows.length} row(s) from ${importPayload.fileName}. Review Yangon/Mandalay/Naypyitaw Google pins and choose any required highway handoff stations; other outside-core routes skip Maps. ${importPayload.skipPhotoReview?"The audited OS-softcopy evidence option is active":"Picker-photo approval is still required"}. Then use Calculate All and Save All.`
     );
     void validateImportedLocations(nextDrafts);
+    void calculateImportedQuotes(nextDrafts,planned.map(({pickup})=>pickup));
   }
 
   async function addRegistrations(){
@@ -3411,6 +3506,7 @@ export default function DataEntryFinancialV2Page() {
             merchantTier:row.customer_tier,
             cbmSurcharge:row.cbm_surcharge,
             otherSurcharge:row.other_surcharge,
+            serviceProvider:row.service_provider_code,
             handoffStationCode:row.handoffStationCode,
             handoffStationName:row.handoffStationName,
             remarks:row.remarks,
@@ -3771,6 +3867,26 @@ export default function DataEntryFinancialV2Page() {
       if(locationReviewInputRef.current) locationReviewInputRef.current.value="";
     }
   }
+
+  const autoQuoteAttempts=useRef(new Map<string,string>());
+  const currentQuoteRow=rows[pageStart];
+  const currentQuotePricing=selectedPickup&&currentQuoteRow
+    ?rowWithAutomaticCharge(currentQuoteRow,tariffOptions):null;
+  const currentQuoteInputs=selectedPickup&&currentQuotePricing&&activeWorkspace&&!loadingRows&&!bulkSaving&&!bulkCalculating&&
+    !waybillBusy&&(!currentQuotePricing.importedFromOs||currentQuotePricing.calculationFailed===false)&&
+    !currentQuotePricing.checking&&!currentQuotePricing.calculating&&Object.keys(currentQuotePricing.calculation||{}).length===0&&
+    readyForAutomaticQuote(currentQuotePricing,selectedPickup,tariffOptions)
+    ?JSON.stringify(payload(currentQuotePricing,selectedPickup)):"";
+  useEffect(()=>{
+    if(!currentQuoteInputs||!currentQuoteRow) return;
+    const key=currentQuoteRow.pickup_id+":"+currentQuoteRow.parcel_sequence;
+    if(autoQuoteAttempts.current.get(key)===currentQuoteInputs) return;
+    const timer=window.setTimeout(()=>{
+      autoQuoteAttempts.current.set(key,currentQuoteInputs);
+      void rowActionsRef.current.calculateRow(pageStart);
+    },450);
+    return ()=>window.clearTimeout(timer);
+  },[currentQuoteInputs,pageStart]);
 
   useEffect(()=>{void loadStartup();},[]);
   useEffect(()=>{void loadStaffProgress(progressDate);},[progressDate,selectedPickupId]);
@@ -4213,6 +4329,8 @@ export default function DataEntryFinancialV2Page() {
               busy={loadingRows||bulkCalculating||bulkSaving||waybillBusy||addingRegistration}
               onPickupChange={setSelectedPickupId}
               onApply={applyOsImport}
+              lookupRecipient={lookupRecipient}
+              loadMerchantCodes={loadMerchantCodes}
             />
           </div>
         </section>

@@ -192,7 +192,7 @@ function computeDataEntryServiceProvider(
   townshipValue: unknown,
   deliveryAddress: unknown,
   tariffOptions: DataEntryProviderTariffOption[],
-  options: { fallbackUnknownToRoyal?: boolean; itemPrice?: unknown; ward?: unknown; postalCode?: unknown; requestedProvider?: unknown } = {},
+  options: { fallbackUnknownToRoyal?: boolean; itemPrice?: unknown; ward?: unknown; postalCode?: unknown; region?: unknown; requestedProvider?: unknown } = {},
 ): DataEntryProviderRouting {
   const raw = String(townshipValue ?? "").trim();
   let cleanTownship = stripServiceProviderDecoration(raw);
@@ -315,11 +315,11 @@ function computeDataEntryServiceProvider(
 const routingCache = new WeakMap<DataEntryProviderTariffOption[], Map<string, DataEntryProviderRouting>>();
 export function resolveDataEntryServiceProvider(
   township: unknown, address: unknown, tariffs: DataEntryProviderTariffOption[],
-  options: { fallbackUnknownToRoyal?: boolean; itemPrice?: unknown; ward?: unknown; postalCode?: unknown; requestedProvider?: unknown } = {},
+  options: { fallbackUnknownToRoyal?: boolean; itemPrice?: unknown; ward?: unknown; postalCode?: unknown; region?: unknown; requestedProvider?: unknown } = {},
 ): DataEntryProviderRouting {
   let cache = routingCache.get(tariffs);
   if (!cache) { cache = new Map(); routingCache.set(tariffs, cache); }
-  const key = JSON.stringify([township, address, options.itemPrice, options.ward, options.postalCode, options.requestedProvider]);
+  const key = JSON.stringify([township, address, options.itemPrice, options.ward, options.postalCode, options.region, options.requestedProvider]);
   const existing = cache.get(key);
   if (existing) return existing;
   const result = computeDataEntryServiceProvider(township, address, tariffs, options);

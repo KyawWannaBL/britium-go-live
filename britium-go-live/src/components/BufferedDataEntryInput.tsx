@@ -2,13 +2,24 @@ import { memo, useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 
 /** Keep keystrokes local. Commit on blur, before a subsequent Save/Calculate click. */
-export default memo(function BufferedDataEntryInput({value, onCommit, multiline = false, ...props}: {
-  value: string | number; onCommit: (value: string) => void; multiline?: boolean;
+export default memo(function BufferedDataEntryInput({value, onCommit, commitDelayMs, multiline = false, ...props}: {
+  value: string | number; onCommit: (value: string) => void; multiline?: boolean; commitDelayMs?: number;
   className?: string; type?: string; step?: string; min?: string; rows?: number; placeholder?: string; style?: CSSProperties; disabled?: boolean;
   "data-recipient-address-input"?: true;
 }) {
   const [draft, setDraft] = useState(String(value ?? ''));
   const dirty = useRef(false);
+  const commit = useRef(onCommit);
+  commit.current = onCommit;
+  useEffect(() => {
+    if (!commitDelayMs || !dirty.current) return;
+    const timer = window.setTimeout(() => {
+      if (!dirty.current) return;
+      dirty.current = false;
+      if (draft !== String(value ?? '')) commit.current(draft);
+    }, commitDelayMs);
+    return () => window.clearTimeout(timer);
+  }, [commitDelayMs,draft,value]);
   useEffect(() => { if (!dirty.current) setDraft(String(value ?? '')); }, [value]);
   const shared = {
     ...props, value: draft,
