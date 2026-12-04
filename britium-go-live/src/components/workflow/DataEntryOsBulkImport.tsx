@@ -11,6 +11,7 @@ import {
   REGISTRATION_TIERS,
   registrationCsv,
   registrationPickupDate,
+  registrationMasterDataWorkbook,
   type RegistrationMerchant,
   registrationXlsx,
   unescapeRegistrationCsvCell,
@@ -1052,6 +1053,20 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
     downloadBlob("Britium_Registration_Template_v6.csv", new Blob([registrationCsv([])], { type: "text/csv;charset=utf-8" }));
   }
 
+  async function downloadRegistrationMasterData() {
+    setFileBusy(true);
+    setMessage("");
+    try {
+      const [xlsx, directory] = await Promise.all([import("xlsx"), loadMerchants()]);
+      const workbook = registrationMasterDataWorkbook(xlsx, directory);
+      xlsx.writeFile(workbook, "Britium_Registration_Master_Data.xlsx", { compression: true });
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Unable to download registration master data.");
+    } finally {
+      setFileBusy(false);
+    }
+  }
+
   async function downloadXlsxTemplate() {
     setFileBusy(true);
     setMessage("");
@@ -1194,6 +1209,7 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
                   <div className="flex flex-wrap gap-2">
                     <label className="cursor-pointer rounded-lg border border-emerald-400/50 bg-emerald-500/15 px-3 py-2 text-[10px] font-black text-emerald-200"><FileSpreadsheet size={13} className="mr-1 inline"/>CONVERT INBOUND MANIFEST<input ref={converterInputRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={(event) => void convertInboundManifest(event.target.files?.[0])}/></label>
                     <button type="button" onClick={() => void downloadXlsxTemplate()} disabled={fileBusy} className="rounded-lg border border-[#3aa7de]/40 bg-[#12314a] px-3 py-2 text-[10px] font-black text-[#8fd3ff]"><Download size={13} className="mr-1 inline"/>XLSX TEMPLATE</button>
+                    <button type="button" onClick={() => void downloadRegistrationMasterData()} disabled={fileBusy} className="rounded-lg border border-[#3aa7de]/40 bg-[#12314a] px-3 py-2 text-[10px] font-black text-[#8fd3ff] disabled:opacity-50"><Download size={13} className="mr-1 inline"/>DOWNLOAD MASTER DATA</button>
                     <button type="button" onClick={downloadCsvTemplate} className="rounded-lg border border-[#3aa7de]/40 bg-[#12314a] px-3 py-2 text-[10px] font-black text-[#8fd3ff]"><Download size={13} className="mr-1 inline"/>CSV TEMPLATE</button>
                     <label className="cursor-pointer rounded-lg bg-[#f6b84b] px-3 py-2 text-[10px] font-black text-[#071521]"><Upload size={13} className="mr-1 inline"/>ATTACH SPREADSHEET<input ref={inputRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={(event) => void parseFile(event.target.files?.[0])}/></label>
                   </div>

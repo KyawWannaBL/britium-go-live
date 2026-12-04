@@ -1,3 +1,4 @@
+import { appendMasterDataSheet } from "./masterDataWorkbook";
 import { registrationMerchantCode, registrationPickupId } from "./dataEntryRegistrationIdentity";
 import { locationChoiceLabel, regionChoices, townshipChoices, wardsForTownship } from "./dataEntryLocationChoices";
 import { DATA_ENTRY_HANDOFF_STATIONS, dataEntryHandoffStationCharge } from "./dataEntryServiceProviderRouting";
@@ -64,6 +65,38 @@ export function registrationPickupDate(pickupDate="",createdAt="") {
 }
 
 export const REGISTRATION_PROVIDERS = ["BRITIUM", "DK DELIVERY", "MDY BRANCH", "NPT BRANCH", "ROYAL EXPRESS", "H.TERMINAL DROP-OFF", "GRS"];
+
+export function registrationMasterDataWorkbook(xlsx: typeof import("xlsx"), merchants: RegistrationMerchant[]) {
+  const workbook = xlsx.utils.book_new();
+  const bilingualFields = (name: string) => [name + " (English)", name + " (Myanmar)"];
+  const bilingualValues = (location: { english: string; myanmar: string }) => [location.english, location.myanmar];
+
+  appendMasterDataSheet(xlsx, workbook, "Merchants", ["Merchant Code", "Merchant Name"],
+    merchants.map(({ code, name }) => [code, name]));
+  appendMasterDataSheet(xlsx, workbook, "Regions and States", bilingualFields("Region or State"),
+    regionChoices.map(bilingualValues));
+  appendMasterDataSheet(xlsx, workbook, "Townships", [...bilingualFields("Region or State"), ...bilingualFields("Township")],
+    townshipChoices.map(town => [...bilingualValues(regionChoices[town.regionId]), ...bilingualValues(town)]));
+  appendMasterDataSheet(xlsx, workbook, "Wards and Postal Codes",
+    [...bilingualFields("Region or State"), ...bilingualFields("Township"), ...bilingualFields("Ward or Village Tract"), "Postal Code"],
+    townshipChoices.flatMap(town => wardsForTownship(town.id).map(ward =>
+      [...bilingualValues(regionChoices[town.regionId]), ...bilingualValues(town), ...bilingualValues(ward), ward.postalCode])));
+  appendMasterDataSheet(xlsx, workbook, "Dropdown Options", ["Field", "Approved Value"], [
+    ...REGISTRATION_PROVIDERS.map(value => ["Service Provider", value]),
+    ...REGISTRATION_SERVICES.map(value => ["Service Type", value]),
+    ...REGISTRATION_TIERS.map(value => ["Merchant Tier", value]),
+    ...REGISTRATION_AMOUNT_TYPES.map(value => ["Payment Type", value]),
+  ]);
+  appendMasterDataSheet(xlsx, workbook, "Highway Handoff Stations", ["Station Code", "Station Name", "Standard Charge (MMK)"],
+    DATA_ENTRY_HANDOFF_STATIONS.map(({ code, name }) => [code, name, dataEntryHandoffStationCharge(code)]));
+  appendMasterDataSheet(xlsx, workbook, "Registration Columns", ["Field Key", "Template Column"],
+    REGISTRATION_COLUMNS.map(([key, header]) => [key, header.replaceAll("\n", " ")]));
+  appendMasterDataSheet(xlsx, workbook, "ID Rules", ["Field", "Format", "Rule"], [
+    ["Pickup ID", "PMMDD-CODE-###", "Use the approved pickup listed in the Excel template. BBB identifies the consolidated pickup."],
+    ["Waybill ID", "DMMDD-CODE-####", "The portal allocates new IDs using the original merchant code. Existing three-digit IDs are accepted."],
+  ]);
+  return workbook;
+}
 
 export function registrationMatrix(rows: RegistrationCells[]) {
   return [

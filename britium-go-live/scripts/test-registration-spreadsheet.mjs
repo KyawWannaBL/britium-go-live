@@ -8,7 +8,7 @@ import xlsx from "xlsx";
 
 const server = await createServer({ server: { middlewareMode: true, watch: null }, appType: "custom" });
 try {
-  const { registrationCsv, registrationXlsx, registrationMatrix, REGISTRATION_SHEET } =
+  const { registrationCsv, registrationXlsx, registrationMatrix, registrationMasterDataWorkbook, REGISTRATION_SHEET } =
     await server.ssrLoadModule("/src/lib/dataEntryRegistrationSpreadsheet.ts");
   const { parseUploadMatrix, buildOsImportPlan, enrichImportRecipients, validateRegistrationIdentities } =
     await server.ssrLoadModule("/src/components/workflow/DataEntryOsBulkImport.tsx");
@@ -17,6 +17,42 @@ try {
     await server.ssrLoadModule("/src/lib/dataEntryRecipientHistory.ts");
   const {filterLocationChoices,regionChoices,townshipChoices,wardsForTownship,findLocationChoice} =
     await server.ssrLoadModule("/src/lib/dataEntryLocationChoices.ts");
+  const { masterDataWorkbook } = await server.ssrLoadModule("/src/lib/masterDataWorkbook.ts");
+  const reference = registrationMasterDataWorkbook(xlsx, [{ code: "GSK", name: "=Named Merchant" }]);
+  const referenceFile = xlsx.read(xlsx.write(reference, { bookType: "xlsx", type: "buffer" }));
+  const merchant = referenceFile.Sheets.Merchants.B2;
+  assert.equal(merchant.v, "=Named Merchant");
+  assert.equal(merchant.f, undefined);
+  const wardRows = xlsx.utils.sheet_to_json(referenceFile.Sheets["Wards and Postal Codes"], { header: 1 });
+  assert.equal(wardRows.length - 1, townshipChoices.reduce((count, town) => count + wardsForTownship(town.id).length, 0));
+  assert.ok(wardRows.slice(1).every(row => typeof row[6] === "string"));
+  assert.equal(xlsx.utils.sheet_to_json(referenceFile.Sheets.Townships).length, townshipChoices.length);
+  assert.equal(xlsx.utils.sheet_to_json(referenceFile.Sheets["Regions and States"]).length, regionChoices.length);
+  assert.deepEqual(referenceFile.SheetNames.slice(4),
+    ["Dropdown Options", "Highway Handoff Stations", "Registration Columns", "ID Rules"]);
+
+  const center = masterDataWorkbook(xlsx, {
+    tabs: [{ dataset_key: "a", display_name_en: "Master/Records" }, { dataset_key: "b", display_name_en: "master:records" }],
+    records_by_dataset: { a: [{ record_key: "001", payload: { name: "အင်းစိန်" } }], b: [] },
+    options: { service: ["STANDARD", "EXPRESS"] },
+  });
+  assert.deepEqual(center.SheetNames, ["Master Records", "master records 2", "Dropdown Options"]);
+  assert.equal(center.Sheets["Master Records"].A2.v, "001");
+  assert.deepEqual(xlsx.utils.sheet_to_json(center.Sheets["Dropdown Options"]), [
+    { List: "service", Value: "STANDARD" }, { List: "service", Value: "EXPRESS" },
+  ]);
+  const legacyRows = [
+    { entity_type: "TOWNSHIP", entity_code: "001", data: { postcode: "0012345" } },
+    { entity_type: "MERCHANT", entity_code: "GSK", data: { name: "GSK Store" } },
+  ];
+  const legacyCenter = masterDataWorkbook(xlsx, {
+    tabs: [{ dataset_key: "entity_1" }, { dataset_key: "entity_2" }],
+    records_by_dataset: { entity_1: legacyRows },
+    rows: legacyRows,
+  });
+  assert.deepEqual(legacyCenter.SheetNames, ["TOWNSHIP", "MERCHANT"]);
+  assert.equal(legacyCenter.Sheets.TOWNSHIP.C2.v, "0012345");
+
   const [yangon]=filterLocationChoices(regionChoices,"Yan");
   assert.equal(yangon.english,"Yangon Region");
   assert.equal(filterLocationChoices(regionChoices,"ရန်")[0].id,yangon.id);

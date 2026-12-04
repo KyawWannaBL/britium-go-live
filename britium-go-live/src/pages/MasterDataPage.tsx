@@ -1,8 +1,10 @@
 // @ts-nocheck
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { masterDataWorkbook } from "@/lib/masterDataWorkbook";
 import {
   Database,
+  Download,
   Edit,
   FileSpreadsheet,
   Layers,
@@ -18,6 +20,7 @@ const TRANSLATIONS = {
     title: "Master Data Center",
     subtitle: "Dynamic entity management driven by backend configuration.",
     refresh: "Sync Data",
+    download: "Download All Master Data",
     importBtn: "Upload Excel",
     newRecord: "Add Record",
     noRecords: "No active records found for this entity.",
@@ -35,6 +38,7 @@ const TRANSLATIONS = {
     title: "အခြေခံဒေတာ ဗဟိုဌာန",
     subtitle: "စနစ်၏ အဓိကအချက်အလက်များကို ဗဟိုမှစီမံခြင်း။",
     refresh: "ဒေတာရယူမည်",
+    download: "အခြေခံဒေတာ အားလုံး ဒေါင်းလုဒ်လုပ်မည်",
     importBtn: "Excel တင်မည်",
     newRecord: "အသစ်ထည့်မည်",
     noRecords: "အချက်အလက်များ မရှိသေးပါ။",
@@ -110,6 +114,7 @@ export default function MasterDataPage() {
 
   const [snapshot, setSnapshot] = useState<any>({ tabs: [], records_by_dataset: {}, source: "" });
   const [loading, setLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [activeDatasetKey, setActiveDatasetKey] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [message, setMessage] = useState("");
@@ -191,6 +196,22 @@ export default function MasterDataPage() {
     if (!query) return activeData;
     return activeData.filter((row: any) => JSON.stringify(row.payload || row).toLowerCase().includes(query));
   }, [activeData, searchQuery]);
+
+  const downloadAll = async () => {
+    setExporting(true);
+    setErrorMessage("");
+    try {
+      const { data, error } = await supabase.rpc("be_master_data_page_snapshot");
+      if (error) throw error;
+      if (!data || data.ok === false) throw new Error("Master Data synchronization failed.");
+      const workbook = masterDataWorkbook(XLSX, normalizeSnapshot(data));
+      XLSX.writeFile(workbook, "Britium_Master_Data.xlsx", { compression: true });
+    } catch (error: any) {
+      setErrorMessage(error?.message || "Unable to download master data.");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const actorEmail = async () => {
     const {data}=await supabase.auth.getUser();
@@ -289,6 +310,14 @@ export default function MasterDataPage() {
               <span className="text-[#f6b84b]">{t.source}:</span> {snapshot.source || "RPC be_master_data_page_snapshot"}
               {lastSynced ? <span className="ml-2">• {lastSynced}</span> : null}
             </div>
+            <button
+              type="button"
+              onClick={() => void downloadAll()}
+              disabled={loading || exporting}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-[#38bdf8] px-4 text-xs font-black text-[#9cc2d9] hover:bg-[#12314a] disabled:opacity-60"
+            >
+              <Download size={15} /> {exporting ? t.loading : t.download}
+            </button>
             <button
               type="button"
               onClick={() => void loadSnapshot()}
