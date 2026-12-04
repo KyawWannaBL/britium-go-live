@@ -80,7 +80,9 @@ try {
       header: 1, raw: false, defval: "",
     });
   };
-  const workbook = await registrationXlsx([fixture], { pickupIds:["P1201-BBB"], merchantCodes:["GRS"] });
+  const workbook = await registrationXlsx([fixture], {
+    pickups:[{id:"P1201-GRS-001",code:"GRS",name:"GRS Express",date:"2026-12-01",floor:3}],
+  });
   const csv = registrationCsv([fixture]);
   assert.equal(csv.includes("'=review"), true);
   for (const [matrix, isCsv] of [
@@ -95,16 +97,23 @@ try {
 
   const archive = xlsx.CFB.read(new Uint8Array(workbook), { type: "array" });
   const sheet = new TextDecoder().decode(xlsx.CFB.find(archive, "/xl/worksheets/sheet1.xml").content);
-  assert.match(sheet, /<dataValidations count="17">/);
-  assert.match(sheet, /sqref="E2:E501"><formula1>RegistrationRegions/);
-  assert.match(sheet, /sqref="F2:F501"><formula1>INDIRECT\(IFERROR\("RegistrationRegion"/);
-  assert.match(sheet, /sqref="G2:G501"><formula1>INDIRECT\(IFERROR\("RegistrationWard"/);
-  assert.match(sheet, /sqref="A2:A501"><formula1>RegistrationPickups/);
-  assert.match(sheet, /sqref="K2:K501"><formula1>RegistrationServices/);
-  assert.match(sheet, /sqref="L2:L501"><formula1>RegistrationPaymentTypes/);
-  assert.match(sheet, /sqref="O2:O501"><formula1>RegistrationTiers/);
-  assert.match(sheet, /r="H3"[^>]*><f>IFERROR\(VLOOKUP/);
-  assert.match(sheet, /r="U3"[^>]*><f>IF\(/);
+  assert.match(sheet, /<dataValidations count="19">/);
+  const stored = xlsx.read(workbook,{type:"array",cellFormula:true});
+  const upload=stored.Sheets[REGISTRATION_SHEET];
+  assert.match(upload.D3.f,/VLOOKUP\(C3/);
+  assert.match(upload.E3.f,/VLOOKUP\(B3&"\|"&D3/);
+  assert.match(upload.F3.f,/COUNTIF\(\$E\$2:E3,E3\)/);
+  assert.match(upload.M3.f,/VLOOKUP/);
+  assert.match(upload.Q3.f,/VLOOKUP/);
+  assert.equal(stored.Sheets["Pickup & Merchants"].H2.v,3);
+  assert.match(sheet,/sqref="B2:B501"><formula1>RegistrationDates/);
+  assert.match(sheet,/sqref="C2:C501"><formula1>INDIRECT/);
+  assert.match(sheet,/sqref="D2:D501"><formula1>RegistrationMerchantIds/);
+  assert.match(sheet,/sqref="E2:E501"><formula1>INDIRECT/);
+  assert.match(sheet,/sqref="J2:J501"><formula1>RegistrationRegions/);
+  assert.match(sheet,/sqref="R2:R501"><formula1>RegistrationServices/);
+  assert.match(sheet,/sqref="S2:S501"><formula1>RegistrationTiers/);
+  assert.match(sheet,/sqref="T2:T501"><formula1>RegistrationPaymentTypes/);
   assert.throws(() => parseUploadMatrix(readMatrix(new TextEncoder().encode(registrationCsv([])), true), true), /template is empty/);
   assert.equal(parseUploadMatrix(registrationMatrix(Array(500).fill(fixture))).rows.length, 500);
   assert.throws(() => parseUploadMatrix(registrationMatrix(Array(501).fill(fixture))), /no more than 500/);
@@ -169,6 +178,13 @@ try {
   assert.equal(stationRate({...chargeRow,handoffStationCode:"DAGON_AYAR_THIRI"},[]),4000);
   assert.equal(stationRate({...chargeRow,handoffStationCode:"OTHER",amount_entry_type:"EXACT_COLLECTION_AMOUNT"},[]),4000);
   assert.equal(stationRate({...chargeRow,handoffStationCode:"OTHER",delivery_charges:4500},[]),null);
+  const datedPickup = {pickup_id:"P1201-GRS-001",merchant_id:"GRS",merchant_name:"GRS Express",pickup_date:"2026-12-01",expected_parcels:8};
+  const pending=parseUploadMatrix(registrationMatrix([{...fixture,wayId:"",pickupDate:"2026-12-01",merchantName:"GRS Express",merchantId:"GRS"}])).rows;
+  assert.equal(buildOsImportPlan(pending,[datedPickup],{"P1201-GRS-001":3}).batches[0].rows[0].targetSequence,4);
+  assert.match(buildOsImportPlan(pending,[datedPickup,{...datedPickup,pickup_id:"P1201-GRS-002"}]).issues[0],/More than one/);
+  assert.match(buildOsImportPlan([{...pending[0],pickupDate:"2026-12-02",requestedPickupId:datedPickup.pickup_id}],[datedPickup]).issues[0],/Pickup date does not match/);
+  assert.match(buildOsImportPlan([{...pending[0],wayId:datedPickup.pickup_id+"-004",requestedPickupId:"other"}],[datedPickup]).issues[0],/different pickups/);
+  assert.equal(parseUploadMatrix(registrationMatrix([fixture,{serial:2}])).rows.length,1);
   console.log("PASS XLSX and CSV round-trip, workbook dropdowns, legacy headers, zero COD, routing safeguards, automatic charges, customer autofill, and 500-row limit");
 } finally {
   await server.close();

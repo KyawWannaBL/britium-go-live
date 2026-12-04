@@ -8,6 +8,8 @@ import {
   REGISTRATION_SERVICES,
   REGISTRATION_TIERS,
   registrationCsv,
+  registrationPickupDate,
+  type RegistrationMerchant,
   registrationXlsx,
   spreadsheetCsv,
   type RegistrationCells,
@@ -1938,17 +1940,17 @@ export default function DataEntryFinancialV2Page() {
   const lookupRecipient=useCallback((phone:string)=>{
     return lookupRegistrationRecipient((name,args)=>(supabase as any).rpc(name,args),phone);
   },[]);
-  const loadMerchantCodes=useCallback(async()=>{
-    const codes:string[]=[];
+  const loadMerchants=useCallback(async()=>{
+    const directory:RegistrationMerchant[]=[];
     for(let offset=0;;offset+=500){
-      const {data,error}=await supabase.from("be_merchant_master").select("merchant_code")
+      const {data,error}=await supabase.from("be_merchant_master").select("merchant_code,merchant_name")
         .order("merchant_code").range(offset,offset+499);
       if(error) break;
       const records=data||[];
-      codes.push(...records.map(row=>text(row.merchant_code)).filter(Boolean));
+      directory.push(...records.map(row=>({code:text(row.merchant_code).trim().toUpperCase(),name:text(row.merchant_name).trim()})).filter(row=>row.code&&row.name));
       if(records.length<500) break;
     }
-    return codes;
+    return directory;
   },[]);
   const phoneLookups=useRef(new Map<string,symbol>());
   const lookupPhoneHistory=useCallback(async(index:number,phoneValue:string)=>{
@@ -3133,7 +3135,7 @@ export default function DataEntryFinancialV2Page() {
       const pickup=pickups.find((candidate)=>candidate.pickup_id===batch.targetPickupId);
       if (!pickup) throw new Error(`Pickup ${batch.targetPickupId} was not found. Select an existing pickup; mixed merchants require a BBB consolidated container.`);
       const merchantKey=(value:unknown)=>text(value).trim().toLowerCase().replace(/[^a-z0-9\u1000-\u109f]+/g,"");
-      if (!isConsolidatedBulkPickup(pickup) && batch.rows.some(row=>row.merchantName&&![merchantKey(pickup.merchant_id),merchantKey(pickup.merchant_name)].includes(merchantKey(row.merchantName)))) {
+      if (!isConsolidatedBulkPickup(pickup) && batch.rows.some(row=>(row.merchantId||row.merchantName)&&![merchantKey(pickup.merchant_id),merchantKey(pickup.merchant_name)].includes(merchantKey(row.merchantId||row.merchantName)))) {
         throw new Error("Mixed merchants require a Consolidated Bulk (BBB) pickup. Legacy BLK pickups remain compatible; original merchant names must be retained.");
       }
       const pendingDraft=bulkImportDrafts[pickup.pickup_id];
@@ -3483,13 +3485,22 @@ export default function DataEntryFinancialV2Page() {
     setDownloadBusy(true);
     setDownloadMessage("");
     try{
+      const isConsolidated=isConsolidatedBulkPickup(selectedPickup);
+      const pickupDate=registrationPickupDate(selectedPickup.pickup_date,selectedPickup.created_at);
+      const directory=format==="xlsx"?await loadMerchants():[];
       for(let offset=0;offset<drafts.length;offset+=MAX_REGISTRATION_UPLOAD_ROWS){
         const exportRows:RegistrationCells[]=drafts.slice(offset,offset+MAX_REGISTRATION_UPLOAD_ROWS).map(row=>{
           const postal=resolvePostalCode([row.delivery_address,row.sourceWard,row.sourcePostalCode].filter(Boolean).join(", "),row.township);
           return {
+            serial:row.parcel_sequence,
+            pickupDate,
+            pickupId:row.pickup_id,
             wayId:canonicalWayId(row.pickup_id,row.parcel_sequence),
             sourceWayId:row.sourceWayId===row.pickup_id?"":row.sourceWayId,
-            merchantName:consolidatedMerchantInput(selectedPickup,row)||selectedPickup.merchant_id||selectedPickup.merchant_name,
+            merchantName:isConsolidated
+              ?consolidatedMerchantInput(selectedPickup,row)
+              :selectedPickup.merchant_name||selectedPickup.merchant_id,
+            merchantId:isConsolidated?"":selectedPickup.merchant_id,
             recipientName:row.recipient_name,
             recipientPhone:row.recipient_phone,
             city:postal.region,
@@ -3518,7 +3529,13 @@ export default function DataEntryFinancialV2Page() {
         if(format==="csv"){
           downloadRegistrationBlob(filename,new Blob([registrationCsv(exportRows)],{type:"text/csv;charset=utf-8"}));
         }else{
-          const bytes=await registrationXlsx(exportRows);
+          const bytes=await registrationXlsx(exportRows,{
+            merchants:directory,
+            pickups:[{
+              id:selectedPickup.pickup_id,date:pickupDate,code:selectedPickup.merchant_id,name:selectedPickup.merchant_name,
+              floor:sequenceFloorByPickup[selectedPickup.pickup_id]||selectedPickup.registered_parcels,consolidated:isConsolidated,
+            }],
+          });
           downloadRegistrationBlob(filename,new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
         }
       }
@@ -4330,7 +4347,7 @@ export default function DataEntryFinancialV2Page() {
               onPickupChange={setSelectedPickupId}
               onApply={applyOsImport}
               lookupRecipient={lookupRecipient}
-              loadMerchantCodes={loadMerchantCodes}
+              loadMerchants={loadMerchants}
             />
           </div>
         </section>
