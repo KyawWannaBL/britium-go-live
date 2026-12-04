@@ -257,6 +257,7 @@ test('registration grid opens the exact cross-pickup parcel and shares recipient
   '@/components/workflow/DataEntryOsBulkImport':{default:()=>null,BULK_UPLOAD_PICKUP_ID:'BULK'},
   '@/lib/dataEntryLocationReadiness':{locationReadiness:()=>'notRequired'},
   '@/lib/defaultAmountEntryType':{defaultAmountEntryType:()=>'ITEM_PRICE_PLUS_DECLARED_DELIVERY'},
+  '@/lib/dataEntryRegistrationSpreadsheet':{REGISTRATION_AMOUNT_TYPES:['ITEM_PRICE_PLUS_DECLARED_DELIVERY','DELIVERY_CHARGE_ONLY','EXACT_COLLECTION_AMOUNT']},
   '@/lib/revisedFeePolicy':{revisedFeePolicyApplies:()=>false},
   '@/lib/postalCodeResolver':{searchMasterLocations:()=>[]},
   '@/lib/dataEntryServiceProviderRouting':{resolveDataEntryServiceProvider:()=>route,DATA_ENTRY_HANDOFF_STATIONS:[],serviceProviderOfficeLabel:String},

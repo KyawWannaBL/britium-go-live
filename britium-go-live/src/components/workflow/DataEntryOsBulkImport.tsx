@@ -1,3 +1,16 @@
+import {
+  downloadRegistrationBlob as downloadBlob,
+  MAX_REGISTRATION_UPLOAD_ROWS,
+  REGISTRATION_AMOUNT_TYPES,
+  REGISTRATION_COLUMNS,
+  REGISTRATION_SERVICES,
+  REGISTRATION_SHEET,
+  REGISTRATION_TIERS,
+  registrationCsv,
+  registrationXlsx,
+  unescapeRegistrationCsvCell,
+  type RegistrationColumn as ColumnKey,
+} from "@/lib/dataEntryRegistrationSpreadsheet";
 import { defaultAmountEntryType } from "@/lib/defaultAmountEntryType";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -12,7 +25,7 @@ import {
 } from "lucide-react";
 import { POSTAL_CODE_REGIONS, POSTAL_CODE_ROWS, POSTAL_CODE_TOWNSHIPS } from "@/lib/postalCodeData";
 import { resolvePostalCode } from "@/lib/postalCodeResolver";
-import { resolveDataEntryServiceProvider } from "@/lib/dataEntryServiceProviderRouting";
+import { DATA_ENTRY_HANDOFF_STATIONS, resolveDataEntryServiceProvider } from "@/lib/dataEntryServiceProviderRouting";
 import { isConsolidatedBulkPickup, OS_BULK_REASON_FIELD_STYLE } from "@/lib/consolidatedBulkV115";
 
 export type OsBulkPickup = {
@@ -44,6 +57,13 @@ export type OsImportRow = {
   itemPrice: number | "";
   osSetPrice: number | "";
   merchantTier: string;
+  sourceWayId: string;
+  exactCollection: number | "";
+  cbmSurcharge: number | "";
+  otherSurcharge: number | "";
+  handoffStationCode: string;
+  handoffStationName: string;
+  remarks: string;
   completionStatus: "COMPLETE" | "PARTIAL";
   issues: string[];
 };
@@ -60,12 +80,13 @@ export type OsImportApplyPayload = {
   batches: OsImportBatch[];
   rows: OsImportRow[];
   sourceRowCount: number;
+  explicitPickupSequences?: boolean;
   skipPhotoReview: boolean;
   photoBypassReason: string;
 };
 
 export const BULK_UPLOAD_PICKUP_ID = "__BULK_UPLOAD__";
-export const MAX_BULK_UPLOAD_ROWS = 500;
+export const MAX_BULK_UPLOAD_ROWS = MAX_REGISTRATION_UPLOAD_ROWS;
 export const SAFE_TRANSACTION_ROWS = 200;
 
 type Props = {
@@ -75,59 +96,6 @@ type Props = {
   busy?: boolean;
   onPickupChange: (pickupId: string) => void;
   onApply: (payload: OsImportApplyPayload) => Promise<void>;
-};
-
-type ColumnKey =
-  | "wayId"
-  | "merchantName"
-  | "recipientName"
-  | "recipientPhone"
-  | "city"
-  | "townshipProvider"
-  | "ward"
-  | "postalCode"
-  | "actualWeight"
-  | "deliveryAddress"
-  | "serviceType"
-  | "paymentType"
-  | "itemPrice"
-  | "osSetPrice"
-  | "merchantTier";
-
-const TEMPLATE_HEADERS = [
-  "ပို့ဆောင်ရေး Way ID / Pickup ID\n(Way ID / Pickup ID)",
-  "ကုန်သည်အမည် / ကုန်သည် ID\n(Merchant Name / Merchant ID)",
-  "လက်ခံသူအမည်\n(Receiver Name)",
-  "လက်ခံသူဖုန်း\n(Receiver Phone)",
-  "မြို့ / တိုင်းဒေသကြီး / ပြည်နယ်\n(City / Region)",
-  "မြို့နယ် / ဝန်ဆောင်မှုပေးသူ\n(Township / Service Provider)",
-  "ရပ်ကွက် / ကျေးရွာအုပ်စု\n(Ward / Village Tract)",
-  "စာတိုက်သင်္ကေတ\n(Postal Code)",
-  "အမှန်တကယ်အလေးချိန် (KG)\n(Actual Weight)",
-  "လက်ခံသူလိပ်စာ\n(Receiver Address)",
-  "ဝန်ဆောင်မှုအမျိုးအစား\n(Service Type)",
-  "ငွေကောက်ခံမှုပုံစံ\n(Payment Type)",
-  "ကုန်ပစ္စည်းတန်ဖိုး\n(Item Price)",
-  "ကုန်သည်သတ်မှတ်ပို့ဆောင်ခ\n(OS Set Price)",
-  "ကုန်သည်အဆင့်\n(Merchant Tier)",
-] as const;
-
-const COLUMN_ALIASES: Record<ColumnKey, string[]> = {
-  wayId: ["way id", "pickup id", "pickup way id", "delivery way id", "ပို့ဆောင်ရေး way id", "ပစ်ကပ် id"],
-  merchantName: ["merchant name", "merchant id", "os name", "os id", "ကုန်သည်အမည်", "ကုန်သည် id"],
-  recipientName: ["receiver name", "recipient name", "လက်ခံသူအမည်"],
-  recipientPhone: ["receiver phone", "recipient phone", "လက်ခံသူဖုန်း"],
-  city: ["city dropdown", "city region", "city", "region", "မြို့ တိုင်းဒေသကြီး ပြည်နယ်", "တိုင်းဒေသကြီး", "ပြည်နယ်"],
-  townshipProvider: ["township / service provider", "township service provider", "delivery township", "မြို့နယ် / ဝန်ဆောင်မှုပေးသူ", "မြို့နယ်"],
-  ward: ["ward village tract", "ward", "quarter", "village tract", "ရပ်ကွက် ကျေးရွာအုပ်စု", "ရပ်ကွက်", "ကျေးရွာအုပ်စု"],
-  postalCode: ["postal code auto", "postal code", "postcode", "zip code", "စာတိုက်သင်္ကေတ"],
-  actualWeight: ["actual weight", "weight kg", "weight", "အမှန်တကယ်အလေးချိန်"],
-  deliveryAddress: ["receiver address", "recipient address", "delivery address", "လက်ခံသူလိပ်စာ"],
-  serviceType: ["service type", "ဝန်ဆောင်မှုအမျိုးအစား"],
-  paymentType: ["payment type", "collection type", "ငွေကောက်ခံမှုပုံစံ", "ငွေကောက်ခံပုံ"],
-  itemPrice: ["item price", "item value", "ကုန်ပစ္စည်းတန်ဖိုး"],
-  osSetPrice: ["os set price", "os delivery fee", "merchant delivery fee", "ကုန်သည်သတ်မှတ်ပို့ဆောင်ခ"],
-  merchantTier: ["merchant tier", "customer tier", "ကုန်သည်အဆင့်"],
 };
 
 const REGISTRATION_COLUMN_KEYS: ColumnKey[] = [
@@ -209,13 +177,17 @@ function normalized(value: unknown) {
     .trim();
 }
 
+const registrationHeaders = new Map(REGISTRATION_COLUMNS.map(([key, header]) => [key, header]));
+const normalizedColumns = REGISTRATION_COLUMNS.map(([key, header, aliases]) => ({
+  key, header: normalized(header), aliases: aliases.map(normalized),
+}));
+
 function identifyColumn(value: unknown): ColumnKey | null {
   const header = normalized(value);
   if (!header) return null;
-  for (const [key, aliases] of Object.entries(COLUMN_ALIASES) as Array<[ColumnKey, string[]]>) {
-    if (aliases.some((alias) => header.includes(normalized(alias)))) return key;
-  }
-  return null;
+  return normalizedColumns.find((column) => column.header === header || column.aliases.includes(header))?.key
+    ?? normalizedColumns.find((column) => column.aliases.some((alias) => alias.includes(" ") && header.includes(alias)))?.key
+    ?? null;
 }
 
 function identifyInboundManifestColumn(value: unknown): InboundManifestColumn | null {
@@ -265,7 +237,7 @@ function normalizeServiceType(value: unknown) {
   return clean(value).toUpperCase();
 }
 
-function normalizePaymentType(value: unknown, itemPrice: number | "", osSetPrice: number | "", merchant?: unknown) {
+function normalizePaymentType(value: unknown, merchant?: unknown) {
   const payment = normalized(value);
   if (payment.includes("exact") || payment.includes("အတိအကျ") || payment.includes("cash on delivery") || /\bcod\b/.test(payment)) return "EXACT_COLLECTION_AMOUNT";
   if (payment.includes("delivery charge only") || payment.includes("delivery fee only") || payment.includes("delivery only") || payment.includes("ပို့ဆောင်ခသာ")) return "DELIVERY_CHARGE_ONLY";
@@ -481,6 +453,7 @@ export function buildOsImportPlan(
   pickups: OsBulkPickup[],
   sequenceFloorByPickup: Record<string, number> = {},
 ) {
+
   const orderedPickups = [...pickups].sort((a, b) => b.pickup_id.length - a.pickup_id.length);
   const solePickup = orderedPickups.length === 1 ? orderedPickups[0] : undefined;
   const solePickupFloor = solePickup ? Math.max(0, Number(sequenceFloorByPickup[solePickup.pickup_id] || 0)) : 0;
@@ -540,6 +513,10 @@ export function buildOsImportPlan(
     if (!wayId) return { row, pickup: undefined, explicitSequence: 0, issue: "Way ID / Pickup ID is missing" };
     if (!pickup) return { row, pickup: undefined, explicitSequence: 0, issue: "No eligible pickup matches this Way ID" };
     const sequenceFloor = pickup ? Math.max(0, Number(sequenceFloorByPickup[pickup.pickup_id] || 0)) : 0;
+    if (hasExplicitSequence && (!Number.isSafeInteger(explicitSequence) ||
+        explicitSequence > Math.max(authorizedCount(pickup), sequenceFloor + rows.length))) {
+      return { row, pickup, explicitSequence, issue: "Parcel sequence is outside the authorized or next upload range" };
+    }
     if (hasExplicitSequence && explicitSequence <= sequenceFloor) return {
       row,
       pickup,
@@ -625,14 +602,15 @@ function classifyRow(row: Omit<OsImportRow, "completionStatus" | "issues">, requ
   if ((row.ward || row.postalCode) && !wardPostal.recognized) issues.push("Ward and Postal Code do not match the selected City and Township");
   if (row.actualWeight === "" || row.actualWeight <= 0) issues.push("Actual weight must be greater than zero");
   if (!row.deliveryAddress) issues.push("Receiver address is missing");
-  if (!["STANDARD", "EXPRESS", "SAME_DAY", "NEXT_DAY", "ECONOMY"].includes(row.serviceType)) issues.push("Service type is not recognized");
-  if (!["ITEM_PRICE_PLUS_DECLARED_DELIVERY", "DELIVERY_CHARGE_ONLY", "EXACT_COLLECTION_AMOUNT"].includes(row.paymentType)) issues.push("Payment type is not recognized");
-  if (!["STANDARD", "ROYAL", "COMMITMENT"].includes(row.merchantTier)) issues.push("Merchant tier is not recognized");
-  if (row.paymentType === "EXACT_COLLECTION_AMOUNT" && row.itemPrice === "" && row.osSetPrice === "") issues.push("Exact collection amount is missing");
+  if (!REGISTRATION_SERVICES.some((value) => value === row.serviceType)) issues.push("Service type is not recognized");
+  if (!REGISTRATION_AMOUNT_TYPES.some((value) => value === row.paymentType)) issues.push("Payment type is not recognized");
+  if (!REGISTRATION_TIERS.some((value) => value === row.merchantTier)) issues.push("Merchant tier is not recognized");
+  if (row.paymentType === "EXACT_COLLECTION_AMOUNT" && row.exactCollection === "" && row.itemPrice === "" && row.osSetPrice === "") issues.push("Exact collection amount is missing");
+  if (row.handoffStationCode === "OTHER" && row.handoffStationName.length < 3) issues.push("Enter the actual highway station name");
   return { issues, completionStatus: issues.length ? "PARTIAL" as const : "COMPLETE" as const };
 }
 
-export function parseOsImportMatrix(matrix: unknown[][]) {
+export function parseOsImportMatrix(matrix: unknown[][], csv = false) {
   let bestIndex = -1;
   let bestColumns = new Map<ColumnKey, number>();
   matrix.slice(0, 25).forEach((values, rowIndex) => {
@@ -648,21 +626,31 @@ export function parseOsImportMatrix(matrix: unknown[][]) {
   });
   if (bestIndex < 0 || bestColumns.size < 6) throw new Error("The Britium Data Entry header row was not found.");
 
-  const allKeys = Object.keys(COLUMN_ALIASES) as ColumnKey[];
+  const ownHeader = matrix[bestIndex].some((value) => value === registrationHeaders.get("exactCollection"));
   const missingHeaders = REGISTRATION_COLUMN_KEYS
     .filter((key) => !bestColumns.has(key))
-    .map((key) => TEMPLATE_HEADERS[allKeys.indexOf(key)]);
+    .map((key) => registrationHeaders.get(key)!);
   const missingBulkRoutingHeaders = BULK_ROUTING_COLUMN_KEYS
     .filter((key) => !bestColumns.has(key))
-    .map((key) => TEMPLATE_HEADERS[allKeys.indexOf(key)]);
+    .map((key) => registrationHeaders.get(key)!);
   const rows: OsImportRow[] = [];
   let targetSequence = 0;
   matrix.slice(bestIndex + 1).forEach((values, offset) => {
-    if (!values.some((value) => clean(value))) return;
+    if (![...bestColumns.values()].some((column) => clean(values[column]))) return;
     targetSequence += 1;
-    const value = (key: ColumnKey) => bestColumns.has(key) ? values[bestColumns.get(key)!] : "";
-    const itemPrice = parseAmount(value("itemPrice"));
-    const osSetPrice = parseAmount(value("osSetPrice"));
+    const value = (key: ColumnKey) => {
+      const index = bestColumns.get(key);
+      return index === undefined ? "" : csv && ownHeader ? unescapeRegistrationCsvCell(values[index]) : values[index];
+    };
+    const amount = (key: ColumnKey) => {
+      const parsed = parseAmount(value(key));
+      if (clean(value(key)) && (parsed === "" || !Number.isSafeInteger(parsed))) {
+        throw new Error(`Row ${bestIndex + offset + 2}: ${registrationHeaders.get(key)?.split("\n").pop()} must be a non-negative whole MMK amount.`);
+      }
+      return parsed;
+    };
+    const itemPrice = amount("itemPrice");
+    const osSetPrice = amount("osSetPrice");
     const rawAddress = clean(value("deliveryAddress"));
     const rawWard = clean(value("ward"));
     const rawPostal = clean(value("postalCode"));
@@ -673,11 +661,16 @@ export function parseOsImportMatrix(matrix: unknown[][]) {
       [rawAddress, rawWard, rawPostal, value("city")].filter(Boolean).join(", "),
       value("townshipProvider"),
     );
-    const location = canonicalLocationPair(
-      value("city") || postalEvidence.region,
-      postalEvidence.township || value("townshipProvider"),
-    );
+    const city = value("city") || postalEvidence.region;
+    const providedLocation = canonicalLocationPair(city, value("townshipProvider"));
+    const location = providedLocation.recognizedTownship
+      ? providedLocation
+      : canonicalLocationPair(city, postalEvidence.township || value("townshipProvider"));
     const wardPostal = canonicalWardPostal(location.city, location.township, rawWard, rawPostal);
+    const handoffStationCode = clean(value("handoffStationCode")).toUpperCase();
+    if (handoffStationCode && !DATA_ENTRY_HANDOFF_STATIONS.some(({ code }) => code === handoffStationCode)) {
+      throw new Error(`Row ${bestIndex + offset + 2}: Highway station code is not recognized.`);
+    }
     const base = {
       wayId: clean(value("wayId")),
       merchantName: clean(value("merchantName")),
@@ -692,10 +685,17 @@ export function parseOsImportMatrix(matrix: unknown[][]) {
       actualWeight: parseAmount(value("actualWeight")),
       deliveryAddress: rawAddress,
       serviceType: normalizeServiceType(value("serviceType")),
-      paymentType: normalizePaymentType(value("paymentType"), itemPrice, osSetPrice, value("merchantName")),
+      paymentType: normalizePaymentType(value("paymentType"), value("merchantName")),
       itemPrice,
       osSetPrice,
       merchantTier: normalizeTier(value("merchantTier")),
+      sourceWayId: clean(value("sourceWayId")),
+      exactCollection: amount("exactCollection"),
+      cbmSurcharge: amount("cbmSurcharge"),
+      otherSurcharge: amount("otherSurcharge"),
+      handoffStationCode,
+      handoffStationName: clean(value("handoffStationName")),
+      remarks: clean(value("remarks")),
     };
     const classification = classifyRow(base, bestColumns.has("ward") || bestColumns.has("postalCode"));
     rows.push({ ...base, ...classification });
@@ -709,12 +709,18 @@ export function parseOsImportMatrix(matrix: unknown[][]) {
 
 
 // Accept warehouse inventory directly, while retaining the standard template parser.
-export function parseUploadMatrix(matrix: unknown[][]) {
+export function parseUploadMatrix(matrix: unknown[][], csv = false) {
+  if (matrix.slice(0, 25).some((row) => row.some((value) => normalized(value) === "registration saved time"))) {
+    throw new Error("This is a saved registration report. Use the pickup draft download for edits and re-upload.");
+  }
+  if (matrix.slice(0, 25).some((row) => row.includes(registrationHeaders.get("exactCollection")))) {
+    return { ...parseOsImportMatrix(matrix, csv), convertedInventory: false };
+  }
   const inventoryHeader = matrix.slice(0,30).findIndex((values) => {
     const keys = new Set(values.map(identifyInboundManifestColumn).filter(Boolean));
     return ["wayId","merchantName","recipientName","recipientPhone","recipientTown","deliveryAddress","finalCod"].every((key) => keys.has(key as InboundManifestColumn));
   });
-  if (inventoryHeader < 0) return {...parseOsImportMatrix(matrix), convertedInventory:false};
+  if (inventoryHeader < 0) return {...parseOsImportMatrix(matrix, csv), convertedInventory:false};
   const wayColumn=matrix[inventoryHeader].findIndex((value)=>identifyInboundManifestColumn(value)==="wayId");
   const sourceRows=new Map<string,number>();
   matrix.slice(inventoryHeader+1).forEach((values,offset)=>{
@@ -728,22 +734,6 @@ export function parseUploadMatrix(matrix: unknown[][]) {
   const converted=convertInboundManifestMatrix(matrix);
   const parsed=parseOsImportMatrix(converted.matrix);
   return {...parsed,convertedInventory:true,rows:parsed.rows.map((row)=>({...row,sourceRowNumber:sourceRows.get(clean(row.wayId).toUpperCase())!}))};
-}
-
-function csvCell(value: unknown) {
-  const raw = String(value ?? "");
-  return /[",\n\r]/.test(raw) ? `"${raw.replace(/"/g, '""')}"` : raw;
-}
-
-function downloadBlob(name: string, blob: Blob) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = name;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
 }
 
 function pickupTimestamp(pickup: OsBulkPickup) {
@@ -841,11 +831,12 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
       if (!/\.(xlsx|xls|csv)$/i.test(file.name)) throw new Error("Choose an XLSX, XLS, or CSV file.");
       if (file.size > 15 * 1024 * 1024) throw new Error("The spreadsheet is larger than 15 MB.");
       const XLSX = await import("xlsx");
-      const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true, raw: false });
-      const sheetName = workbook.SheetNames[0];
+      const csv = /\.csv$/i.test(file.name);
+      const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true, raw: csv, codepage: 65001 });
+      const sheetName = workbook.Sheets[REGISTRATION_SHEET] ? REGISTRATION_SHEET : workbook.SheetNames[0];
       if (!sheetName) throw new Error("The workbook has no worksheet.");
       const matrix = XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[sheetName], { header: 1, defval: "", raw: false });
-      const parsed = parseUploadMatrix(matrix);
+      const parsed = parseUploadMatrix(matrix, csv);
       setFilename(file.name);
       setRows(parsed.rows);
       setMissingHeaders(parsed.missingHeaders);
@@ -900,23 +891,17 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
   }
 
   function downloadCsvTemplate() {
-    const fillerCount = TEMPLATE_HEADERS.length - 1;
-    const matrix = [
-      ["BRITIUM VENTURES — DATA ENTRY TEMPLATE", ...Array(fillerCount).fill("")],
-      ["Myanmar / English parcel registration sheet", ...Array(fillerCount).fill("")],
-      ["Bulk upload requires Way ID / Pickup ID and Merchant Name / Merchant ID on every row.", ...Array(fillerCount).fill("")],
-      [...TEMPLATE_HEADERS],
-    ];
-    const csv = `\uFEFF${matrix.map((row) => row.map(csvCell).join(",")).join("\r\n")}`;
-    downloadBlob("Britium_Data_Entry_Formregistration_Template.csv", new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    downloadBlob("Britium_Registration_Template_v2.csv", new Blob([registrationCsv([])], { type: "text/csv;charset=utf-8" }));
   }
 
   async function downloadXlsxTemplate() {
     setFileBusy(true);
+    setMessage("");
     try {
-      const response = await fetch("/templates/Britium_Data_Entry_Formregistration_Template.xlsx", { cache: "no-store" });
-      if (!response.ok) throw new Error("The controlled Excel template could not be downloaded.");
-      downloadBlob("Britium_Data_Entry_Formregistration_Template.xlsx", await response.blob());
+      const bytes = await registrationXlsx();
+      downloadBlob("Britium_Registration_Template_v2.xlsx", new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "The Excel template could not be created.");
     } finally {
       setFileBusy(false);
     }
@@ -941,6 +926,29 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
       setMessage("No spreadsheet rows match the selected data-status filter.");
       return;
     }
+    const seenReferences = new Map<string, number>();
+    const pickupIds = new Set(pickups.map((pickup) => pickup.pickup_id.toUpperCase()));
+    for (const row of selectedRows) {
+      const reference = (row.sourceWayId || row.wayId).toUpperCase();
+      if (!reference || pickupIds.has(reference)) continue;
+      const previous = seenReferences.get(reference);
+      if (previous !== undefined) {
+        setMessage(`Duplicate parcel reference ${reference} at rows ${previous} and ${row.sourceRowNumber}.`);
+        return;
+      }
+      seenReferences.set(reference, row.sourceRowNumber);
+    }
+    const explicitSingle = !bulkMode && selectedRows.some((row) => {
+      const reference = row.wayId.toUpperCase();
+      return pickupIds.has(reference) || pickups.some(({ pickup_id }) => reference.startsWith(pickup_id.toUpperCase() + "-"));
+    });
+    const plan = explicitSingle
+      ? buildOsImportPlan(selectedRows, eligiblePickups.filter((pickup) => pickup.pickup_id === targetPickupId))
+      : null;
+    if (plan?.issues.length) {
+      setMessage(plan.issues[0]);
+      return;
+    }
     if (skipPhotoReview && photoBypassReason.trim().length < 10) {
       setMessage("Enter a clear reason of at least 10 characters for using OS softcopy instead of picker photos.");
       return;
@@ -952,9 +960,10 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
         fileName: filename,
         targetPickupId,
         mode: bulkMode ? "BULK_UPLOAD" : "SINGLE_PICKUP",
-        batches: bulkMode ? bulkPlan.batches : [{ targetPickupId, rows: selectedRows }],
+        batches: bulkMode ? bulkPlan.batches : plan?.batches ?? [{ targetPickupId, rows: selectedRows }],
         rows: selectedRows,
         sourceRowCount: rows.length,
+        explicitPickupSequences: explicitSingle,
         skipPhotoReview,
         photoBypassReason: photoBypassReason.trim(),
       });
@@ -999,7 +1008,7 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
 
               <section className="rounded-xl border border-[#1d4b70] bg-[#0b2236] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div><div className="text-xs font-black">Spreadsheet</div><div className="mt-1 text-[10px] text-[#8db5d1]">Upload up to {MAX_BULK_UPLOAD_ROWS} complete or partial rows. The system processes them in consecutive batches of {SAFE_TRANSACTION_ROWS}; partial rows stay editable.</div></div>
+                  <div><div className="text-xs font-black">Spreadsheet</div><div className="mt-1 text-[10px] text-[#8db5d1]">Upload up to {MAX_BULK_UPLOAD_ROWS} complete or partial rows. The system processes them in consecutive save batches; partial rows stay editable.</div></div>
                   <div className="flex flex-wrap gap-2">
                     <label className="cursor-pointer rounded-lg border border-emerald-400/50 bg-emerald-500/15 px-3 py-2 text-[10px] font-black text-emerald-200"><FileSpreadsheet size={13} className="mr-1 inline"/>CONVERT INBOUND MANIFEST<input ref={converterInputRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={(event) => void convertInboundManifest(event.target.files?.[0])}/></label>
                     <button type="button" onClick={() => void downloadXlsxTemplate()} disabled={fileBusy} className="rounded-lg border border-[#3aa7de]/40 bg-[#12314a] px-3 py-2 text-[10px] font-black text-[#8fd3ff]"><Download size={13} className="mr-1 inline"/>XLSX TEMPLATE</button>
@@ -1012,7 +1021,7 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
                   ["File", filename], ["Rows", rows.length], ["Complete", completeCount], ["Partial", partialCount], ["Selected", selectedRows.length],
                 ].map(([label, value]) => <div key={String(label)} className="rounded-lg border border-[#1d4b70] bg-[#061524] p-3"><div className="text-[9px] font-black uppercase text-[#789db8]">{label}</div><div className="mt-1 truncate text-xs font-black">{value}</div></div>)}</div> : null}
 
-                {rows.length ? <div className="mt-3 flex flex-wrap items-end justify-between gap-3"><label><span className="mb-1 block text-[10px] font-black text-[#8db5d1]">Spreadsheet row status</span><select className="rounded-lg border border-[#2b6388] bg-white px-3 py-2 text-xs font-bold text-black" value={rowStatus} onChange={(event) => setRowStatus(event.target.value as typeof rowStatus)}><option value="ALL">Completed + partial rows</option><option value="COMPLETE">Completed rows only</option><option value="PARTIAL">Partial rows only</option></select></label>{missingHeaders.length || (bulkMode && missingBulkRoutingHeaders.length) ? <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-[10px] text-rose-200"><AlertTriangle size={13} className="mr-1 inline"/>Missing columns: {[...missingHeaders, ...(bulkMode ? missingBulkRoutingHeaders : [])].join("; ")}</div> : <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-[10px] text-emerald-200"><CheckCircle2 size={13} className="mr-1 inline"/>All {bulkMode ? 12 : 10} required template columns recognized</div>}</div> : null}
+                {rows.length ? <div className="mt-3 flex flex-wrap items-end justify-between gap-3"><label><span className="mb-1 block text-[10px] font-black text-[#8db5d1]">Spreadsheet row status</span><select className="rounded-lg border border-[#2b6388] bg-white px-3 py-2 text-xs font-bold text-black" value={rowStatus} onChange={(event) => setRowStatus(event.target.value as typeof rowStatus)}><option value="ALL">Completed + partial rows</option><option value="COMPLETE">Completed rows only</option><option value="PARTIAL">Partial rows only</option></select></label>{missingHeaders.length || (bulkMode && missingBulkRoutingHeaders.length) ? <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-[10px] text-rose-200"><AlertTriangle size={13} className="mr-1 inline"/>Missing columns: {[...missingHeaders, ...(bulkMode ? missingBulkRoutingHeaders : [])].join("; ")}</div> : <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-[10px] text-emerald-200"><CheckCircle2 size={13} className="mr-1 inline"/>Required template columns recognized</div>}</div> : null}
 
                 {bulkMode && bulkPlan.issues.length ? <div className="mt-3 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-[10px] leading-5 text-rose-200"><AlertTriangle size={13} className="mr-1 inline"/>{bulkPlan.issues.slice(0, 8).join(" · ")}{bulkPlan.issues.length > 8 ? ` · +${bulkPlan.issues.length - 8} more` : ""}</div> : null}
 

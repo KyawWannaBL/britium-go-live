@@ -1,3 +1,12 @@
+import {
+  downloadRegistrationBlob,
+  MAX_REGISTRATION_UPLOAD_ROWS,
+  REGISTRATION_AMOUNT_TYPES as AMOUNT_TYPES,
+  registrationCsv,
+  registrationXlsx,
+  spreadsheetCsv,
+  type RegistrationCells,
+} from "@/lib/dataEntryRegistrationSpreadsheet";
 import ParcelPhotoGallery from "@/components/parcel/ParcelPhotoGallery";
 import ParcelPhotoDownloadButton from "@/components/parcel/ParcelPhotoDownloadButton";
 import { royalTariffDestinationKey } from "@/lib/royalTariffDestination";
@@ -12,7 +21,7 @@ import { approvedRecipientAddress, formatRecipientAddress, mergeAddressLandmarks
 import { locationReadiness } from "@/lib/dataEntryLocationReadiness";
 import { calculateWithTimeoutRetry } from "@/lib/dataEntryCalculationRetry";
 import { consecutivePendingBatches } from "@/lib/dataEntryPendingBatches";
-import { searchMasterLocations, type MasterLocationOption } from "@/lib/postalCodeResolver";
+import { resolvePostalCode, searchMasterLocations, type MasterLocationOption } from "@/lib/postalCodeResolver";
 import { defaultAmountEntryType } from "@/lib/defaultAmountEntryType";
 import { parseLocationReviewWorkbook } from "@/lib/locationReviewWorkbook";
 import { memo, useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
@@ -67,12 +76,6 @@ function yieldToBrowser(): Promise<void> {
     }
   });
 }
-
-const AMOUNT_TYPES = [
-  "ITEM_PRICE_PLUS_DECLARED_DELIVERY",
-  "DELIVERY_CHARGE_ONLY",
-  "EXACT_COLLECTION_AMOUNT",
-] as const;
 
 const COLLECTION_METHOD_MY: Record<AmountType,string> = {
   ITEM_PRICE_PLUS_DECLARED_DELIVERY:"ပစ္စည်းတန်ဖိုး + သတ်မှတ်ထားသော ပို့ဆောင်ခ",
@@ -2841,8 +2844,10 @@ export default function DataEntryFinancialV2Page() {
     const sourceBySequence=new Map(sourceRows.map((row)=>[row.targetSequence,row]));
     const existingBySequence=new Map(existingRows.map((row)=>[row.parcel_sequence,row]));
     const targetCount=Math.max(authorized,existingRows.length,maxSequence);
-    const filled:ParcelRow[]=Array.from({length:targetCount},(_,offset):ParcelRow=>{
-      const sequence=offset+1;
+    const sequences=importPayload.mode==="BULK_UPLOAD"
+      ? [...sourceBySequence.keys()]
+      : Array.from({length:targetCount},(_,offset)=>offset+1);
+    const filled:ParcelRow[]=sequences.map((sequence):ParcelRow=>{
       const existing=existingBySequence.get(sequence)||parcelRowFromProof(pickup,pickupTierAccess,{},sequence);
       const sourceRow=sourceBySequence.get(sequence);
       if(!sourceRow || existing.saved) return existing;
@@ -2858,15 +2863,14 @@ export default function DataEntryFinancialV2Page() {
       const address = addressLabelPatch(sourceRow.deliveryAddress, {
         ...existing,
         township: sourceRow.townshipProvider,
-        remarks: [existing.remarks, importRemark].filter(Boolean).join("\n"),
+        remarks: [sourceRow.remarks || existing.remarks, importRemark].filter(Boolean).join("\n"),
       });
       const destination=resolveImportedDestination(sourceRow.townshipProvider,address.delivery_address,routedItemPrice,tariffOptions,sourceRow.ward,sourceRow.postalCode);
-      const tariffOption=destination.option as TariffOption|null;
-      const tariffDelivery:number|""=tariffOption?tariffRate(tariffOption,customerTier):"";
+      const station=DATA_ENTRY_HANDOFF_STATIONS.find(({code})=>code===sourceRow.handoffStationCode);
       const declaredDelivery:number|""=sourceRow.osSetPrice;
       const exactValues=[sourceRow.itemPrice,sourceRow.osSetPrice]
         .filter((value):value is number=>value!==""&&Number.isFinite(Number(value)));
-      const exactTotal:number|""=exactValues.length?exactValues.reduce((sum,value)=>sum+Number(value),0):"";
+      const exactTotal:number|""=sourceRow.exactCollection!==""?sourceRow.exactCollection:exactValues.length?exactValues.reduce((sum,value)=>sum+Number(value),0):"";
       const postalNote=destination.postal.matchLevel==="UNRESOLVED"
         ?"Township/postal match needs review."
         :`Township normalized from postal data (${destination.postal.matchLevel.replace(/_/g," ")}).`;
@@ -2877,7 +2881,7 @@ export default function DataEntryFinancialV2Page() {
         delivery_way_id:canonicalWayId(pickup.pickup_id,sequence),
         sourceMerchantName:sourceRow.merchantName,
         sourceMerchantCode:undefined,
-        sourceWayId:sourceRow.wayId,
+        sourceWayId:sourceRow.sourceWayId || (sourceRow.wayId===canonicalWayId(pickup.pickup_id,sequence)?existing.sourceWayId:sourceRow.wayId),
         recipient_name:sourceRow.recipientName,
         recipient_phone:sourceRow.recipientPhone,
         township:destination.township,
@@ -2888,13 +2892,15 @@ export default function DataEntryFinancialV2Page() {
         service_provider_code:destination.providerCode,
         deliveryRegion:destination.routeRegion,
         deliveryMode:destination.deliveryMode,
-        handoffStationCode:destination.stationRequired?existing.handoffStationCode:"",
-        handoffStationName:destination.stationRequired?existing.handoffStationName:"",
+        handoffStationCode:destination.stationRequired?(station?.code||existing.handoffStationCode):"",
+        handoffStationName:destination.stationRequired?(sourceRow.handoffStationName||(station?.code==="OTHER"?"":station?.name)||existing.handoffStationName):"",
         service_type:sourceRow.serviceType||"STANDARD",
         amount_entry_type:amountType,
         item_price:amountType==="ITEM_PRICE_PLUS_DECLARED_DELIVERY"?sourceRow.itemPrice:"",
         delivery_charges:amountType==="EXACT_COLLECTION_AMOUNT"?"":declaredDelivery,
         merchant_stated_total_amount:amountType==="EXACT_COLLECTION_AMOUNT"?exactTotal:"",
+        cbm_surcharge:sourceRow.cbmSurcharge===""?existing.cbm_surcharge:sourceRow.cbmSurcharge,
+        other_surcharge:sourceRow.otherSurcharge===""?existing.other_surcharge:sourceRow.otherSurcharge,
         calculation:{},
         calculating:false,
         checking:false,
@@ -2917,10 +2923,7 @@ export default function DataEntryFinancialV2Page() {
         saved:false,
       };
     });
-    const staged=importPayload.mode==="BULK_UPLOAD"
-      ?filled.filter((row)=>sourceBySequence.has(row.parcel_sequence))
-      :filled;
-    return staged.sort((a,b)=>a.parcel_sequence-b.parcel_sequence);
+    return filled.sort((a,b)=>a.parcel_sequence-b.parcel_sequence);
   }
 
   function patchImportedLocation(
@@ -3031,12 +3034,12 @@ export default function DataEntryFinancialV2Page() {
       throw new Error("The target pickup changed while the spreadsheet was loading. Select it again and retry.");
     }
 
-    const nextDrafts:Record<string,BulkImportDraft>={};
+    const planned=[];
     for(const batch of batches){
       const pickup=pickups.find((candidate)=>candidate.pickup_id===batch.targetPickupId);
       if (!pickup) throw new Error(`Pickup ${batch.targetPickupId} was not found. Select an existing pickup; mixed merchants require a BBB consolidated container.`);
       const merchantKey=(value:unknown)=>text(value).trim().toLowerCase().replace(/[^a-z0-9\u1000-\u109f]+/g,"");
-      if (!isConsolidatedBulkPickup(pickup) && batch.rows.some(row=>![merchantKey(pickup.merchant_id),merchantKey(pickup.merchant_name)].includes(merchantKey(row.merchantName)))) {
+      if (!isConsolidatedBulkPickup(pickup) && batch.rows.some(row=>row.merchantName&&![merchantKey(pickup.merchant_id),merchantKey(pickup.merchant_name)].includes(merchantKey(row.merchantName)))) {
         throw new Error("Mixed merchants require a Consolidated Bulk (BBB) pickup. Legacy BLK pickups remain compatible; original merchant names must be retained.");
       }
       const pendingDraft=bulkImportDrafts[pickup.pickup_id];
@@ -3046,7 +3049,21 @@ export default function DataEntryFinancialV2Page() {
       const workspace=importPayload.mode==="SINGLE_PICKUP"&&rowsPickupId===pickup.pickup_id
         ?{tierAccess,rows}
         :await fetchPickupWorkspace(pickup);
-      const maxSequence=Math.max(...batch.rows.map((row)=>positiveInt(row.targetSequence)));
+      const registeredSequences=new Set(workspace.rows.filter(row=>row.saved||row.registrationExists||row.waybillPublished).map(row=>row.parcel_sequence));
+      let nextAvailableSequence=1;
+      const incomingRows=importPayload.mode==="SINGLE_PICKUP"&&!importPayload.explicitPickupSequences
+        ? batch.rows.map(row=>{
+          while(registeredSequences.has(nextAvailableSequence)) nextAvailableSequence+=1;
+          return {...row,targetSequence:nextAvailableSequence++};
+        })
+        : batch.rows;
+      const registeredRow=incomingRows.find(row=>registeredSequences.has(row.targetSequence));
+      if(registeredRow) throw new Error(`Row ${registeredRow.sourceRowNumber} matches a registered parcel. Open that parcel in the registration grid to edit it.`);
+      planned.push({pickup,workspace,incomingRows});
+    }
+    const nextDrafts:Record<string,BulkImportDraft>={};
+    for(const {pickup,workspace,incomingRows} of planned){
+      const maxSequence=Math.max(...incomingRows.map((row)=>positiveInt(row.targetSequence)));
       let authorized=authorizedParcelCount(pickup,workspace.rows.length);
       if(maxSequence>authorized){
         authorized=await authorizeImportedRows(pickup,maxSequence-authorized,importPayload.fileName,workspace.rows.length);
@@ -3055,7 +3072,7 @@ export default function DataEntryFinancialV2Page() {
       nextDrafts[pickup.pickup_id]={
         pickupId:pickup.pickup_id,
         fileName:importPayload.fileName,
-        rows:fillImportedPickupRows(nextPickup,workspace.rows,workspace.tierAccess,batch.rows,importPayload,authorized),
+        rows:fillImportedPickupRows(nextPickup,workspace.rows,workspace.tierAccess,incomingRows,importPayload,authorized),
         tierAccess:workspace.tierAccess,
         saved:false,
       };
@@ -3069,8 +3086,7 @@ export default function DataEntryFinancialV2Page() {
       setBulkImportDrafts((current)=>({...current,...nextDrafts}));
       setBulkImportOrder((current)=>[...current.filter((pickupId)=>!pickupOrder.includes(pickupId)),...pickupOrder]);
     }else{
-      setBulkImportDrafts({});
-      setBulkImportOrder([]);
+      setBulkImportDrafts((current)=>current[firstPickupId]?{...current,[firstPickupId]:nextDrafts[firstPickupId]}:current);
     }
     const firstDraft=nextDrafts[firstPickupId];
     setSelectedPickupId(firstPickupId);
@@ -3362,7 +3378,63 @@ export default function DataEntryFinancialV2Page() {
     try{return JSON.stringify(value);}catch{return String(value);}
   }
 
-  async function downloadDataEntryRegistration(){
+  async function downloadRegistrationDrafts(format:"xlsx"|"csv"){
+    if(!selectedPickup||rowsPickupId!==selectedPickup.pickup_id) return;
+    const drafts=rows.filter(row=>!row.saved&&!row.registrationExists&&!row.waybillPublished&&(row.importedFromOs||row.recipient_name||row.recipient_phone||row.delivery_address));
+    if(!drafts.length){
+      setDownloadMessage("No unregistered drafts with parcel details are available for this pickup.");
+      return;
+    }
+    setDownloadBusy(true);
+    setDownloadMessage("");
+    try{
+      for(let offset=0;offset<drafts.length;offset+=MAX_REGISTRATION_UPLOAD_ROWS){
+        const exportRows:RegistrationCells[]=drafts.slice(offset,offset+MAX_REGISTRATION_UPLOAD_ROWS).map(row=>{
+          const postal=resolvePostalCode([row.delivery_address,row.sourceWard,row.sourcePostalCode].filter(Boolean).join(", "),row.township);
+          return {
+            wayId:canonicalWayId(row.pickup_id,row.parcel_sequence),
+            sourceWayId:row.sourceWayId===row.pickup_id?"":row.sourceWayId,
+            merchantName:consolidatedMerchantInput(selectedPickup,row)||selectedPickup.merchant_id||selectedPickup.merchant_name,
+            recipientName:row.recipient_name,
+            recipientPhone:row.recipient_phone,
+            city:postal.region,
+            townshipProvider:row.township,
+            ward:row.sourceWard||postal.quarter,
+            postalCode:row.sourcePostalCode||postal.postalCode,
+            actualWeight:row.weight_kg,
+            deliveryAddress:row.merchantLabelAddress||row.delivery_address,
+            serviceType:row.service_type,
+            paymentType:row.amount_entry_type,
+            itemPrice:row.item_price,
+            osSetPrice:row.delivery_charges,
+            exactCollection:row.merchant_stated_total_amount,
+            merchantTier:row.customer_tier,
+            cbmSurcharge:row.cbm_surcharge,
+            otherSurcharge:row.other_surcharge,
+            handoffStationCode:row.handoffStationCode,
+            handoffStationName:row.handoffStationName,
+            remarks:row.remarks,
+          };
+        });
+        const safePickup=selectedPickup.pickup_id.replace(/[^a-zA-Z0-9_-]/g,"-");
+        const part=drafts.length>MAX_REGISTRATION_UPLOAD_ROWS?`_${1+offset/MAX_REGISTRATION_UPLOAD_ROWS}`:"";
+        const filename=`Britium_Registration_Drafts_${safePickup}${part}.${format}`;
+        if(format==="csv"){
+          downloadRegistrationBlob(filename,new Blob([registrationCsv(exportRows)],{type:"text/csv;charset=utf-8"}));
+        }else{
+          const bytes=await registrationXlsx(exportRows);
+          downloadRegistrationBlob(filename,new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
+        }
+      }
+      setDownloadMessage(`Downloaded ${drafts.length} unregistered draft(s) for ${selectedPickup.pickup_id}.`);
+    }catch(error){
+      setDownloadMessage(error instanceof Error?error.message:"Unable to download registration drafts.");
+    }finally{
+      setDownloadBusy(false);
+    }
+  }
+
+  async function downloadDataEntryRegistration(format:"xlsx"|"csv"="xlsx"){
     setDownloadBusy(true);
     setDownloadMessage("");
     try{
@@ -3371,7 +3443,7 @@ export default function DataEntryFinancialV2Page() {
       if(fromDate && Number.isNaN(fromDate.getTime())) throw new Error("Invalid From date/time.");
       if(toDate && Number.isNaN(toDate.getTime())) throw new Error("Invalid To date/time.");
       if(fromDate && toDate && fromDate.getTime()>toDate.getTime()) throw new Error("From date/time must be earlier than To date/time.");
-      if(downloadScope==="CURRENT_PICKUP" && !selectedPickupId) throw new Error("Select a pickup before using Current pickup only.");
+      if(downloadScope==="CURRENT_PICKUP" && !selectedPickup) throw new Error("Select a pickup before using Current pickup only.");
 
       const pageSize=1000;
       let offset=0;
@@ -3381,6 +3453,8 @@ export default function DataEntryFinancialV2Page() {
           .from("be_data_entry_parcel_details")
           .select("*")
           .order("saved_at",{ascending:true})
+          .order("pickup_id",{ascending:true})
+          .order("parcel_sequence",{ascending:true})
           .range(offset,offset+pageSize-1);
         if(fromDate) query=query.gte("saved_at",fromDate.toISOString());
         if(toDate) query=query.lte("saved_at",toDate.toISOString());
@@ -3471,6 +3545,16 @@ export default function DataEntryFinancialV2Page() {
         "Updated At":exportDateTime(row.updated_at),
       }));
 
+      const stamp=new Date().toISOString().replace(/[:T]/g,"-").slice(0,16);
+      const scopePart=downloadScope==="CURRENT_PICKUP"?("_"+selectedPickupId.replace(/[^a-zA-Z0-9_-]/g,"-")):"";
+      const filename="Britium_Data_Entry_Registration"+scopePart+"_"+stamp;
+      if(format==="csv"){
+        const csv=spreadsheetCsv([Object.keys(exportRows[0]),...exportRows.map(row=>Object.values(row).map(value=>typeof value==="boolean"?String(value):value))]);
+        downloadRegistrationBlob(filename+".csv",new Blob([csv],{type:"text/csv;charset=utf-8"}));
+        setDownloadMessage("Downloaded "+records.length.toLocaleString("en-US")+" Data Entry registration record(s).");
+        return;
+      }
+
       const XLSX:any=await import("xlsx");
       const workbook=XLSX.utils.book_new();
       const worksheet=XLSX.utils.json_to_sheet(exportRows);
@@ -3504,9 +3588,7 @@ export default function DataEntryFinancialV2Page() {
       summarySheet["!cols"]=[{wch:22},{wch:48}];
       XLSX.utils.book_append_sheet(workbook,summarySheet,"Export Summary");
 
-      const stamp=new Date().toISOString().replace(/[:T]/g,"-").slice(0,16);
-      const scopePart=downloadScope==="CURRENT_PICKUP"?("_"+selectedPickupId.replace(/[^a-zA-Z0-9_-]/g,"-")):"";
-      XLSX.writeFile(workbook,"Britium_Data_Entry_Registration"+scopePart+"_"+stamp+".xlsx",{compression:true});
+      XLSX.writeFile(workbook,filename+".xlsx",{compression:true});
       setDownloadMessage("Downloaded "+records.length.toLocaleString("en-US")+" Data Entry registration record(s).");
     }catch(error:any){
       setDownloadMessage(error?.message||"Unable to download Data Entry registration information.");
@@ -3804,6 +3886,11 @@ export default function DataEntryFinancialV2Page() {
                   {downloadBusy?"PREPARING...":"DOWNLOAD REGISTRATION EXCEL"}
                 </button>
               </div>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" onClick={()=>void downloadDataEntryRegistration("csv")} disabled={downloadBusy} className="rounded-lg border border-[#1a3a5c] bg-[#12314a] px-3 py-2 text-[10px] font-black text-[#8fd3ff] disabled:opacity-50">DOWNLOAD REGISTRATION CSV</button>
+              <button type="button" onClick={()=>void downloadRegistrationDrafts("xlsx")} disabled={downloadBusy||!selectedPickup||!activeWorkspace||loadingRows||bulkSaving} className="rounded-lg border border-[#1a3a5c] bg-[#12314a] px-3 py-2 text-[10px] font-black text-[#8fd3ff] disabled:opacity-50">DOWNLOAD PICKUP DRAFTS · XLSX</button>
+              <button type="button" onClick={()=>void downloadRegistrationDrafts("csv")} disabled={downloadBusy||!selectedPickup||!activeWorkspace||loadingRows||bulkSaving} className="rounded-lg border border-[#1a3a5c] bg-[#12314a] px-3 py-2 text-[10px] font-black text-[#8fd3ff] disabled:opacity-50">DOWNLOAD PICKUP DRAFTS · CSV</button>
             </div>
             {downloadMessage?<div className="mt-3 rounded-lg border border-[#1a3a5c] bg-[#0b2236] px-3 py-2 text-[11px] text-[#8fd3ff]">{downloadMessage}</div>:null}
           </div>
@@ -4159,7 +4246,7 @@ export default function DataEntryFinancialV2Page() {
 
 </div>:null}
             {toolDrawer==="EXPORT"?registrationExportPanel:null}
-            {toolDrawer==="BATCH"?<div className="space-y-3">          {bulkUploadSelected?<div className="mt-4 rounded-xl border border-cyan-300/35 bg-cyan-400/5 p-4 text-[11px] leading-5 text-cyan-100"><b>Bulk upload mode:</b> attach the 12-column template. Way ID / Pickup ID assigns each row to its pickup and Merchant Name / Merchant ID is checked before any registrations are authorized. After staging, review the separate pickup batches below.</div>:null}
+            {toolDrawer==="BATCH"?<div className="space-y-3">          {bulkUploadSelected?<div className="mt-4 rounded-xl border border-cyan-300/35 bg-cyan-400/5 p-4 text-[11px] leading-5 text-cyan-100"><b>Bulk upload mode:</b> attach the registration template. Way ID / Pickup ID assigns each row to its pickup and Merchant Name / Merchant ID is checked before any registrations are authorized. After staging, review the separate pickup batches below.</div>:null}
           {bulkImportOrder.length?<div data-os-bulk-pickup-queue-v16="true" className="mt-4 rounded-xl border border-[#3aa7de]/30 bg-[#071b2b] p-4">
             <div className="text-[10px] font-black uppercase tracking-[0.16em] text-[#64c8ff]">Bulk upload pickup queue</div>
             <div className="mt-1 text-[10px] text-[#8db4ce]">Open each matched pickup, verify its drop points, then run Calculate All and Save All. Saved batches are marked below.</div>

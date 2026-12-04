@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 const root=resolve(dirname(fileURLToPath(import.meta.url)),"..");
 const page=readFileSync(resolve(root,"src/pages/DataEntryFinancialV2Page.tsx"),"utf8");
 const importer=readFileSync(resolve(root,"src/components/workflow/DataEntryOsBulkImport.tsx"),"utf8");
+const spreadsheet=readFileSync(resolve(root,"src/lib/dataEntryRegistrationSpreadsheet.ts"),"utf8");
 const location=readFileSync(resolve(root,"src/components/workflow/DataEntryLocationEditor.tsx"),"utf8");
 const migration=readFileSync(resolve(root,"supabase/migrations/20260903164558_data_entry_delivery_routing_wayplan_regions_v19.sql"),"utf8");
 const runtimeMigration=readFileSync(resolve(root,"supabase/migrations/20260903104123_data_entry_runtime_state_v16.sql"),"utf8");
@@ -16,10 +17,10 @@ const osImportSource=readFileSync(resolve(root,"src/components/workflow/DataEntr
 const postalResolverSource=readFileSync(resolve(root,"src/lib/postalCodeResolver.ts"),"utf8");
 
 const checks=[
-  ["all 15 bilingual OS columns",/Way ID \/ Pickup ID[\s\S]*Merchant Name \/ Merchant ID[\s\S]*Receiver Name[\s\S]*Receiver Phone[\s\S]*City \/ Region[\s\S]*Township \/ Service Provider[\s\S]*Ward \/ Village Tract[\s\S]*Postal Code[\s\S]*Actual Weight[\s\S]*Receiver Address[\s\S]*Service Type[\s\S]*Payment Type[\s\S]*Item Price[\s\S]*OS Set Price[\s\S]*Merchant Tier/.test(importer)],
+  ["all 15 bilingual OS columns",/Way ID \/ Pickup ID[\s\S]*Merchant Name \/ Merchant ID[\s\S]*Receiver Name[\s\S]*Receiver Phone[\s\S]*City \/ Region[\s\S]*Township \/ Service Provider[\s\S]*Ward \/ Village Tract[\s\S]*Postal Code[\s\S]*Actual Weight[\s\S]*Receiver Address[\s\S]*Service Type[\s\S]*Payment Type[\s\S]*Item Price[\s\S]*OS Set Price[\s\S]*Merchant Tier/.test(spreadsheet)],
   ["City and Township use the canonical postal master and must match",/POSTAL_CODE_REGIONS/.test(importer)&&/POSTAL_CODE_TOWNSHIPS/.test(importer)&&/canonicalLocationPair/.test(importer)&&/Township does not belong to the selected City/.test(importer)],
   ["Ward and Postal Code are validated against their City and Township",/POSTAL_CODE_ROWS/.test(importer)&&/canonicalWardPostal/.test(importer)&&/Ward and Postal Code do not match/.test(importer)&&/sourcePostalCode/.test(page)],
-  ["downloaded XLSX is the controlled dropdown template",/templates\/Britium_Data_Entry_Formregistration_Template\.xlsx/.test(importer)&&/cache: "no-store"/.test(importer)],
+  ["downloaded XLSX is the controlled dropdown template",/registrationXlsx/.test(importer)&&/errorStyle="stop"/.test(spreadsheet)],
   ["alias lookup runs before external geocoding",/be_location_alias_resolve_v28/.test(readFileSync(resolve(root,"src/lib/deliveryLocationService.ts"),"utf8"))&&/coordinateSource: aliasSource/.test(readFileSync(resolve(root,"src/lib/deliveryLocationService.ts"),"utf8"))],
   ["manual accepted coordinates securely teach merchant aliases",/create table if not exists public\.be_location_aliases/.test(locationAliasMigration)&&/enable row level security/.test(locationAliasMigration)&&/be_delivery_location_learn_alias_v28/.test(locationAliasMigration)&&/new\.review_status/.test(locationAliasMigration)],
   ["blank township is recovered from explicit address evidence",/rowsExplicitlyMentionedInAddress\(address\)/.test(postalResolverSource)&&/postalEvidence = resolvePostalCode/.test(osImportSource)],
@@ -42,11 +43,11 @@ const checks=[
   ["bulk rows route by Way ID and verify merchant",/function buildOsImportPlan/.test(importer)&&/does not belong to pickup/.test(importer)&&/Duplicate parcel sequence/.test(importer)],
   ["single eligible dated pickup accepts consolidated parcel references",/function parcelReferenceDateToken/.test(importer)&&/\^\[DP\]/.test(importer)&&/function pickupDateToken/.test(importer)&&/isConsolidatedDeliverySheet/.test(importer)&&/rows\.length <= solePickupCapacity/.test(importer)&&/targetSequence: solePickupFloor \+ index \+ 1/.test(importer)],
   ["multi-pickup drafts remain separated for review",/Bulk upload pickup queue/.test(page)&&/bulkImportDrafts/.test(page)&&/bulkImportOrder/.test(page)],
-  ["each source file accepts up to 500 rows",/MAX_BULK_UPLOAD_ROWS = 500/.test(importer)&&/rows\.length > MAX_BULK_UPLOAD_ROWS/.test(importer)],
+  ["each source file accepts up to 500 rows",/MAX_REGISTRATION_UPLOAD_ROWS = 500/.test(spreadsheet)&&/rows\.length > MAX_BULK_UPLOAD_ROWS/.test(importer)],
   ["consecutive uploads continue after the saved sequence",/sequenceFloorByPickup/.test(importer)&&/nextSequence = Math\.max\(0, Number\(sequenceFloorByPickup\[pickupId\]/.test(importer)&&/Math\.max\(pickup\.registered_parcels,draftMaximum\)/.test(page)],
   ["parcel sequence can continue beyond 200",/if \(\/\^\\d\+\$\/\.test\(suffix\)\)/.test(importer)&&!/explicitSequence > 200/.test(importer)],
   ["unsaved batches cannot be replaced by a later upload",/still has an unsaved upload batch/.test(page)&&/Calculate and Save All before uploading its next batch/.test(page)],
-  ["bulk staging keeps each batch limited to imported rows",/filled\.filter\(\(row\)=>sourceBySequence\.has\(row\.parcel_sequence\)\)/.test(page)],
+  ["bulk staging keeps each batch limited to imported rows",/\[\.\.\.sourceBySequence\.keys\(\)\]/.test(page)],
   ["continuous batches use the V22 atomic save RPC",/be_data_entry_financial_v2_save_batch_v22/.test(page)&&/create or replace function public\.be_data_entry_financial_v2_save_batch_v22/.test(continuousBatchMigration)],
   ["500-row Save All uses bounded contiguous transactions",/SAFE_TRANSACTION_ROWS = 200/.test(importer)&&/consecutivePendingBatches\(pendingRows,Math\.min\(5,SAFE_TRANSACTION_ROWS\)\)/.test(page)&&/for\(let batchIndex=0;batchIndex<batches\.length/.test(page)&&/Retry Save All to continue with unsaved rows only/.test(page)],
   ["V22 accepts only 1-200 contiguous rows inside the authorized range",/v_row_count<1 or v_row_count>200/.test(continuousBatchMigration)&&/SAVE_BATCH_NOT_CONTIGUOUS/.test(continuousBatchMigration)&&/v_last_sequence>v_authorized_count/.test(continuousBatchMigration)],
