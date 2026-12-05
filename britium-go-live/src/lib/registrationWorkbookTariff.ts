@@ -10,10 +10,9 @@ export type RegistrationWeightTariff = {
 };
 
 export async function loadRegistrationWeightTariffs(): Promise<RegistrationWeightTariff[]> {
-  const {data,error}=await (supabase as any).rpc("be_delivery_tariff_list_v2");
+  const {data,error}=await (supabase as any).rpc("be_registration_published_tariffs_v1");
   if(error || !Array.isArray(data)) return [];
   return data
-    .filter(row=>String(row.status??"").toLowerCase()==="active")
     .map(row=>({
       township:String(row.township??""),zone:String(row.zone_code??row.zone??""),tier:String(row.customer_tier??""),
       base:row.base_fee,included:row.included_kg,extra:row.extra_per_kg,

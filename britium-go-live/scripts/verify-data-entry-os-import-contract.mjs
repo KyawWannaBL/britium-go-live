@@ -17,7 +17,12 @@ const osImportSource=readFileSync(resolve(root,"src/components/workflow/DataEntr
 const postalResolverSource=readFileSync(resolve(root,"src/lib/postalCodeResolver.ts"),"utf8");
 
 const checks=[
-  ["all 15 bilingual OS columns",/Way ID \/ Pickup ID[\s\S]*Merchant Name \/ Merchant ID[\s\S]*Receiver Name[\s\S]*Receiver Phone[\s\S]*City \/ Region[\s\S]*Township \/ Service Provider[\s\S]*Ward \/ Village Tract[\s\S]*Postal Code[\s\S]*Actual Weight[\s\S]*Receiver Address[\s\S]*Service Type[\s\S]*Payment Type[\s\S]*Item Price[\s\S]*OS Set Price[\s\S]*Merchant Tier/.test(spreadsheet)],
+  ["bilingual registration input and pricing columns", [
+    "Pickup ID", "Waybill ID", "Merchant Name", "Merchant ID", "Receiver Name", "Receiver Phone", "City / Region",
+    "Township / Service Provider", "Ward / Village Tract", "Postal Code", "Actual Weight", "Receiver Address",
+    "Service Type", "Payment Type", "Item Price", "OS Set Price", "Merchant Tier", "Standard Delivery Charges",
+    "Volumetric Weight kg", "Billable Weight kg", "Weight Surcharge", "Final amount to collect",
+  ].every(header => spreadsheet.includes(header))],
   ["City and Township use the canonical postal master and must match",/POSTAL_CODE_REGIONS/.test(importer)&&/POSTAL_CODE_TOWNSHIPS/.test(importer)&&/canonicalLocationPair/.test(importer)&&/Township does not belong to the selected City/.test(importer)],
   ["Ward and Postal Code are validated against their City and Township",/POSTAL_CODE_ROWS/.test(importer)&&/canonicalWardPostal/.test(importer)&&/Ward and Postal Code do not match/.test(importer)&&/sourcePostalCode/.test(page)],
   ["downloaded XLSX is the controlled dropdown template",/registrationXlsx/.test(importer)&&/errorStyle="stop"/.test(spreadsheet)],

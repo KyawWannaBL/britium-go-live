@@ -1,3 +1,4 @@
+import { REGISTRATION_VOLUMETRIC_DIVISOR } from "./registrationCollectionPricing";
 import { appendMasterDataSheet } from "./masterDataWorkbook";
 import type { RegistrationWeightTariff } from "./registrationWorkbookTariff";
 import { registrationAddress, showRegistrationHighwayOptions, isRegistrationDate, type RegistrationStreet } from "./registrationAddress";
@@ -49,16 +50,15 @@ export const REGISTRATION_COLUMNS = [
   ["heightCm", "အမြင့် (စင်တီမီတာ)\n(Height cm)", ["height cm"]],
   ["packageCount", "အထုပ်အရေအတွက်\n(Package Count)", ["package count"]],
   ["volumeCbm", "ထုထည်\n(Volume CBM)", ["volume cbm"]],
-  ["cbmRateMmk", "အတည်ပြု CBM နှုန်း\n(Approved MMK per CBM)", ["approved mmk per cbm"]],
-  ["cbmDelivery", "CBM ပို့ဆောင်ခ\n(CBM Delivery Charge)", ["cbm delivery charge"]],
+  ["volumetricWeight", "ထုထည်အလေးချိန်\n(Volumetric Weight kg)", ["volumetric weight kg"]],
+  ["billableWeight", "ကျသင့်အလေးချိန်\n(Billable Weight kg)", ["billable weight kg"]],
   ["itemPrice", "ကုန်ပစ္စည်းတန်ဖိုး\n(Item Price)", ["item price", "item value", "ကုန်ပစ္စည်းတန်ဖိုး"]],
   ["osSetPrice", "ကုန်သည်သတ်မှတ်ပို့ဆောင်ခ\n(OS Set Price)", ["os set price", "os delivery fee", "merchant delivery fee", "ကုန်သည်သတ်မှတ်ပို့ဆောင်ခ", "delivery charges"]],
-  ["exactCollection", "အတိအကျ ကောက်ခံရမည့်ငွေ\n(Exact Collection Amount)", ["exact collection amount", "merchant_stated_total_amount"]],
-  ["cbmSurcharge", "ထုထည် အပိုကြေး\n(CBM Surcharge)", ["cbm surcharge"]],
+  ["standardDeliveryCharge", "Standard Delivery Charges\nအခြေခံသယ်ယူပို့ဆောင်ခ", ["standard delivery charges"]],
+  ["cbmSurcharge", "ထုထည် အပိုကြေး\n(CBM Surcharge - leave blank)", ["cbm surcharge"]],
+  ["weightSurcharge", "Weight Surcharge\nအပိုအလေးချိန်ကျသင့်ငွေ", ["weight surcharge"]],
   ["otherSurcharge", "အခြား အပိုကြေး\n(Other Surcharge)", ["other surcharge"]],
   ["collectionOverride", "အမှန်တစ်ကယ်ကျသင့်ငွေ\n(Final amount to collect)", ["final amount to collect", "manual amount to collect"]],
-  ["weightPreview", "အလေးချိန်အလိုက် ခန့်မှန်းပို့ဆောင်ခ\n(Weight Delivery Preview)", ["weight delivery preview"]],
-  ["tariffStatus", "နှုန်းထား အခြေအနေ\n(Tariff Status)", ["tariff status"]],
   ["remarks", "မှတ်ချက်\n(Remarks)", ["remarks", "remark"]],
   ["handoffProvider", "လွှဲပြောင်းဝန်ဆောင်မှုပေးသူ\n(Handoff Provider)", ["handoff provider"]],
   ["receivingSite", "လက်ခံမည့်နေရာ\n(Physical Receiving Site)", ["physical receiving site"]],
@@ -67,7 +67,14 @@ export const REGISTRATION_COLUMNS = [
   ["wayId", "ပါဆယ်စာရင်းသွင်းစဉ် ID\n(Manual ID)", ["manual id", "import parcel slot", "waybill id", "way id", "pickup way id", "delivery way id", "ပို့ဆောင်ရေး way id", "ပစ်ကပ် id"]],
 ] as const;
 
-export type RegistrationColumn = typeof REGISTRATION_COLUMNS[number][0];
+export const LEGACY_REGISTRATION_COLUMNS = [
+  ["cbmRateMmk", "အတည်ပြု CBM နှုန်း\n(Approved MMK per CBM)", ["approved mmk per cbm"]],
+  ["cbmDelivery", "CBM ပို့ဆောင်ခ\n(CBM Delivery Charge)", ["cbm delivery charge"]],
+  ["exactCollection", "အတိအကျ ကောက်ခံရမည့်ငွေ\n(Exact Collection Amount)", ["exact collection amount", "merchant_stated_total_amount"]],
+  ["weightPreview", "အလေးချိန်အလိုက် ခန့်မှန်းပို့ဆောင်ခ\n(Weight Delivery Preview)", ["weight delivery preview"]],
+  ["tariffStatus", "နှုန်းထား အခြေအနေ\n(Tariff Status)", ["tariff status"]],
+] as const;
+export type RegistrationColumn = typeof REGISTRATION_COLUMNS[number][0] | typeof LEGACY_REGISTRATION_COLUMNS[number][0];
 type Cell = string | number | null | undefined;
 export type RegistrationCells = Partial<Record<RegistrationColumn, Cell>>;
 
@@ -131,7 +138,11 @@ export function registrationMasterDataWorkbook(xlsx: typeof import("xlsx"), merc
 export function registrationMatrix(rows: RegistrationCells[]) {
   return [
     REGISTRATION_COLUMNS.map(([, header]) => header),
-    ...rows.map((row) => REGISTRATION_COLUMNS.map(([key]) => row[key] ?? "")),
+    ...rows.map((row) => REGISTRATION_COLUMNS.map(([key]) => {
+      if (key !== "collectionOverride") return row[key] ?? "";
+      if (row.collectionOverride != null && row.collectionOverride !== "") return row.collectionOverride;
+      return row.paymentType === "EXACT_COLLECTION_AMOUNT" ? row.exactCollection ?? "" : "";
+    })),
   ];
 }
 
@@ -156,7 +167,7 @@ export function registrationCsv(rows: RegistrationCells[]) {
 }
 
 export function isRegistrationCollectionPreviewFormula(formula?:string) {
-  return !!formula?.includes('"EXACT_COLLECTION_AMOUNT"')&&formula.includes('"DELIVERY_CHARGE_ONLY"')&&formula.includes("MAX(");
+  return Boolean(formula);
 }
 
 export async function registrationXlsx(rows: RegistrationCells[] = [], options: RegistrationOptions = {}) {
@@ -185,14 +196,14 @@ export async function registrationXlsx(rows: RegistrationCells[] = [], options: 
   sheet["!autofilter"] = { ref: sheet["!ref"]! };
   xlsx.utils.book_append_sheet(workbook, sheet, REGISTRATION_SHEET);
   const instructions = xlsx.utils.aoa_to_sheet([
-    ["Britium Express Data Entry Registration", "Version 14"],
+    ["Britium Express Data Entry Registration", "Version 16 - Volumetric Weight"],
     ["Upload", "Enter up to 500 parcels per file. Review each draft in Data Entry before saving."],
     ["Pickup date", "Use the portal calendar before downloading. In Excel, change the date in Batch Setup B2 or use a parcel row’s Year, Month and Day dropdowns. The Day list follows the selected month and year. Existing pickup eligibility is checked during upload."],
-    ["Weight and CBM", "Enter weight and, if applicable, dimensions and the approved MMK per CBM. The portal compares the tariff delivery fee and CBM delivery fee. Keep fixed agreed collection amounts in Exact Collection Amount."],
-    ["Legacy CBM Surcharge", "When an approved CBM rate is entered, the comparison replaces the legacy CBM surcharge."],
-    ["Final amount to collect", "This cell previews collection when the required inputs and tariff are available. Enter an agreed amount, including zero, to override it. Upload this workbook as XLSX so the portal can distinguish the preview formula from an agreed amount. The portal confirms the payable amount on save."],
+    ["Volumetric weight", "Enter actual weight and optional packed dimensions in centimetres. Billable weight is the higher of actual and volumetric weight, rounded up to a whole kg."],
+    ["Volumetric divisor (cm³/kg)", REGISTRATION_VOLUMETRIC_DIVISOR],
+    ["Final amount to collect", "This cell previews collection when the required inputs and tariff are available. Enter an agreed amount, including zero, to override it. Upload this workbook as XLSX so the portal can distinguish the preview formula from an agreed amount. Type the agreed total in this field when Payment Type is Exact Collection Amount. The portal confirms the payable amount on save."],
     ["Standard weight preview", "Round up to the next whole kg. Yangon and Mandalay include 3 kg. Add 500 MMK for kg 4–10, 1,000 MMK for kg 11–20, and 1,500 MMK from kg 21. Naypyitaw Branch adds 1,500 MMK per kg above 3 kg. Confirm the published quote in the portal."],
-    ["Tariff status", "If Volume CBM is shown without a CBM delivery charge, enter the approved MMK per CBM. Weight Delivery Preview is available for supported operational tariffs."],
+    ["Confirm the tariff", "If a base charge is missing, confirm the live tariff in the portal. Leave CBM Surcharge blank for dimensioned parcels."],
     ["Start here", options.sample?"Demonstration workbook with fictional merchants and pickups. For live work, download the template inside the signed-in portal.":"Select Pickup Date, then Merchant Name. Merchant ID and a unique authorized Pickup ID fill automatically. The workbook uses the pickups and allocations available at download."],
     ["Multiple pickups", "Use the Pickup ID list to choose the intended pickup when the date and merchant have multiple matches. Select the BBB pickup explicitly for mixed merchants."],
     ["Manual ID", "A unique pickup match fills the Manual ID from its next parcel slot. Use ID Status to see when a pickup must be selected or created in the portal."],
@@ -427,14 +438,19 @@ export async function registrationXlsx(rows: RegistrationCells[] = [], options: 
     const [year,month,day]=dateParts.map(key=>address(key,row));
     sheet[date]={t:"n",v:isRegistrationDate(rowDate)?dateSerial(rowDate):defaultDate?dateSerial(defaultDate):undefined,z:dateFormat,
       f:`IFERROR(IF(OR(${year}="",${month}="",${day}="",--${month}<1,--${month}>12,--${day}<1,--${day}>DAY(DATE(${year},${month}+1,0))),"",DATE(${year},${month},${day})),"")`};
+    const dimensions=["lengthCm","widthCm","heightCm"].map(key=>address(key as RegistrationColumn,row));
+    const quantity=address("packageCount",row);
+    const volume=address("volumeCbm",row);
+    const actual=address("actualWeight",row);
+    const dimensional=address("volumetricWeight",row);
+    const kg=address("billableWeight",row);
+    const count=`IF(${quantity}="",1,${numeric(quantity)})`;
+    const entered=`COUNTA(${dimensions[0]}:${quantity})>0`;
+    const dimensionsProduct=dimensions.map(numeric).join("*");
+    sheet[volume]={t:"s",v:"",f:`IFERROR(IF(OR(MIN(${dimensions.map(numeric).join(",")})<=0,${count}<1,${count}<>INT(${count})),"",${dimensionsProduct}*${count}/1000000),"")`};
+    sheet[dimensional]={t:"s",v:"",f:`IF(${volume}="","",${volume}*1000000/Instructions!$B$5)`};
+    sheet[kg]={t:"s",v:"",f:`IFERROR(IF(OR(${actual}="",${numeric(actual)}<=0,AND(${entered},${dimensional}="")),"",ROUNDUP(MAX(${numeric(actual)},${dimensional}),0)),"")`};
     if (!rows[row-2]) {
-      const dimensions=["lengthCm","widthCm","heightCm"].map(key=>address(key as RegistrationColumn,row));
-      const quantity=address("packageCount",row);
-      const volume=address("volumeCbm",row);
-      const rate=address("cbmRateMmk",row);
-      const dimensionsProduct=dimensions.map(numeric).join("*");
-      sheet[volume]={t:"s",v:"",f:`IFERROR(IF(MIN(${dimensions.map(numeric).join(",")})<=0,"",${dimensionsProduct}*IF(${quantity}="",1,${numeric(quantity)})/1000000),"")`};
-      sheet[address("cbmDelivery",row)]={t:"s",v:"",f:`IFERROR(IF(OR(${rate}="",${volume}=""),"",ROUND(${numeric(rate)}*${volume},0)),"")`};
       const merchant=address("merchantName",row);
       const code=address("merchantId",row);
       const pickup=address("pickupId",row);
@@ -469,28 +485,25 @@ export async function registrationXlsx(rows: RegistrationCells[] = [], options: 
       sheet[address("osSetPrice",row)] = {
         t:"s",v:"",f:`IF(${address("serviceProvider",row)}="H.TERMINAL DROP-OFF",IFERROR(VLOOKUP(${stationCode},${stationRange},3,FALSE),""),"")`,
       };
-      const provider=address("serviceProvider",row);
-      const tier=address("merchantTier",row);
-      const weight=address("actualWeight",row);
-      const price=address("osSetPrice",row);
-      const weightCharge=address("weightPreview",row);
-      const cbm=address("cbmDelivery",row);
-      const item=address("itemPrice",row);
-      const exact=address("exactCollection",row);
-      const pay=address("paymentType",row);
-      const status=address("tariffStatus",row);
-      const lookup=(column:number)=>`VLOOKUP(${keyFields(row)}&"|"&${provider}&"|"&IF(${tier}="","STANDARD",${tier}),Locations!$T$1:$X$${Math.max(1,weightRows.length)},${column},FALSE)`;
-      const kg=`ROUNDUP(${numeric(weight)},0)`;
-      const progressive=`MAX(0,MIN(${kg},10)-3)*500+MAX(0,MIN(${kg},20)-10)*1000+MAX(0,${kg}-20)*1500`;
-      const conflict=`IFERROR(${lookup(5)}="CONFLICT",FALSE)`;
-      sheet[weightCharge]={t:"s",v:"",f:`IFERROR(IF(OR(${weight}="",${provider}="",${conflict}),"",IF(${price}="",${lookup(2)},${numeric(price)})+IF(${lookup(5)}="PROGRESSIVE",${progressive},IF(${lookup(5)}="NAYPYITAW",MAX(0,${kg}-3)*1500,ROUNDUP(MAX(0,${kg}-${lookup(3)})*${lookup(4)},0)))),"")`};
-      sheet[status]={t:"s",v:"",f:`IF(AND(${merchant}="",${volume}="",${item}=""),"",IF(${conflict},"Hold: conflicting active tariffs",IF(${pay}="EXACT_COLLECTION_AMOUNT",IF(${exact}="","Enter agreed collection amount","Agreed collection amount"),IF(AND(${volume}<>"",${cbm}=""),"Enter approved MMK per CBM",IF(${provider}="","Select destination",IF(${weight}="","Enter actual weight",IF(${weightCharge}="","Confirm tariff in Portal",IF(${pay}="","Select payment type","Portal confirms preview"))))))))`};
-      const legacySurcharge=address("cbmSurcharge",row);
-      const other=address("otherSurcharge",row);
-      sheet[address("collectionOverride",row)]={t:"s",v:"",f:`IFERROR(IF(${conflict},"",IF(${pay}="EXACT_COLLECTION_AMOUNT",IF(${exact}="","",${numeric(exact)}),IF(OR(${pay}="",${weightCharge}="",AND(${volume}<>"",${cbm}=""),AND(${pay}<>"DELIVERY_CHARGE_ONLY",${item}="")),"",IF(${pay}="DELIVERY_CHARGE_ONLY",0,${numeric(item)})+IF(${cbm}="",${weightCharge}+${zero(legacySurcharge)},MAX(${weightCharge},${cbm}))+${zero(other)}))),"")`};
+    }
+    const provider=address("serviceProvider",row);
+    const tier=address("merchantTier",row);
+    const price=address("osSetPrice",row);
+    const base=address("standardDeliveryCharge",row);
+    const surcharge=address("weightSurcharge",row);
+    const item=address("itemPrice",row);
+    const pay=address("paymentType",row);
+    const other=address("otherSurcharge",row);
+    const lookup=(column:number)=>`VLOOKUP(${keyFields(row)}&"|"&${provider}&"|"&IF(${tier}="","STANDARD",${tier}),Locations!$T$1:$X$${Math.max(1,weightRows.length)},${column},FALSE)`;
+    const progressive=`MAX(0,MIN(${kg},10)-3)*500+MAX(0,MIN(${kg},20)-10)*1000+MAX(0,${kg}-20)*1500`;
+    sheet[base]={t:"s",v:"",f:`IFERROR(IF(OR(${provider}="",${lookup(5)}="CONFLICT"),"",${lookup(2)}),"")`};
+    sheet[surcharge]={t:"s",v:"",f:`IFERROR(IF(OR(${kg}="",${base}=""),"",IF(${lookup(5)}="PROGRESSIVE",${progressive},IF(${lookup(5)}="NAYPYITAW",MAX(0,${kg}-3)*1500,ROUNDUP(MAX(0,${kg}-${lookup(3)})*${lookup(4)},0)))),"")`};
+    if (sheet[address("collectionOverride",row)]?.v == null || sheet[address("collectionOverride",row)]?.v === "") {
+      sheet[address("collectionOverride",row)]={t:"s",v:"",f:`IFERROR(IF(OR(${pay}="",${pay}="EXACT_COLLECTION_AMOUNT",${base}="",${surcharge}="",AND(${pay}<>"DELIVERY_CHARGE_ONLY",${item}="")),"",IF(${pay}="DELIVERY_CHARGE_ONLY",0,${numeric(item)})+IF(${price}="",${base},${numeric(price)})+${surcharge}+${zero(other)}),"")`};
     }
   }
   sheet["!ref"] = `A1:${col("wayId")}${Math.max(rows.length, MAX_REGISTRATION_UPLOAD_ROWS) + 1}`;
+  sheet["!autofilter"] = {ref:sheet["!ref"]};
 
   const locationLists: Array<[RegistrationColumn,string,boolean?]> = [
     ["pickupYear","RegistrationPickupYears"],
@@ -524,10 +537,10 @@ export async function registrationXlsx(rows: RegistrationCells[] = [], options: 
     const escapedFormula = formula.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
     return `<dataValidation type="list" errorStyle="stop" allowBlank="1" showErrorMessage="${allowCustom ? 0 : 1}" sqref="${range}"><formula1>${escapedFormula}</formula1></dataValidation>`;
   });
-  for (const key of ["actualWeight","lengthCm","widthCm","heightCm","packageCount","cbmRateMmk","itemPrice","osSetPrice","exactCollection","cbmSurcharge","otherSurcharge","collectionOverride"] as const) {
+  for (const key of ["actualWeight","lengthCm","widthCm","heightCm","packageCount","itemPrice","osSetPrice","cbmSurcharge","otherSurcharge","collectionOverride"] as const) {
     const column=col(key);
     const isWeight=["actualWeight","lengthCm","widthCm","heightCm"].includes(key);
-    const positive=isWeight||key==="packageCount"||key==="cbmRateMmk";
+    const positive=isWeight||key==="packageCount";
     const cell=column+"2";
     const number=`VALUE(${cell})`;
     const validation=`AND(${number}${positive?">":">="}0${isWeight?"":`,${number}=INT(${number})`})`.replaceAll(">","&gt;");

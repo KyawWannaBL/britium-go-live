@@ -14,6 +14,7 @@ import {
   MAX_REGISTRATION_UPLOAD_ROWS,
   REGISTRATION_AMOUNT_TYPES,
   REGISTRATION_COLUMNS,
+  LEGACY_REGISTRATION_COLUMNS,
   REGISTRATION_SERVICES,
   REGISTRATION_PROVIDERS,
   REGISTRATION_SHEET,
@@ -207,8 +208,9 @@ function normalized(value: unknown) {
     .trim();
 }
 
-const registrationHeaders = new Map(REGISTRATION_COLUMNS.map(([key, header]) => [key, header]));
-const normalizedColumns = REGISTRATION_COLUMNS.map(([key, header, aliases]) => ({
+const importColumns = [...REGISTRATION_COLUMNS, ...LEGACY_REGISTRATION_COLUMNS] as const;
+const registrationHeaders = new Map<ColumnKey, string>(importColumns.map(([key, header]) => [key, header]));
+const normalizedColumns = importColumns.map(([key, header, aliases]) => ({
   key, header: normalized(header), aliases: aliases.map(normalized),
 }));
 
@@ -721,7 +723,7 @@ export function parseOsImportMatrix(matrix: unknown[][], csv = false, defaultPic
   });
   if (bestIndex < 0 || bestColumns.size < 6) throw new Error("The Britium Data Entry header row was not found.");
 
-  const ownHeader = matrix[bestIndex].some((value) => value === registrationHeaders.get("exactCollection"));
+  const ownHeader = bestColumns.has("standardDeliveryCharge") || matrix[bestIndex].some((value) => value === registrationHeaders.get("exactCollection"));
   const strictMaster = matrix[bestIndex].some(header =>
     header===registrationHeaders.get("wayId") || header==="ပါဆယ်စာရင်းသွင်းစဉ် ID\n(Import Parcel Slot)");
   const missingHeaders = REGISTRATION_COLUMN_KEYS
@@ -735,7 +737,7 @@ export function parseOsImportMatrix(matrix: unknown[][], csv = false, defaultPic
   const rows: OsImportRow[] = [];
   let targetSequence = 0;
   matrix.slice(bestIndex + 1).forEach((values, offset) => {
-    if (![...bestColumns].some(([key,column]) => !["serial","pickupDate","pickupYear","pickupMonth","pickupDay","volumeCbm","cbmDelivery","idStatus","weightPreview","tariffStatus"].includes(key)&&clean(values[column]))) return;
+    if (![...bestColumns].some(([key,column]) => !["serial","pickupDate","pickupYear","pickupMonth","pickupDay","volumeCbm","volumetricWeight","billableWeight","standardDeliveryCharge","weightSurcharge","cbmDelivery","idStatus","weightPreview","tariffStatus"].includes(key)&&clean(values[column]))) return;
     targetSequence += 1;
     const value = (key: ColumnKey) => {
       const index = bestColumns.get(key);
@@ -814,6 +816,7 @@ export function parseOsImportMatrix(matrix: unknown[][], csv = false, defaultPic
     };
     const collectionPricing:RegistrationCollectionInputs={
       lengthCm:readDimension("lengthCm"),widthCm:readDimension("widthCm"),heightCm:readDimension("heightCm"),
+      usePublishedBase: bestColumns.has("standardDeliveryCharge") && osSetPrice === "",
       packageCount:amount("packageCount"),cbmRateMmk:amount("cbmRateMmk"),collectionOverride:amount("collectionOverride"),
     };
     try{registrationCollectionPricing(collectionPricing);}
@@ -851,7 +854,9 @@ export function parseOsImportMatrix(matrix: unknown[][], csv = false, defaultPic
       merchantTier: normalizeTier(value("merchantTier")),
       serviceProvider: provider,
       sourceWayId: clean(value("sourceWayId")),
-      exactCollection: amount("exactCollection"),
+      exactCollection: normalizePaymentType(value("paymentType"), merchantId||merchantName)==="EXACT_COLLECTION_AMOUNT"
+        ? (collectionPricing.collectionOverride === "" ? amount("exactCollection") : collectionPricing.collectionOverride ?? "")
+        : amount("exactCollection"),
       cbmSurcharge: amount("cbmSurcharge"),
       otherSurcharge: amount("otherSurcharge"),
       handoffStationCode,
@@ -874,7 +879,7 @@ export function parseUploadMatrix(matrix: unknown[][], csv = false, defaultPicku
   if (matrix.slice(0, 25).some((row) => row.some((value) => normalized(value) === "registration saved time"))) {
     throw new Error("This is a saved registration report. Use the pickup draft download for edits and re-upload.");
   }
-  if (matrix.slice(0, 25).some((row) => row.includes(registrationHeaders.get("exactCollection")))) {
+  if (matrix.slice(0, 25).some((row) => row.some(value => value === registrationHeaders.get("exactCollection") || identifyColumn(value) === "standardDeliveryCharge"))) {
     return { ...parseOsImportMatrix(matrix, csv, defaultPickupDate), convertedInventory: false };
   }
   const inventoryHeader = matrix.slice(0,30).findIndex((values) => {
@@ -1047,9 +1052,10 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
           }
         }
       }
-      const finalIndex=matrix[0]?.indexOf(registrationHeaders.get("collectionOverride"))??-1;
-      if(!csv&&sheetName===REGISTRATION_SHEET&&finalIndex>=0){
-        for(let index=1;index<matrix.length;index++){
+      const headerIndex=matrix.slice(0,25).findIndex(row => row.some(value => identifyColumn(value) === "recipientPhone") && row.some(value => identifyColumn(value) === "collectionOverride"));
+      const finalIndex=matrix[headerIndex]?.findIndex(value => identifyColumn(value) === "collectionOverride")??-1;
+      if(!csv&&finalIndex>=0){
+        for(let index=headerIndex+1;index<matrix.length;index++){
           const formula=sheet[XLSX.utils.encode_cell({r:index,c:finalIndex})]?.f;
           if(isRegistrationCollectionPreviewFormula(formula)) matrix[index][finalIndex]="";
         }
@@ -1131,7 +1137,7 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
   }
 
   function downloadCsvTemplate() {
-    downloadBlob("Britium_Registration_Template_v14.csv", new Blob([registrationCsv([])], { type: "text/csv;charset=utf-8" }));
+    downloadBlob("Britium_Registration_Template_v16.csv", new Blob([registrationCsv([])], { type: "text/csv;charset=utf-8" }));
   }
 
   async function downloadRegistrationMasterData() {
@@ -1178,7 +1184,7 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
         })),
         merchants:directory,defaultPickupDate,handoffOptions,streets,tariffs,weightTariffs,
       });
-      downloadBlob("Britium_Registration_Template_v14.xlsx", new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+      downloadBlob("Britium_Registration_Template_v16.xlsx", new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
       if (!handoffOptions || !streets.length || !allocationsAvailable || !weightTariffs.length) setMessage([
         !weightTariffs.length?"Operational weight tariffs were unavailable for the workbook preview. Use Calculate in the portal.":"",
         !allocationsAvailable?"Saved Waybill IDs could not be loaded. The portal will confirm IDs on upload.":"",

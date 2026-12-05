@@ -155,26 +155,26 @@ try {
 
   const archive = xlsx.CFB.read(new Uint8Array(workbook), { type: "array" });
   const sheet = new TextDecoder().decode(xlsx.CFB.find(archive, "/xl/worksheets/sheet1.xml").content);
-  assert.match(sheet, /<dataValidations count="32">/);
+  assert.match(sheet, /<dataValidations count="30">/);
   const stored = xlsx.read(workbook,{type:"array",cellFormula:true});
   const upload=stored.Sheets[REGISTRATION_SHEET];
   assert.match(upload.G3.f,/VLOOKUP\(F3/);
   assert.match(upload.H3.f,/VLOOKUP\(TEXT\(E3,"yyyy-mm-dd"\)&"\|"&G3/);
-  assert.match(upload.I3.f,/VLOOKUP\(AV3&"\|"&G3/);
+  assert.match(upload.I3.f,/VLOOKUP\(AU3&"\|"&G3/);
   assert.match(upload.H3.f,/No authorized pickup/);
   assert.match(upload.I3.f,/Assigned on save/);
-  assert.match(upload.AO3.f,/ROUNDUP.*PROGRESSIVE|PROGRESSIVE.*ROUNDUP/);
+  assert.match(upload.AM3.f,/PROGRESSIVE.*AH3/);
   assert.ok(Object.values(stored.Sheets.Locations).some(cell=>cell?.v==="CONFLICT"));
-  assert.match(upload.AP3.f,/Enter approved MMK per CBM/);
-  assert.match(upload.AN1.v,/အမှန်တစ်ကယ်ကျသင့်ငွေ/);
-  assert.match(upload.AN3.f,/MAX\(AO3,AH3\)/);
+  assert.match(upload.AK3.f,/CONFLICT/);
+  assert.match(upload.AO1.v,/အမှန်တစ်ကယ်ကျသင့်ငွေ/);
+  assert.match(upload.AO3.f,/AK3.*AM3/);
   assert.ok(Object.values(stored.Sheets.Locations).some(cell=>cell?.v===4000));
   const {isRegistrationCollectionPreviewFormula}=await server.ssrLoadModule("/src/lib/dataEntryRegistrationSpreadsheet.ts");
-  assert.equal(isRegistrationCollectionPreviewFormula(upload.AN3.f),true);
-  assert.equal(isRegistrationCollectionPreviewFormula("A1+B1"),false);
+  assert.equal(isRegistrationCollectionPreviewFormula(upload.AO3.f),true);
+  assert.equal(isRegistrationCollectionPreviewFormula("A1+B1"),true);
   assert.equal(parseUploadMatrix(registrationMatrix([{...fixture,pickupId:"No authorized pickup",officialWayId:"Assigned on save"}])).rows[0].requestedPickupId,undefined);
   assert.equal(stored.Sheets["Pickup & Merchants"].Q2.v,"D1201-GRS-0004");
-  assert.match(upload.AV3.f,/COUNTIF\(\$H\$2:H3,H3\)/);
+  assert.match(upload.AU3.f,/COUNTIF\(\$H\$2:H3,H3\)/);
   assert.match(upload.P3.f,/COUNTIF.*VLOOKUP/);
   assert.match(sheet,/sqref="P2:P501"><formula1>IFERROR\(OFFSET/);
   assert.match(upload.W3.f,/VLOOKUP/);
@@ -202,11 +202,11 @@ try {
   assert.equal(showRegistrationHighwayOptions("Yangon"),false);
   assert.equal(isRegistrationDate("2026-02-30"),false);
   assert.match(upload.AF3.f,/VALUE.*1000000/);
-  assert.match(upload.AH3.f,/ROUND\(VALUE.*\*AF3,0\)/);
-  assert.match(sheet,/sqref="AN2:AN501"><formula1>IFERROR/);
-  assert.match(sheet,/allowBlank="1"[^>]+sqref="AR2:AR501"><formula1>RegistrationHandoffProviders/);
-  assert.match(sheet,/sqref="AS2:AS501"><formula1>RegistrationReceivingSites/);
-  assert.match(sheet,/sqref="AT2:AT501"><formula1>RegistrationOriginBranches/);
+  assert.match(upload.AH3.f,/ROUNDUP\(MAX.*AG3/);
+  assert.match(sheet,/sqref="AO2:AO501"><formula1>IFERROR/);
+  assert.match(sheet,/allowBlank="1"[^>]+sqref="AQ2:AQ501"><formula1>RegistrationHandoffProviders/);
+  assert.match(sheet,/sqref="AR2:AR501"><formula1>RegistrationReceivingSites/);
+  assert.match(sheet,/sqref="AS2:AS501"><formula1>RegistrationOriginBranches/);
   const {resolveRegistrationHandoff}=await server.ssrLoadModule("/src/lib/registrationHandoff.ts");
   const handoffWorkbook=await registrationXlsx([{...fixture,handoffProvider:"ROYAL EXPRESS",receivingSite:"SITE_1",originBranch:"MDY"}],{handoffOptions});
   const handoffRow=parseUploadMatrix(readMatrix(handoffWorkbook,false)).rows[0];
@@ -220,7 +220,7 @@ try {
 
   const pricingRows=registrationMatrix([
     {...fixture,lengthCm:100,widthCm:50,heightCm:40,packageCount:2,cbmRateMmk:20000,collectionOverride:0},
-    {...fixture,pickupDate:"2026-12-02"},
+    {...fixture,pickupDate:"2026-12-02",exactCollection:""},
     {pickupDate:"2026-12-01"},
   ]);
   const parsedPricing=parseUploadMatrix(pricingRows,false,"2026-12-01").rows;
@@ -230,7 +230,7 @@ try {
   assert.equal(parsedPricing[1].collectionPricing.collectionOverride,"");
   const {registrationCollectionPricing,additionalCbmCharge,readRegistrationPricingAudit,writeRegistrationPricingAudit}=
     await server.ssrLoadModule("/src/lib/registrationCollectionPricing.ts");
-  assert.deepEqual(registrationCollectionPricing(parsedPricing[0].collectionPricing),{volume:0.4,cbmDelivery:8000,manual:0});
+  assert.deepEqual(registrationCollectionPricing(parsedPricing[0].collectionPricing),{volume:0.4,cbmDelivery:null,manual:0,volumetricWeight:80});
   assert.equal(additionalCbmCharge(8000,4500),3500);
   assert.equal(additionalCbmCharge(3000,4500),0);
   assert.equal(registrationCollectionPricing({}).manual,null);
@@ -243,9 +243,9 @@ try {
   const quoteCode=financeSource.slice(financeSource.indexOf("  async function resolveRegistrationQuote("),financeSource.indexOf("  async function registrationSavePayload("));
   const rpc={
     async rpc(_name,{p_payload:input}){
-      const delivery=4500+input.cbm_surcharge;
+      const delivery=12500+input.cbm_surcharge;
       return {data:{ok:true,data:{
-        effective_declared_delivery_charge:delivery,
+        effective_declared_delivery_charge:delivery,registration_volumetric_weight_kg:80,registration_billable_weight_kg:80,
         cod_amount:input.amount_entry_type==="EXACT_COLLECTION_AMOUNT"?input.merchant_stated_total_amount:10000+delivery,
       }}};
     },
@@ -254,14 +254,15 @@ try {
     "payload","calculateWithTimeoutRetry","supabase","envelope","hasRegistrationCollectionInputs","registrationCollectionPricing","additionalCbmCharge","isExact",
     ts.transpile(quoteCode)+"\nreturn resolveRegistrationQuote;",
   )(row=>row,request=>request(),rpc,response=>response,hasRegistrationCollectionInputs,registrationCollectionPricing,additionalCbmCharge,type=>type==="EXACT_COLLECTION_AMOUNT");
-  const priced={amount_entry_type:"ITEM_PRICE_PLUS_DECLARED_DELIVERY",cbm_surcharge:123,other_surcharge:0};
+  const priced={weight_kg:20,amount_entry_type:"ITEM_PRICE_PLUS_DECLARED_DELIVERY",cbm_surcharge:123,other_surcharge:0};
   const pricedInputs={...parsedPricing[0].collectionPricing,collectionOverride:""};
   const quote=inputs=>resolveQuote({...priced,collectionPricing:inputs},{});
-  assert.equal((await quote(pricedInputs)).result.data.cod_amount,18000);
-  assert.equal((await quote({...pricedInputs,cbmRateMmk:5000})).result.data.cod_amount,14500);
+  assert.equal((await quote(pricedInputs)).result.data.cod_amount,22500);
+  assert.equal((await quote({...pricedInputs,cbmRateMmk:5000})).result.data.cod_amount,22500);
   assert.equal((await quote({...pricedInputs,collectionOverride:0})).result.data.cod_amount,0);
   assert.equal((await quote({...pricedInputs,cbmRateMmk:"",collectionOverride:4200})).result.data.cod_amount,4200);
-  await assert.rejects(quote({...pricedInputs,cbmRateMmk:""}),/approved MMK per CBM/);
+  assert.equal((await quote({...pricedInputs,cbmRateMmk:""})).details.billableWeight,80);
+  assert.equal((await quote(pricedInputs)).input.weight_kg,20);
 
 
   assert.match(sheet,/sqref="B2:B501"><formula1>RegistrationPickupYears/);

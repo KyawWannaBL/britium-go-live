@@ -1,7 +1,8 @@
+import { loadRegistrationWeightTariffs } from "@/lib/registrationWorkbookTariff";
 import { loadRegistrationStreetMaster } from "@/lib/registrationStreetMaster";
 import { registrationAddress, showRegistrationHighwayOptions, type RegistrationAddressParts, type RegistrationStreet } from "@/lib/registrationAddress";
 import { HANDOFF_FIELDS, handoffOptionLabel, loadRegistrationHandoffOptions, type RegistrationHandoff, type RegistrationHandoffOptions } from "@/lib/registrationHandoff";
-import { additionalCbmCharge, hasRegistrationCollectionInputs, readRegistrationPricingAudit, registrationCollectionPricing, writeRegistrationPricingAudit, type RegistrationCollectionInputs } from "@/lib/registrationCollectionPricing";
+import { hasRegistrationCollectionInputs, readRegistrationPricingAudit, registrationCollectionPricing, writeRegistrationPricingAudit, type RegistrationCollectionInputs } from "@/lib/registrationCollectionPricing";
 import { registrationMerchantCode, registrationOfficialWayId } from "@/lib/dataEntryRegistrationIdentity";
 import RegistrationLocationCombobox from "@/components/workflow/RegistrationLocationCombobox";
 import { findLocationChoice, regionChoices, townshipChoices, wardsForTownship } from "@/lib/dataEntryLocationChoices";
@@ -300,7 +301,7 @@ function automaticDeliveryCharge(row: ParcelRow, options: TariffOption[]): numbe
   if (route.stationRequired) {
     return row.delivery_charges === "" ? dataEntryHandoffStationCharge(row.handoffStationCode) : null;
   }
-  if (isExact(row.amount_entry_type) || !route.option) return null;
+  if (isExact(row.amount_entry_type) || !route.option || (row.collectionPricing?.usePublishedBase && row.delivery_charges==="")) return null;
   const rate = tariffRate(route.option as TariffOption, row.customer_tier);
   if (!Number.isFinite(rate) || rate < 0) return null;
   if (route.reason === "EXPLICIT_ROYAL_DAGON" && Number(row.delivery_charges) !== rate) return rate;
@@ -316,7 +317,7 @@ function readyForAutomaticQuote(row:ParcelRow,pickup:Pickup,options:TariffOption
   if(isConsolidatedBulkPickup(pickup)&&!consolidatedMerchantInput(pickup,row)) return false;
   if(row.collectionPricing?.collectionOverride!==undefined&&row.collectionPricing.collectionOverride!=="") return true;
   if(isExact(row.amount_entry_type)) return row.merchant_stated_total_amount!=="";
-  return row.delivery_charges!==""&&(row.amount_entry_type==="DELIVERY_CHARGE_ONLY"||row.item_price!=="");
+  return (row.delivery_charges!==""||row.collectionPricing?.usePublishedBase===true)&&(row.amount_entry_type==="DELIVERY_CHARGE_ONLY"||row.item_price!=="");
 }
 function codFeePreview(codValue: unknown, paymentType: unknown = "COD") {
   const cod = Math.max(0, num(codValue));
@@ -444,7 +445,10 @@ function receiverQuoteMismatch(row: ParcelRow, quote: Record<string, any>): stri
   if (!receiverPaid || quote.validation_status === 'ERROR') return null;
   const surcharges = Number(quote.backend_calculated_delivery_surcharges);
   const cod = Number(quote.cod_amount);
-  const declared = Number(row.delivery_charges);
+  const declaredValue = row.delivery_charges === "" && row.collectionPricing?.usePublishedBase
+    ? quote.registration_published_base_mmk
+    : row.delivery_charges;
+  const declared = declaredValue == null ? NaN : Number(declaredValue);
   const item = row.amount_entry_type === 'DELIVERY_CHARGE_ONLY' ? 0 : Number(row.item_price);
   // Incomplete RPC responses are handled by the server's own validation. Only compare numbers when every required component is present.
   if (![surcharges, cod, declared, item].every(Number.isFinite)) return null;
@@ -1306,7 +1310,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
               <div className="sm:col-span-2 grid gap-2 rounded-lg border border-cyan-400/30 p-3 sm:grid-cols-3">
                 {([
                   ["lengthCm","Length (cm)"],["widthCm","Width (cm)"],["heightCm","Height (cm)"],
-                  ["packageCount","Package count"],["cbmRateMmk","Approved MMK per CBM"],
+                  ["packageCount","Package count"],
                   ["collectionOverride","အမှန်တစ်ကယ်ကျသင့်ငွေ (Final amount to collect)"],
                 ] as const).map(([key,label])=><Field key={key} label={label}>
                   <BufferedDataEntryInput className={inputClass} type="number" min={key==="collectionOverride"?"0":"0.01"}
@@ -1317,7 +1321,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
                 <div className="sm:col-span-3 text-[10px] text-cyan-100">
                   {c.registration_collection?.volume!=null?`Volume ${Number(c.registration_collection.volume).toLocaleString(undefined,{maximumFractionDigits:6})} m³ · `:""}
                   {c.registration_collection?.weightDelivery!=null?`Weight delivery ${money(c.registration_collection.weightDelivery)} · `:""}
-                  {c.registration_collection?.cbmDelivery!=null?`CBM delivery ${money(c.registration_collection.cbmDelivery)} · `:""}
+                  {c.registration_collection?.billableWeight!=null?`Billable weight ${c.registration_collection.billableWeight} kg · `:""}
                   {c.registration_collection?.manual!=null?`Agreed collection ${money(c.registration_collection.manual)}`:"Leave the field blank to use the calculated total."}
                 </div>
               </div>
@@ -2566,38 +2570,40 @@ export default function DataEntryFinancialV2Page() {
       const result=await quote(original);
       return {input:original,result,validationRow:row,details:null};
     }
-    const inputData=registrationCollectionPricing(row.collectionPricing);
-    const {manual,cbmDelivery,volume}=inputData;
-    if(volume!==null&&cbmDelivery===null&&manual===null&&!isExact(row.amount_entry_type)){
-      throw new Error("Supply the approved MMK per CBM to compare with the weight tariff, or enter the approved final amount to collect.");
+    const {manual,volume,volumetricWeight}=registrationCollectionPricing(row.collectionPricing);
+    const actual=Number(row.weight_kg);
+    if(volumetricWeight!==null&&(!Number.isFinite(actual)||actual<=0)){
+      throw new Error("Enter the actual weight before calculating volumetric charges.");
     }
-    const compareCbm=cbmDelivery!==null&&!isExact(row.amount_entry_type);
-    const weightRow=compareCbm?{...row,cbm_surcharge:0}:row;
-    const weightInput=weightRow===row?original:payload(weightRow,pickup);
-    const weightQuote=await quote(weightInput);
-    const quotedDelivery=weightQuote.data?.effective_declared_delivery_charge??weightQuote.data?.customer_payable_delivery_component;
-    const weightDelivery=weightQuote.ok&&!isExact(row.amount_entry_type)&&quotedDelivery!=null&&quotedDelivery!==""
-      ?Number(quotedDelivery)
-        - Number(weightRow.cbm_surcharge||0)-Number(row.other_surcharge||0)
-      :null;
-    const details={volume,cbmDelivery,manual,weightDelivery:Number.isFinite(weightDelivery)?weightDelivery:null};
-    let validationRow=weightRow;
-    let expectedCollection=manual;
-    if(manual!==null){
-      validationRow={...row,amount_entry_type:"EXACT_COLLECTION_AMOUNT",merchant_stated_total_amount:manual};
-    }else if(compareCbm&&weightQuote.ok){
-      const delta=additionalCbmCharge(cbmDelivery,weightDelivery??NaN);
-      if(delta>0){
-        validationRow={...weightRow,cbm_surcharge:delta};
-        const baseCollection=weightQuote.data.cod_amount;
-        if(baseCollection==null||baseCollection===""||!Number.isSafeInteger(Number(baseCollection))){
-          throw new Error("The actual-weight quote is missing a valid receiver total.");
-        }
-        expectedCollection=Number(baseCollection)+delta;
+    const dimensionsUsed=volumetricWeight!==null;
+    const expectedCollection=manual;
+    let validationRow:ParcelRow={
+      ...row,
+      ...(dimensionsUsed?{cbm_surcharge:0}:{}),
+      ...(manual!==null?{amount_entry_type:"EXACT_COLLECTION_AMOUNT",merchant_stated_total_amount:manual}:{}),
+    };
+    const adjusted=payload(validationRow,pickup);
+    const result=await quote(adjusted);
+    if(result.ok&&row.collectionPricing.usePublishedBase&&validationRow.delivery_charges===""&&!isExact(validationRow.amount_entry_type)){
+      const base=result.data?.registration_published_base_mmk;
+      if(base==null||!Number.isSafeInteger(Number(base))||Number(base)<0){
+        throw new Error("The portal could not confirm the published base charge for this draft.");
+      }
+      validationRow={...validationRow,delivery_charges:Number(base)};
+    }
+    const billableWeight=dimensionsUsed?Math.ceil(Math.max(actual,volumetricWeight)):null;
+    if(result.ok&&dimensionsUsed){
+      const serverVolume=result.data?.registration_volumetric_weight_kg;
+      const serverBillable=result.data?.registration_billable_weight_kg;
+      if(serverVolume==null||serverBillable==null){
+        throw new Error("The portal has not enabled volumetric pricing on this deployment.");
+      }
+      if(Math.abs(Number(serverVolume)-volumetricWeight)>1e-8||Number(serverBillable)!==billableWeight){
+        throw new Error("The portal and workbook disagree on billable weight.");
       }
     }
-    const adjusted=validationRow===weightRow?weightInput:payload(validationRow,pickup);
-    const result=validationRow===weightRow?weightQuote:await quote(adjusted);
+    const details={volume,volumetricWeight,billableWeight,manual,
+      weightDelivery:result.data?.effective_declared_delivery_charge??null};
     const returnedCollection=result.data?.cod_amount;
     if(result.ok&&expectedCollection!==null&&(returnedCollection==null||returnedCollection===""||Number(returnedCollection)!==expectedCollection)){
       throw new Error("The backend total differs from the requested collection amount.");
@@ -3667,6 +3673,7 @@ export default function DataEntryFinancialV2Page() {
       const isConsolidated=isConsolidatedBulkPickup(selectedPickup);
       const pickupDate=registrationPickupDate(selectedPickup.pickup_date,selectedPickup.created_at);
       const directory=format==="xlsx"?await loadRegistrationMerchants():[];
+      const weightTariffs=format==="xlsx"?await loadRegistrationWeightTariffs().catch(()=>[]):[];
       for(let offset=0;offset<drafts.length;offset+=MAX_REGISTRATION_UPLOAD_ROWS){
         const exportRows:RegistrationCells[]=drafts.slice(offset,offset+MAX_REGISTRATION_UPLOAD_ROWS).map(row=>{
           const postal=resolvePostalCode([row.delivery_address,row.sourceWard,row.sourcePostalCode].filter(Boolean).join(", "),row.township);
@@ -3716,7 +3723,7 @@ export default function DataEntryFinancialV2Page() {
           downloadRegistrationBlob(filename,new Blob([registrationCsv(exportRows)],{type:"text/csv;charset=utf-8"}));
         }else{
           const bytes=await registrationXlsx(exportRows,{
-            merchants:directory,handoffOptions,streets,tariffs:tariffOptions,
+            merchants:directory,handoffOptions,streets,tariffs:tariffOptions,weightTariffs,
             pickups:[{
               id:selectedPickup.pickup_id,date:pickupDate,code:selectedPickup.merchant_code||selectedPickup.merchant_id,name:selectedPickup.merchant_name,
               floor:sequenceFloorByPickup[selectedPickup.pickup_id]||selectedPickup.registered_parcels,consolidated:isConsolidated,
