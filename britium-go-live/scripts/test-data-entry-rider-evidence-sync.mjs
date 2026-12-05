@@ -223,7 +223,11 @@ test('registration grid opens the exact cross-pickup parcel and shares recipient
   weight_kg:2,item_price:1000,delivery_charges:4000,cod_amount:5000,
  });
  const registrations=[registration('A',1,'Recipient A'),registration('B',1,'Locked parcel'),registration('B',2,'Recipient B')];
- const pickups=[{pickup_id:'A',merchant_id:'MERCHANT-A',expected_parcels:1}];
+ const pickups=[
+  {pickup_id:'A',merchant_id:'MERCHANT-A',expected_parcels:1,created_at:savedAt},
+  {pickup_id:'OLD',merchant_id:'MERCHANT-OLD',expected_parcels:1,pickup_date:'2020-01-01'},
+  {pickup_id:'FUTURE',merchant_id:'MERCHANT-FUTURE',expected_parcels:1,pickup_date:'2099-01-01'},
+ ];
  const channel={on(){return channel;},subscribe(){return channel;}};
  const supabase={
   rpc:async(name,args)=>{
@@ -299,6 +303,8 @@ test('registration grid opens the exact cross-pickup parcel and shares recipient
   };
 
   assert.equal(formName().props.value,'Recipient A');
+  const pickupSelector=()=>view.root.findByProps({'data-pickup-review-select':'true'});
+  assert.deepEqual(pickupSelector().findAllByType('option').map(option=>option.props.value),['','BULK','A']);
   await open('Upload Excel');
   const uploadDialog=view.root.findByProps({'aria-label':'Upload Excel'});
   await act(async()=>uploadDialog.props.onClose());
@@ -312,6 +318,7 @@ test('registration grid opens the exact cross-pickup parcel and shares recipient
   await open('WAY-B-2');
   assert.equal(button('WAY-B-2').props['aria-current'],'true');
   assert.equal(formName().props.value,'Recipient B');
+  assert.equal(pickupSelector().props.value,'');
   const originalMerchant=()=>form().findAllByType('select').find(node=>
    node.findAllByType('option').some(option=>option.props.value==='GSK'));
   assert.equal(originalMerchant().props.value,'');

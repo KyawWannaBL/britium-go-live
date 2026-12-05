@@ -274,6 +274,15 @@ function pickupDateKey(pickup: Pickup): string {
   const date=new Date(created);
   return Number.isNaN(date.getTime())?"":yangonDateKey(date);
 }
+function recentPickupRequests(pickups: Pickup[], today: string): Pickup[] {
+  const firstDay = new Date(`${today}T00:00:00Z`);
+  firstDay.setUTCDate(firstDay.getUTCDate() - 2);
+  const start = firstDay.toISOString().slice(0, 10);
+  return pickups.filter((pickup) => {
+    const day = pickupDateKey(pickup);
+    return day >= start && day <= today;
+  });
+}
 function money(value: unknown): string {
   if (value === "" || value == null) return "—";
   const n = Number(value);
@@ -1858,6 +1867,12 @@ export default function DataEntryFinancialV2Page() {
   const manualLocationCorrectionsRef=useRef(new Map<string,DeliveryLocation>());
 
   const selectedPickup=useMemo(()=>pickups.find(p=>p.pickup_id===selectedPickupId)||null,[pickups,selectedPickupId]);
+  const [pickupListDay, setPickupListDay] = useState(() => yangonDateKey());
+  useEffect(() => {
+    const timer = setInterval(() => setPickupListDay(yangonDateKey()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  const recentPickups = useMemo(() => recentPickupRequests(pickups, pickupListDay), [pickups, pickupListDay]);
   const dailyPickupProgress=useMemo(()=>pickups
     .filter((pickup)=>pickupDateKey(pickup)===progressDate)
     .map((pickup)=>{
@@ -2250,7 +2265,10 @@ export default function DataEntryFinancialV2Page() {
       }));
       setPickups(withRegisteredCounts);
       setEvidenceReloadToken(token=>token+1);
-      setSelectedPickupId(current=>current===BULK_UPLOAD_PICKUP_ID||withRegisteredCounts.some(x=>x.pickup_id===current)?current:(withRegisteredCounts[0]?.pickup_id||""));
+      const today = yangonDateKey();
+      setPickupListDay(today);
+      const defaultPickup = recentPickupRequests(withRegisteredCounts, today)[0]?.pickup_id ?? BULK_UPLOAD_PICKUP_ID;
+      setSelectedPickupId(current=>current===BULK_UPLOAD_PICKUP_ID||withRegisteredCounts.some(x=>x.pickup_id===current)?current:defaultPickup);
     }catch(error:any){setMessage(error?.message||"Unable to load Financial V2.");}
     finally{if(!background)setLoading(false);}
   }
@@ -4551,9 +4569,12 @@ export default function DataEntryFinancialV2Page() {
           <div className="flex flex-wrap items-end gap-3">
             <div className="min-w-[320px] flex-1">
               <div className={labelClass}>စစ်ဆေးပြီး Pickup ကို ရွေးချယ်ရန်</div>
-              <select data-pickup-review-select="true" className={inputClass} value={selectedPickupId} onChange={(e)=>setSelectedPickupId(e.target.value)}>
+              <select data-pickup-review-select="true" className={inputClass}
+                value={bulkUploadSelected || recentPickups.some(p=>p.pickup_id===selectedPickupId) ? selectedPickupId : ""}
+                onChange={(e)=>setSelectedPickupId(e.target.value)}>
+                <option value="" disabled hidden>Select a pickup from the last 3 days</option>
                 <option value={BULK_UPLOAD_PICKUP_ID}>Bulk upload · Way ID + Merchant Name</option>
-                {pickups.map(p=>{
+                {recentPickups.map(p=>{
                   const authorized=authorizedParcelCount(p);
                   const registered=positiveInt(p.registered_parcels);
                   const remaining=Math.max(authorized-registered,0);
