@@ -948,6 +948,50 @@ function authorizedCount(pickup: OsBulkPickup) {
   return Math.max(Number(pickup.expected_parcels || 0), Number(pickup.verified_parcels || 0));
 }
 
+export async function downloadRegistrationXlsxTemplate({
+  loadMerchants, pickups = [], sequenceFloorByPickup = {}, defaultPickupDate, tariffs,
+}: {
+  loadMerchants: () => Promise<RegistrationMerchant[]>;
+  pickups?: OsBulkPickup[];
+  sequenceFloorByPickup?: Record<string, number>;
+  defaultPickupDate?: string;
+  tariffs?: DataEntryProviderTariffOption[];
+}) {
+  const [directory,handoffOptions,streets,weightTariffs] = await Promise.all([
+    loadMerchants(),loadRegistrationHandoffOptions().catch(() => undefined),loadRegistrationStreetMaster().catch(() => []), loadRegistrationWeightTariffs().catch(() => []),
+  ]);
+  const allocatedWays: Array<{pickupId:string;sequence:number;wayId:string}>=[];
+  let allocationsAvailable=true;
+  for(let offset=0;offset<pickups.length&&allocationsAvailable;offset+=40){
+    const ids=pickups.slice(offset,offset+40).map(pickup=>pickup.pickup_id);
+    for(let start=0;;start+=1000){
+      const {data,error}=await (supabase as any).from("be_pickup_parcel_verifications")
+        .select("pickup_id,parcel_sequence,delivery_way_id")
+        .in("pickup_id",ids).not("delivery_way_id","is",null)
+        .order("pickup_id").order("parcel_sequence").order("id").range(start,start+999);
+      if(error){allocationsAvailable=false;break;}
+      for(const row of data??[]) allocatedWays.push({pickupId:row.pickup_id,sequence:Number(row.parcel_sequence),wayId:row.delivery_way_id});
+      if(!data||data.length<1000) break;
+    }
+  }
+  const bytes = await registrationXlsx([], {
+    allocatedWays,
+    pickups:pickups.map(pickup=>({
+      id:pickup.pickup_id,date:registrationPickupDate(pickup.pickup_date,pickup.created_at),
+      code:pickup.merchant_code||pickup.merchant_id,name:pickup.merchant_name,floor:sequenceFloorByPickup[pickup.pickup_id]||pickup.registered_parcels||0,
+      consolidated:isConsolidatedBulkPickup(pickup),
+    })),
+    merchants:directory,defaultPickupDate,handoffOptions,streets,tariffs,weightTariffs,
+  });
+  downloadBlob("Britium_Registration_Template_v16.xlsx", new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  return [
+    !weightTariffs.length?"Operational weight tariffs were unavailable for the workbook preview. Use Calculate in the portal.":"",
+    !allocationsAvailable?"Saved Waybill IDs could not be loaded. The portal will confirm IDs on upload.":"",
+    !handoffOptions?"Optional handoff dropdowns are unavailable.":"",
+    !streets.length?"The street master is unavailable. Type the street name in the template.":"",
+  ].filter(Boolean).join(" ");
+}
+
 export default function DataEntryOsBulkImport({ pickups, selectedPickupId, sequenceFloorByPickup = {}, busy = false, open, setOpen, tariffs, onPickupChange, onApply, lookupRecipient, loadMerchants }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const converterInputRef = useRef<HTMLInputElement | null>(null);
@@ -1158,39 +1202,9 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
     setFileBusy(true);
     setMessage("");
     try {
-      const [directory,handoffOptions,streets,weightTariffs] = await Promise.all([
-        loadMerchants(),loadRegistrationHandoffOptions().catch(() => undefined),loadRegistrationStreetMaster().catch(() => []), loadRegistrationWeightTariffs().catch(() => []),
-      ]);
-      const allocatedWays: Array<{pickupId:string;sequence:number;wayId:string}>=[];
-      let allocationsAvailable=true;
-      for(let offset=0;offset<eligiblePickups.length&&allocationsAvailable;offset+=40){
-        const ids=eligiblePickups.slice(offset,offset+40).map(pickup=>pickup.pickup_id);
-        for(let start=0;;start+=1000){
-          const {data,error}=await (supabase as any).from("be_pickup_parcel_verifications")
-            .select("pickup_id,parcel_sequence,delivery_way_id")
-            .in("pickup_id",ids).not("delivery_way_id","is",null)
-            .order("pickup_id").order("parcel_sequence").order("id").range(start,start+999);
-          if(error){allocationsAvailable=false;break;}
-          for(const row of data??[]) allocatedWays.push({pickupId:row.pickup_id,sequence:Number(row.parcel_sequence),wayId:row.delivery_way_id});
-          if(!data||data.length<1000) break;
-        }
-      }
-      const bytes = await registrationXlsx([], {
-        allocatedWays,
-        pickups:eligiblePickups.map(pickup=>({
-          id:pickup.pickup_id,date:registrationPickupDate(pickup.pickup_date,pickup.created_at),
-          code:pickup.merchant_code||pickup.merchant_id,name:pickup.merchant_name,floor:sequenceFloorByPickup[pickup.pickup_id]||pickup.registered_parcels||0,
-          consolidated:isConsolidatedBulkPickup(pickup),
-        })),
-        merchants:directory,defaultPickupDate,handoffOptions,streets,tariffs,weightTariffs,
-      });
-      downloadBlob("Britium_Registration_Template_v16.xlsx", new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
-      if (!handoffOptions || !streets.length || !allocationsAvailable || !weightTariffs.length) setMessage([
-        !weightTariffs.length?"Operational weight tariffs were unavailable for the workbook preview. Use Calculate in the portal.":"",
-        !allocationsAvailable?"Saved Waybill IDs could not be loaded. The portal will confirm IDs on upload.":"",
-        !handoffOptions?"Optional handoff dropdowns are unavailable.":"",
-        !streets.length?"The street master is unavailable. Type the street name in the template.":"",
-      ].filter(Boolean).join(" "));
+      setMessage(await downloadRegistrationXlsxTemplate({
+        loadMerchants, pickups: eligiblePickups, sequenceFloorByPickup, defaultPickupDate, tariffs,
+      }));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "The Excel template could not be created.");
     } finally {
@@ -1315,7 +1329,7 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
                     <label className="rounded-lg border border-[#2b6388] px-2 py-1 text-[10px] text-cyan-50">Batch pickup date
                       <input type="date" className="ml-2 rounded text-black bg-white" value={defaultPickupDate} onChange={event=>setDefaultPickupDate(event.target.value)}/>
                     </label>
-                    <button type="button" onClick={() => void downloadXlsxTemplate()} disabled={fileBusy} className="rounded-lg border border-[#3aa7de]/40 bg-[#12314a] px-3 py-2 text-[10px] font-black text-[#8fd3ff]"><Download size={13} className="mr-1 inline"/>XLSX TEMPLATE</button>
+                    <button type="button" onClick={() => void downloadXlsxTemplate()} disabled={fileBusy} className="rounded-lg border border-[#3aa7de]/40 bg-[#12314a] px-3 py-2 text-[10px] font-black text-[#8fd3ff]"><Download size={13} className="mr-1 inline"/>DOWNLOAD REGISTRATION TEMPLATE</button>
                     <button type="button" onClick={() => void downloadRegistrationMasterData()} disabled={fileBusy} className="rounded-lg border border-[#3aa7de]/40 bg-[#12314a] px-3 py-2 text-[10px] font-black text-[#8fd3ff] disabled:opacity-50"><Download size={13} className="mr-1 inline"/>DOWNLOAD MASTER DATA</button>
                     <button type="button" onClick={downloadCsvTemplate} className="rounded-lg border border-[#3aa7de]/40 bg-[#12314a] px-3 py-2 text-[10px] font-black text-[#8fd3ff]"><Download size={13} className="mr-1 inline"/>CSV TEMPLATE</button>
                     <button type="button" disabled={fileBusy} onClick={() => inputRef.current?.click()} className="rounded-lg bg-[#f6b84b] px-3 py-2 text-[10px] font-black text-[#071521] disabled:opacity-50"><Upload size={13} className="mr-1 inline"/>CHOOSE EXCEL FILE</button><input ref={inputRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={(event) => void parseFile(event.target.files?.[0])}/>
