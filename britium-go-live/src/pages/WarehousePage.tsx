@@ -145,7 +145,7 @@ export default function WarehousePage() {
       if(!archiveResult.error) setHandoffArchive(archiveResult.data || {rows:[],count:0});
     } catch (e: any) {
       setSnapshotLoadError(true);
-      setMessage((e.message || "Failed to load warehouse scan data.") + " — Warehouse counts are unavailable. This does not mean there are zero parcels; check Refresh or contact IT.");
+      setMessage((e.message || "Failed to load warehouse scan data.") + " · Warehouse counts are unavailable. Select Refresh to retry.");
     } finally {
       if(!quiet) setLoading(false);
     }
@@ -400,7 +400,7 @@ export default function WarehousePage() {
   };
 
   const markAllReady = async () => {
-    if (loading || scanBusy.current || !readyWays.length) return;
+    if (loading || snapshotLoadError || scanBusy.current || !readyWays.length) return;
     const deliveryWayIds=[...readyWays];
     if (!window.confirm(
       "Confirm ALL " + deliveryWayIds.length + " received Delivery Way(s) are checked and staged for Wayplan. " +
@@ -803,10 +803,10 @@ export default function WarehousePage() {
 
       {!isFinanceReadOnly && <>
       <section className="mb-4 rounded-xl border border-amber-600/60 bg-amber-950/20 p-4">
-        <h2 className="text-base font-bold text-amber-200">Return Scan Queue ({returnScanRows.length})</h2>
+        <h2 className="text-base font-bold text-amber-200">Return Scan Queue ({snapshotLoadError ? "—" : returnScanRows.length})</h2>
         <p className="mb-2 text-xs text-slate-300">Scan each parcel when it physically arrives back at Warehouse. The main table filters do not affect this queue.</p>
-        {!snapshotLoadError && !returnScanRows.length && <p className="text-sm text-slate-400">No parcels awaiting a Return Scan.</p>}
-        {!!returnScanRows.length && <ul className="max-h-72 divide-y divide-slate-700 overflow-y-auto">
+        {snapshotLoadError ? <p className="text-sm text-amber-200">Return Scan queue unavailable. Refresh Warehouse to load the current queue.</p> : !returnScanRows.length && <p className="text-sm text-slate-400">No parcels awaiting a Return Scan.</p>}
+        {!snapshotLoadError && !!returnScanRows.length && <ul className="max-h-72 divide-y divide-slate-700 overflow-y-auto">
           {returnScanRows.map((row: any) => {
             const id = canonicalDeliveryWayId(row);
             return <li key={id} className="flex flex-wrap items-center justify-between gap-2 py-2">
@@ -823,7 +823,7 @@ export default function WarehousePage() {
           })}
         </ul>}
       </section>
-      {dispatchRequiredRows.length ? (
+      {!snapshotLoadError && dispatchRequiredRows.length ? (
         <section className="mb-4 rounded-xl border border-amber-500 bg-amber-950/20 p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -850,7 +850,7 @@ export default function WarehousePage() {
       ) : (
         <section className="mb-4 rounded-xl border border-slate-800 bg-[#0B2133] p-4">
           <h2 className="font-bold text-slate-200">Wayplan / Supervisor workflow status</h2>
-          <p className="mt-1 text-sm text-slate-300">No parcel is released for Dispatch Scan. Continue with Wayplan creation or wait for Supervisor confirmation.</p>
+          <p className="mt-1 text-sm text-slate-300">{snapshotLoadError ? "Dispatch Scan queue unavailable. Refresh Warehouse to load the current queue." : "No parcel is released for Dispatch Scan. Continue with Wayplan creation or wait for Supervisor confirmation."}</p>
           <p className="mt-1 text-xs text-slate-500">Warehouse Dispatch Scan will appear automatically only after Supervisor releases a created Wayplan as DISPATCH_READY.</p>
         </section>
       )}
@@ -862,7 +862,7 @@ export default function WarehousePage() {
             <p className="mt-1 text-sm text-slate-400">Mark an individual Delivery Way or all received ways ready. The selected D-series Way IDs are handed directly to Wayplan Command and preselected there.</p>
           </div>
           <div className="rounded-xl border border-cyan-500/50 bg-cyan-950/30 px-4 py-3 text-right">
-            <div className="text-2xl font-black text-cyan-300">{Number(stats.ready_for_wayplan || 0)}</div>
+            <div className="text-2xl font-black text-cyan-300">{snapshotLoadError ? "—" : Number(stats.ready_for_wayplan || 0)}</div>
             <div className="text-[11px] font-bold uppercase tracking-wide text-cyan-100">Ready to Create Wayplan</div>
           </div>
         </div>
@@ -870,18 +870,18 @@ export default function WarehousePage() {
         <div className="mb-3 mt-3 flex flex-wrap gap-2">
           <button
             type="button"
-            disabled={loading || !readyWays.length}
+            disabled={loading || snapshotLoadError || !readyWays.length}
             onClick={()=>void markAllReady()}
             className="rounded-lg bg-emerald-400 px-4 py-2 font-black text-emerald-950 shadow-sm hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            Mark ALL ready for Wayplan ({readyWays.length} way{readyWays.length===1?"":"s"})
+            Mark ALL ready for Wayplan ({snapshotLoadError ? "—" : `${readyWays.length} way${readyWays.length===1?"":"s"}`})
           </button>
           <a href="#/wayplan-command" className="rounded-lg bg-blue-600 px-3 py-2">Open Wayplan Command</a>
         </div>
 
         <div className="flex flex-wrap gap-2">
-          {readyWays.map(id => <button key={id} disabled={loading} onClick={()=>void markReady(id)} className="rounded-lg bg-emerald-600 px-3 py-2 font-semibold hover:bg-emerald-500 disabled:opacity-40">Mark ready for Wayplan: {id}</button>)}
-          {!readyWays.length && <span className="text-sm text-slate-500">No newly received Delivery Ways are waiting for readiness confirmation.</span>}
+          {!snapshotLoadError && readyWays.map(id => <button key={id} disabled={loading} onClick={()=>void markReady(id)} className="rounded-lg bg-emerald-600 px-3 py-2 font-semibold hover:bg-emerald-500 disabled:opacity-40">Mark ready for Wayplan: {id}</button>)}
+          {snapshotLoadError ? <span className="text-sm text-amber-200">Wayplan readiness unavailable.</span> : !readyWays.length && <span className="text-sm text-slate-500">No newly received Delivery Ways are waiting for readiness confirmation.</span>}
         </div>
 
         <div className="mt-4 border-t border-slate-700/70 pt-3">
@@ -1168,7 +1168,7 @@ export default function WarehousePage() {
               >
                 Clear
               </button>
-              <span className="shrink-0 rounded-lg bg-slate-900 px-3 py-2 text-xs text-slate-300">{filteredRows.length} / {operationalRows.length} rows</span>
+              <span className="shrink-0 rounded-lg bg-slate-900 px-3 py-2 text-xs text-slate-300">{snapshotLoadError ? (operationalRows.length ? "Last loaded rows" : "Rows unavailable") : `${filteredRows.length} / ${operationalRows.length} rows`}</span>
             </div>
           </div>
         </div>
@@ -1294,7 +1294,7 @@ export default function WarehousePage() {
 
           {!filteredRows.length && (
             <div className="p-10 text-center text-slate-500">
-              No warehouse scan rows.
+              {snapshotLoadError ? "Warehouse scan rows unavailable." : "No warehouse scan rows."}
             </div>
           )}
         </div>
