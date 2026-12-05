@@ -1,0 +1,248 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { supabase } from "@/integrations/supabase/client";
+
+type IncomeBasis = "COMMISSION" | "DELIVERY_SHARE";
+type Way = {
+  delivery_way_id: string;
+  merchant_code: string | null;
+  provider_code: string | null;
+  outcome?: string;
+  cs_revision?: number;
+  cs_evidence_ref?: string | null;
+  handover_manifest_ref?: string | null;
+  cost_ledger_provider?: string | null;
+  pending_cost_mmk?: number | null;
+  ready_for_finance?: boolean;
+  previously_posted?: boolean;
+  expected_cod_mmk: number | null;
+  received_cod_mmk?: number;
+  cod_deduction_mmk?: number;
+  income_basis?: IncomeBasis;
+  commission_mmk?: number | null;
+  delivery_charge_mmk?: number | null;
+  provider_share_mmk?: number | null;
+  britium_income_mmk?: number;
+  settlement_reference?: string;
+  delivery_reference?: string;
+  confirmed_at?: string;
+};
+type Provider = { provider_code: string; display_name: string };
+type Page = { total: number; rows: Way[]; providers?: Provider[]; britium_income_mmk?: number };
+const pageSize = 50;
+const input = "mt-1 block w-full rounded-lg border border-slate-500 bg-[#071827] p-2 text-sm text-white";
+const button = "rounded-lg border border-sky-400/40 bg-[#123149] px-3 py-2 text-sm text-white hover:bg-[#1c4562] disabled:opacity-50";
+const cells = "whitespace-nowrap px-3 py-2";
+const money = (value: number | null | undefined) => value == null ? "—" : Number(value).toLocaleString("en-US", { maximumFractionDigits: 2 });
+const date = (value: string | undefined) => value
+  ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "Asia/Yangon" }).format(new Date(value)) : "—";
+function errorText(error: unknown) {
+  if (!error || typeof error !== "object") return "Unable to complete the Finance request.";
+  if ("code" in error && error.code === "PGRST202") return "Third-party settlement is awaiting database setup.";
+  return "message" in error ? String(error.message) : "Unable to complete the Finance request.";
+}
+// The generated Supabase types predate these migration-backed RPCs.
+const financeClient = supabase as unknown as {
+  rpc(name: string, values: Record<string, unknown>): Promise<{ data: unknown; error: { code: string; message: string } | null }>;
+};
+
+export default function ThirdPartyWaySettlement({
+  language = "en", incomeOnly = false,
+}: { language?: "en" | "my"; incomeOnly?: boolean }) {
+  const t = (en: string, my: string) => language === "my" ? my : en;
+  const [mode, setMode] = useState<"PENDING" | "CONFIRMED">(incomeOnly ? "CONFIRMED" : "PENDING");
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [revision, setRevision] = useState(0);
+  const [page, setPage] = useState<Page | null>(null);
+  const [selected, setSelected] = useState<Way | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError("");
+    void (async () => {
+      try {
+        const { data, error } = await financeClient.rpc("be_finance_third_party_settlements_v1", {
+          p_status: mode, p_search: search || null, p_offset: offset,
+          p_from: mode === "CONFIRMED" ? from || null : null,
+          p_to: mode === "CONFIRMED" ? to || null : null,
+        });
+        if (error) throw error;
+        if (active) setPage(data as Page);
+      } catch (error) {
+        if (active) { setPage(null); setError(errorText(error)); }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, [mode, search, from, to, offset, revision]);
+
+  function switchMode(next: "PENDING" | "CONFIRMED") {
+    if (next === mode) return;
+    setPage(null);
+    setOffset(0);
+    setSelected(null);
+    setMode(next);
+  }
+  function saved(way: string) {
+    setSelected(null);
+    setSuccess(way);
+    setOffset(0);
+    setRevision(current => current + 1);
+  }
+
+  return <section className="space-y-4 rounded-xl border border-slate-600 bg-[#0d253b] p-4 text-white">
+    <h2 className="text-lg font-bold">{incomeOnly
+      ? t("Confirmed Third-Party Britium Income", "အတည်ပြုပြီး ပြင်ပဝန်ဆောင်မှုမှ Britium ဝင်ငွေ")
+      : t("Third-Party Way Settlement", "ပြင်ပဝန်ဆောင်မှု Way ငွေရှင်းခြင်း")}</h2>
+    <p className="text-sm text-slate-300">{incomeOnly
+      ? t("Totals use the Finance confirmation date in Myanmar and include the confirmed Britium share once per Way. COD and estimated charges are excluded.",
+        "မြန်မာစံတော်ချိန် ဘဏ္ဍာရေးအတည်ပြုရက်အလိုက် Way တစ်ခုစီ၏ အတည်ပြုပြီး Britium ဝေစုကို တစ်ကြိမ်သာ တွက်ပါသည်။ COD နှင့် ခန့်မှန်းပို့ဆောင်ခ မပါဝင်ပါ။")
+      : t("Use the provider’s delivery evidence and settlement statement to verify each Way, COD and Britium’s share.",
+        "Provider ၏ ပို့ဆောင်မှုအထောက်အထားနှင့် ငွေရှင်းစာရင်းကို သုံး၍ Way၊ COD နှင့် Britium ဝေစုကို စစ်ပါ။")}</p>
+    {!incomeOnly && <div className="flex flex-wrap gap-2">
+      <button className={button} type="button" aria-pressed={mode === "PENDING"} onClick={() => switchMode("PENDING")}>{t("Pending review","စစ်ဆေးရန်")}</button>
+      <button className={button} type="button" aria-pressed={mode === "CONFIRMED"} onClick={() => switchMode("CONFIRMED")}>{t("Confirmed","အတည်ပြုပြီး")}</button>
+    </div>}
+    <form className="flex flex-wrap items-end gap-3" onSubmit={event => {
+      event.preventDefault(); setOffset(0); setSearch(searchInput.trim()); setSelected(null); setRevision(current => current + 1);
+    }}>
+      <label className="text-sm">{t("Way ID, provider or merchant","Way ID၊ provider သို့မဟုတ် ကုန်သည်")}
+        <input className={input} value={searchInput} onChange={event => setSearchInput(event.target.value)} maxLength={100} />
+      </label>
+      {mode === "CONFIRMED" && <>
+        <label className="text-sm">{t("Confirmed from","အတည်ပြုရက်မှ")}<input className={input} type="date" value={from} max={to || undefined} onChange={event => { setFrom(event.target.value); setOffset(0); }} /></label>
+        <label className="text-sm">{t("Confirmed through","အတည်ပြုရက်အထိ")}<input className={input} type="date" value={to} min={from || undefined} onChange={event => { setTo(event.target.value); setOffset(0); }} /></label>
+      </>}
+      <button className={button} type="submit">{t("Search / Refresh","ရှာရန် / ပြန်တင်ရန်")}</button>
+    </form>
+    {success && <p role="status" className="text-emerald-300">{success} {t("settlement confirmed","ငွေရှင်းမှု အတည်ပြုပြီး")}</p>}
+    {error && <p role="alert" className="text-red-300">{error}</p>}
+    {selected && <ReviewForm key={selected.delivery_way_id} way={selected} providers={page?.providers || []} onCancel={() => setSelected(null)} onSave={saved} />}
+    {loading && <p role="status" className="text-slate-300">{t("Loading Ways…","Way စာရင်း ရယူနေသည်…")}</p>}
+    {!loading && page && <>
+      {mode === "CONFIRMED" && <p className="font-semibold text-emerald-200">{t("Confirmed Britium income","အတည်ပြုပြီး Britium ဝင်ငွေ")} <span className="ml-2">{money(page.britium_income_mmk)} MMK</span></p>}
+      <div className="overflow-x-auto rounded-lg border border-slate-600">
+        <table className="w-full text-left text-sm">
+          <thead className="bg-[#20415b]"><tr>
+            <th className={cells}>Way ID</th><th className={cells}>Provider</th><th className={cells}>{t("Merchant","ကုန်သည်")}</th>
+            <th className={cells}>{t("Expected COD (MMK)","မျှော်မှန်း COD (MMK)")}</th>
+            {mode === "PENDING" ? <>
+              <th className={cells}>{t("Delivery status","ပို့ဆောင်မှုအခြေအနေ")}</th>
+              <th className={cells}>{t("Pending provider cost (MMK)","စိစစ်ဆဲ provider စရိတ် (MMK)")}</th>
+              <th className={cells}>{t("Finance review","ဘဏ္ဍာရေး စစ်ဆေးမှု")}</th>
+            </> : <>
+              <th className={cells}>COD received (MMK)</th><th className={cells}>COD deduction (MMK)</th>
+              <th className={cells}>Commission (MMK)</th><th className={cells}>Delivery charge (MMK)</th>
+              <th className={cells}>Provider share (MMK)</th><th className={cells}>Britium income (MMK)</th>
+              <th className={cells}>Delivery evidence</th><th className={cells}>Settlement reference</th><th className={cells}>Confirmed date</th>
+            </>}
+          </tr></thead>
+          <tbody>{page.rows.map(way => <tr key={way.delivery_way_id} className="border-t border-white/15">
+            <td className={cells}>{way.delivery_way_id}</td><td className={cells}>{way.provider_code || "—"}</td>
+            <td className={cells}>{way.merchant_code || "—"}</td><td className={cells}>{money(way.expected_cod_mmk)}</td>
+            {mode === "PENDING" ? <>
+              <td className={cells}>{way.outcome?.replaceAll("_", " ")}</td>
+              <td className={cells}>{money(way.pending_cost_mmk)} {way.cost_ledger_provider && <span className="text-xs text-slate-400">({way.cost_ledger_provider})</span>}</td>
+              <td className={cells}>{way.ready_for_finance
+                ? <button className={button} type="button" onClick={() => setSelected(way)}>{t("Review Way","Way စစ်ရန်")}</button>
+                : way.previously_posted ? t("Previously posted","စာရင်းသွင်းပြီး") : t("Follow-up required","ဆက်လက်စစ်ဆေးရန်")}</td>
+            </> : <>
+              <td className={cells}>{money(way.received_cod_mmk)}</td><td className={cells}>{money(way.cod_deduction_mmk)}</td>
+              <td className={cells}>{money(way.commission_mmk)}</td><td className={cells}>{money(way.delivery_charge_mmk)}</td>
+              <td className={cells}>{money(way.provider_share_mmk)}</td><td className={cells}>{money(way.britium_income_mmk)}</td>
+              <td className={cells}>{way.delivery_reference}</td><td className={cells}>{way.settlement_reference}</td><td className={cells}>{date(way.confirmed_at)}</td>
+            </>}
+          </tr>)}</tbody>
+        </table>
+        {!page.rows.length && <p className="p-3 text-slate-300">{t("No Ways match.","ကိုက်ညီသော Way မရှိပါ။")}</p>}
+      </div>
+      <div className="flex items-center gap-3">
+        <button type="button" className={button} disabled={!offset} onClick={() => setOffset(n => Math.max(0, n - pageSize))}>{t("Previous","ယခင်")}</button>
+        <span>{page.total ? offset + 1 : 0}–{Math.min(offset + pageSize, page.total)} / {page.total}</span>
+        <button type="button" className={button} disabled={offset + pageSize >= page.total} onClick={() => setOffset(n => n + pageSize)}>{t("Next","နောက်")}</button>
+      </div>
+    </>}
+  </section>;
+}
+
+function ReviewForm({ way, providers, onCancel, onSave }: {
+  way: Way; providers: Provider[]; onCancel: () => void; onSave: (way: string) => void;
+}) {
+  const [basis, setBasis] = useState<IncomeBasis>("DELIVERY_SHARE");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
+  const isDeliveryShare = basis === "DELIVERY_SHARE";
+  const confirmedProvider = way.provider_code?.trim().toUpperCase() || "";
+  const providerMismatch = way.cost_ledger_provider && way.cost_ledger_provider.toUpperCase() !== confirmedProvider;
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const values = new FormData(event.currentTarget);
+    const text = (name: string) => String(values.get(name) ?? "").trim();
+    const amount = (name: string) => text(name) === "" ? null : Number(text(name));
+    setBusy(true);
+    setError("");
+    try {
+      const { error } = await financeClient.rpc("be_finance_confirm_third_party_way_v1", {
+        p_way_id: way.delivery_way_id, p_cs_revision: way.cs_revision, p_expected_cod_mmk: way.expected_cod_mmk,
+        p_provider_code: text("provider"), p_delivery_reference: text("delivery_reference"),
+        p_settlement_reference: text("settlement_reference"), p_received_cod_mmk: amount("received"),
+        p_cod_deduction_mmk: amount("deduction"), p_deduction_note: text("note") || null,
+        p_income_basis: basis, p_commission_mmk: isDeliveryShare ? null : amount("commission"),
+        p_delivery_charge_mmk: isDeliveryShare ? amount("charge") : null,
+        p_provider_share_mmk: isDeliveryShare ? amount("share") : null,
+      });
+      if (error) throw error;
+      onSave(way.delivery_way_id);
+    } catch (error) { setError(errorText(error)); }
+    finally { setBusy(false); }
+  }
+
+  const amountField = (name: string, label: string, defaultValue?: string) =>
+    <label className="text-sm" key={name}>{label}<input className={input} name={name} type="number" min="0" step="0.01" required defaultValue={defaultValue} /></label>;
+
+  return <form className="space-y-3 rounded-lg border border-sky-400/40 bg-[#102f49] p-4" onSubmit={submit} aria-label={"Finance settlement for " + way.delivery_way_id}>
+    <h3 ref={heading} tabIndex={-1} className="font-semibold">Confirm {way.delivery_way_id}</h3>
+    <p className="text-sm">Expected COD {money(way.expected_cod_mmk)} MMK. Use the posted receipt or statement amount.</p>
+    {way.handover_manifest_ref && <p className="text-sm">Warehouse manifest {way.handover_manifest_ref}</p>}
+    {providerMismatch && <p className="text-sm text-amber-200">Provider ledger lists {way.cost_ledger_provider}. Check this against the delivery evidence and settlement statement.</p>}
+    <div className="grid gap-3 md:grid-cols-3">
+      <label className="text-sm">Verified provider
+        <select className={input} name="provider" required defaultValue={providers.some(p => p.provider_code === confirmedProvider) ? confirmedProvider : ""}>
+          <option value="">Select provider</option>{providers.map(p => <option key={p.provider_code} value={p.provider_code}>{p.display_name}</option>)}
+        </select>
+      </label>
+      <label className="text-sm">Delivery evidence reference<input className={input} name="delivery_reference" required minLength={3} maxLength={500} defaultValue={way.cs_evidence_ref || ""} /></label>
+      <label className="text-sm">Finance receipt or settlement reference<input className={input} name="settlement_reference" required minLength={3} maxLength={500} /></label>
+      {amountField("received", "COD actually received (MMK)")}
+      {amountField("deduction", "Documented deduction from COD (MMK)", "0")}
+      <label className="text-sm">Deduction explanation<input className={input} name="note" maxLength={1000} /></label>
+      <label className="text-sm">Britium income basis
+        <select className={input} value={basis} onChange={event => setBasis(event.target.value as IncomeBasis)}>
+          <option value="DELIVERY_SHARE">Delivery charge less provider share</option><option value="COMMISSION">Commission earned by Britium</option>
+        </select>
+      </label>
+      {isDeliveryShare ? <>
+        {amountField("charge", "Verified delivery charge (MMK)")}
+        {amountField("share", "Verified provider share (MMK)")}
+      </> : amountField("commission", "Verified Britium commission (MMK)")}
+    </div>
+    <label className="flex gap-2 text-sm"><input type="checkbox" required />I verified delivery, the COD reconciliation and Britium’s income against the supporting evidence.</label>
+    {error && <p role="alert" className="text-red-300">{error}</p>}
+    <div className="flex gap-2">
+      <button className={button} type="submit" disabled={busy}>{busy ? "Confirming…" : "Confirm settlement and income"}</button>
+      <button className={button} type="button" disabled={busy} onClick={onCancel}>Cancel</button>
+    </div>
+  </form>;
+}
