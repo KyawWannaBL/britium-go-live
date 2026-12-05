@@ -13,13 +13,15 @@ import DailyCashierSettlementPanel from "@/components/finance/DailyCashierSettle
 import FinanceSettlementDayEvents from "@/components/finance/FinanceSettlementDayEvents";
 import ParcelPhotoGallery from "@/components/parcel/ParcelPhotoGallery";
 import DeliveryIncomeReport from "@/components/finance/DeliveryIncomeReport";
+import ThirdPartyWaySettlement from "@/components/finance/ThirdPartyWaySettlement";
 
 const sections=[
  {id:"overview",label:"Overview",mm:"ခြုံငုံကြည့်ရှုမှု",icon:LayoutDashboard,color:"#38bdf8",description:"See today's money, Wayplans and live field-collection health.",action:"Review live position"},
  {id:"cashier",label:"Cashier Intake",mm:"ငွေလက်ခံမှတ်တမ်း",icon:WalletCards,color:"#34d399",description:"Register verified cash receipts and compare each Way ID with Data Entry.",action:"Record actual receipt"},
  {id:"field",label:"Field Settlement",mm:"တာဝန်ကျဝန်ထမ်း ငွေရှင်း",icon:ClipboardCheck,color:"#fbbf24",description:"Review Wayplan team signatures and complete authorized settlement.",action:"Sign and clear"},
  {id:"cod",label:"COD Review",mm:"COD စိစစ်ခြင်း",icon:FileCheck2,color:"#a78bfa",description:"Filter the Way-level COD queue, resolve exceptions and export selected rows.",action:"Review Way-level COD"},
- {id:"income",label:"Delivery Income & GP",mm:"ပို့ဆောင်မှုဝင်ငွေ / အကြမ်းအမြတ်",icon:TrendingUp,color:"#2dd4bf",description:"Separate COD, item value, delivery income and pending third-party / gate costs with sortable exports.",action:"Review income and costs"},
+ {id:"third-party",label:"Third-Party Settlement",mm:"ပြင်ပဝန်ဆောင်မှု ငွေရှင်း",icon:WalletCards,color:"#67e8f9",description:"Confirm delivery, COD remittance and Britium’s share by Way ID.",action:"Review third-party Ways"},
+ {id:"income",label:"Delivery Income & GP",mm:"ပို့ဆောင်မှုဝင်ငွေ / အကြမ်းအမြတ်",icon:TrendingUp,color:"#2dd4bf",description:"Review confirmed third-party income, delivery projections and pending costs.",action:"Review income and costs"},
  {id:"reports",label:"Reports & Audit",mm:"အစီရင်ခံစာများ",icon:FileBarChart2,color:"#67e8f9",description:"Choose report basis, timeline, worker and exception; generate Excel or PDF.",action:"Generate filtered report"},
  {id:"branches",label:"Branch Finance",mm:"ရုံးခွဲ ငွေကြေး",icon:Building2,color:"#fb923c",description:"Inspect branch cash reports, exceptions and approvals.",action:"Inspect branch position"},
  {id:"photos",label:"Parcel Photos",mm:"ပါဆယ်ဓာတ်ပုံများ",icon:Camera,color:"#38bdf8",description:"Review pickup photos and delivery proof by Way ID or merchant.",action:"Review parcel evidence"},
@@ -32,7 +34,8 @@ const guidance:Record<FinanceTab,{headline:string;steps:string[];note:string}>={
  cashier:{headline:"Record real cash custody",steps:["Filter by Myanmar business date and worker","Select an original Way ID and verify the assigned team","Enter actual MMK, payment type and independent receipt reference","Review the difference and register the cashier entry"],note:"A cashier receipt never automatically marks COD SETTLED or the parcel DELIVERED."},
  field:{headline:"Finish accountable team settlement",steps:["Choose the settlement date","Check Rider / Driver / Helper electronic signatures","Enter the Finance signer and sign","Clear only when every required check passes"],note:"Settlement clearance is a controlled operation; it cannot substitute for physical delivery proof."},
  cod:{headline:"Resolve Way-level COD discrepancies",steps:["Filter the COD queue by status, merchant or Way ID","Compare expected collection, recorded payment and evidence","Use Finance Review only with authorized evidence","Export the filtered queue as PDF or Excel"],note:"Exports represent the currently loaded and filtered COD queue; confirm the count before using."},
- income:{headline:"Review verified revenue and pending costs",steps:["Filter registration dates, merchant, service and provisional provider route","Separate COD and item value from Britium delivery revenue projection","Review missing provider and gate invoices before approving COGS or GP","Export the filtered Excel or PDF management report"],note:"Unverified cost is not zero COGS. No GP is presented until evidence is reconciled."},
+ "third-party":{headline:"Verify third-party settlements",steps:["Find the Delivery Way ID and check delivery evidence","Reconcile COD with the provider statement or receipt","Confirm Britium’s commission or delivery-charge share"],note:"Confirmed shares are included in Delivery Income & GP."},
+ income:{headline:"Review verified revenue and pending costs",steps:["Trace confirmed third-party income by Finance confirmation date","Filter projections by registration dates, merchant and provider","Export the filtered Excel or PDF management report"],note:"Confirmed provider income and projections use separate totals."},
  reports:{headline:"Select the correct accounting date",steps:["Use the Finance SETTLED date report for actual settlement posting days","Use the Cashier / Wayplan report for dispatch-day accountability","Set From and Through dates, then worker and discrepancy filters","Export Excel or open PDF / Print"],note:"These date bases are deliberately separate; matching the wrong dates can create false discrepancies."},
  branches:{headline:"Inspect branch finance independently",steps:["Choose the operating branch","Check reported cash and outstanding expenses","Review funding and approvals","Record unresolved differences with supporting evidence"],note:"A branch report is not a replacement for central COD reconciliation."},
  photos:{headline:"Find a parcel photo",steps:["Filter by photo date, merchant or Way ID","Open a photo to review or download it"],note:""},
@@ -194,6 +197,7 @@ export default function FinancePortalPage(){
     {active==="cashier"&&<DailyCashierSettlementPanel mode="finance"/>}
     {active==="field"&&<FinancePortalLivePage section="wayplans"/>}
     {active==="cod"&&<FinancePortalLivePage section="cod"/>}
+    {active==="third-party"&&<ThirdPartyWaySettlement language={language}/>}
     {active==="income"&&<DeliveryIncomeReport language={language}/>}
     {active==="reports"&&<div className="space-y-5"><FinanceSettlementDayEvents/><DailyCashierSettlementPanel mode="finance" readOnly/></div>}
     {active==="branches"&&<BranchFinanceOversight/>}

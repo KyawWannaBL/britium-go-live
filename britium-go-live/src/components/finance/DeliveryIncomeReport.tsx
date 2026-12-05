@@ -2,6 +2,7 @@ import {useCallback,useEffect,useMemo,useState} from "react";
 import {supabase} from "@/integrations/supabase/client";
 import {exportFinanceExcel,printFinancePdf,type FinanceReport} from "@/lib/financeReportExports";
 import PotentialIncomeGap from "./PotentialIncomeGap";
+import ThirdPartyWaySettlement from "./ThirdPartyWaySettlement";
 
 type Row={
  delivery_way_id:string; merchant_id:string|null; created_at:string|null;
@@ -95,6 +96,7 @@ export default function DeliveryIncomeReport({language="en"}:{language?:"en"|"my
  const button="rounded-lg border border-slate-500/40 bg-[#123149] px-3 py-2 text-xs font-semibold text-white hover:bg-[#1c4562] disabled:cursor-not-allowed disabled:opacity-40";
  const input="mt-1 w-full min-w-[135px] rounded-lg border border-slate-500 bg-[#071827] p-2 text-sm text-white";
  return <section className="space-y-4 text-white" data-finance-delivery-income="true">
+  <ThirdPartyWaySettlement incomeOnly language={language}/>
   <div className="rounded-xl border border-teal-400/30 bg-[#0d3040] p-4">
    <h2 className="text-lg font-bold">{t("Delivery Income & Gross Profit","ပို့ဆောင်မှုဝင်ငွေနှင့် အကြမ်းအမြတ်")}</h2>
    <p className="mt-2 text-xs leading-relaxed text-slate-300">{t("Source-backed waybill report. COD and item value are shown separately from Britium delivery revenue. Verified third-party and gate costs are not yet available at waybill level; COGS and GP remain pending rather than shown as misleading zero.","Way ID အလိုက် မူရင်းစာရင်းအခြေပြု အစီရင်ခံစာဖြစ်သည်။ COD နှင့် ပစ္စည်းတန်ဖိုးကို ပို့ဆောင်ခဝင်ငွေနှင့် သီးခြားဖော်ပြပါသည်။ Third-party နှင့် ဂိတ်ချ ကုန်ကျစရိတ် အတည်မပြုရသေးပါက COGS/GP ကို သုညဟု မပြဘဲ စစ်ဆေးဆဲဟု ဖော်ပြသည်။")}</p>
