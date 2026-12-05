@@ -309,6 +309,18 @@ try {
   assert.throws(() => parseUploadMatrix(readMatrix(new TextEncoder().encode(registrationCsv([])), true), true), /template is empty/);
   assert.equal(parseUploadMatrix(registrationMatrix(Array(500).fill(fixture))).rows.length, 500);
   assert.throws(() => parseUploadMatrix(registrationMatrix(Array(501).fill(fixture))), /no more than 500/);
+  const unusedSlot = {
+    pickupDate:"2026-12-01",merchantId:"GRS",merchantName:"GRS Express",pickupId:"No authorized pickup",
+    officialWayId:"Assigned on save",handoffStationName:"Select highway bus stop if needed",
+    serviceProvider:"BRITIUM",merchantTier:"STANDARD",standardDeliveryCharge:4000,
+  };
+  const partiallyFilled = parseUploadMatrix(registrationMatrix([
+    unusedSlot,fixture,{...unusedSlot,recipientPhone:"09123456789"},
+    {...unusedSlot,paymentType:"EXACT_COLLECTION_AMOUNT",collectionOverride:0},...Array(496).fill(unusedSlot),
+  ]));
+  assert.deepEqual(partiallyFilled.rows.map(row=>row.sourceRowNumber),[3,4,5]);
+  assert.equal(partiallyFilled.rows[1].completionStatus,"PARTIAL");
+  assert.equal(partiallyFilled.rows[2].exactCollection,0);
   assert.throws(() => parseUploadMatrix(registrationMatrix([{ ...fixture, exactCollection: "bad" }])), /whole MMK/);
 
   const legacyHeaders = [
@@ -376,6 +388,36 @@ try {
   assert.match(buildOsImportPlan(pending,[datedPickup,{...datedPickup,pickup_id:"P1201-GRS-002"}]).issues[0],/More than one/);
   assert.match(buildOsImportPlan([{...pending[0],pickupDate:"2026-12-02",requestedPickupId:datedPickup.pickup_id}],[datedPickup]).issues[0],/Pickup date does not match/);
   assert.match(buildOsImportPlan([{...pending[0],wayId:datedPickup.pickup_id+"-004",requestedPickupId:"other"}],[datedPickup]).issues[0],/different pickups/);
+  const otherPickup = {pickup_id:"P1205-EXA-126",merchant_code:"EXA",pickup_date:"2026-12-05",expected_parcels:122};
+  const matchingPickup = {pickup_id:"P1205-EXB-016",merchant_code:"EXB",created_at:"2026-12-04T18:00:00Z",expected_parcels:11};
+  const merchantRow = {...pending[0],wayId:"",sourceWayId:"",officialWayId:"",requestedPickupId:"",pickupDate:"2026-12-05",merchantName:"Example Cosmetics",merchantId:"EXB"};
+  const wrongTarget = buildOsImportPlan([merchantRow],[otherPickup,matchingPickup],{},otherPickup.pickup_id);
+  assert.deepEqual(wrongTarget.batches,[]);
+  assert.equal(wrongTarget.previewRows[0].matchedPickupId,"");
+  assert.match(wrongTarget.issues[0],/Example Cosmetics does not belong to pickup P1205-EXA-126.*Select P1205-EXB-016/);
+  assert.match(buildOsImportPlan([merchantRow],[otherPickup]).issues[0],/No eligible pickup matches Example Cosmetics on 2026-12-05/);
+  assert.equal(buildOsImportPlan([merchantRow],[otherPickup,matchingPickup]).previewRows[0].matchedPickupId,matchingPickup.pickup_id);
+  const unmatchedRow = {...merchantRow,sourceRowNumber:merchantRow.sourceRowNumber+1,merchantName:"GRS Express",merchantId:"GRS"};
+  const mixedResults = buildOsImportPlan([merchantRow,unmatchedRow],[otherPickup,matchingPickup]);
+  assert.deepEqual(mixedResults.batches.flatMap(batch=>batch.rows.map(row=>row.sourceRowNumber)),[merchantRow.sourceRowNumber]);
+  assert.match(mixedResults.issues[0],/No eligible pickup matches GRS Express on 2026-12-05/);
+  const chosenPickup = buildOsImportPlan([{...merchantRow,pickupDate:""}],[otherPickup,matchingPickup],{[matchingPickup.pickup_id]:3},matchingPickup.pickup_id);
+  assert.equal(chosenPickup.batches[0].rows[0].targetSequence,4);
+  assert.match(buildOsImportPlan([{...merchantRow,wayId:matchingPickup.pickup_id+"-003"}],[matchingPickup],{[matchingPickup.pickup_id]:3},matchingPickup.pickup_id).issues[0],/earlier upload/);
+  const withDeliveryReference = {...merchantRow,wayId:"D1205-EXB-014"};
+  assert.equal(buildOsImportPlan([withDeliveryReference],[otherPickup,matchingPickup]).previewRows[0].matchedPickupId,matchingPickup.pickup_id);
+  assert.match(buildOsImportPlan([{...withDeliveryReference,wayId:"D1204-EXB-014"}],[matchingPickup]).issues[0],/Delivery Way ID date/);
+  const duplicate = buildOsImportPlan([withDeliveryReference,{...withDeliveryReference,sourceRowNumber:withDeliveryReference.sourceRowNumber+1}],[matchingPickup],{},matchingPickup.pickup_id);
+  assert.match(duplicate.issues[0],/Duplicate parcel reference D1205-EXB-014/);
+  assert.equal(duplicate.previewRows[1].matchedPickupId,"");
+  const consolidatedPickup = {pickup_id:"P1205-BBB-017",merchant_code:"BBB",pickup_date:"2026-12-05",expected_parcels:11};
+  const legacyConsolidated = buildOsImportPlan([{...withDeliveryReference,pickupDate:""}],[consolidatedPickup],{[consolidatedPickup.pickup_id]:3});
+  assert.equal(legacyConsolidated.previewRows[0].matchedPickupId,consolidatedPickup.pickup_id);
+  assert.equal(legacyConsolidated.batches[0].rows[0].targetSequence,4);
+  const partial = {...pending[0],recipientName:"",deliveryAddress:"",ward:"",postalCode:"",actualWeight:"",requireWardPostal:true};
+  const afterHistory = await enrichImportRecipients([partial],async()=>matches);
+  assert.match(afterHistory.rows[0].issues.join(";"),/Ward \/ Village Tract is required/);
+  assert.match(afterHistory.rows[0].issues.join(";"),/Actual weight must be greater than zero/);
   assert.equal(parseUploadMatrix(registrationMatrix([fixture,{serial:2}])).rows.length,1);
   const master=[{code:"GRS",name:"GRS Express"},{code:"PRE",name:"Premier"}];
   const verified=validateRegistrationIdentities([{...pending[0],sourceWayId:"D1201-GRS-0004"}],master);
