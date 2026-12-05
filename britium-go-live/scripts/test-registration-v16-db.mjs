@@ -22,7 +22,12 @@ try {
       (2,'Insein','YGN','STANDARD',9000,3,500,'ACTIVE',current_date+1,null);
     create function be_business_date() returns date language sql as $$select current_date$$;
     create function be_data_entry_require_access_v57(text,boolean) returns jsonb language sql as $$select '{}'::jsonb$$;
-    create function be_normalize_prepaid_input(jsonb) returns jsonb language sql as $$select $1$$;
+    create function be_normalize_prepaid_input(jsonb) returns jsonb language sql as $$
+      select case when $1->>'amount_entry_type'='DELIVERY_CHARGE_ONLY' and nullif($1->>'delivery_charges','') is null
+        then $1||jsonb_build_object('amount_entry_type','EXACT_COLLECTION_AMOUNT','merchant_stated_total_amount',0)
+        when $1->>'amount_entry_type'='ITEM_PRICE_PLUS_DECLARED_DELIVERY' and nullif($1->>'delivery_charges','') is null
+        then $1||jsonb_build_object('delivery_charges',0,'prepaid_delivery',true) else $1 end
+    $$;
     create function be_data_entry_financial_v2_calculate_v21_legacy(jsonb) returns jsonb language sql as $$
       with x as (select ceil(($1->>'weight_kg')::numeric) kg,coalesce(($1->>'delivery_charges')::int,0) fee,
         coalesce(($1->>'cbm_surcharge')::int,0) cbm) select jsonb_build_object('ok',true,'data',jsonb_build_object(
@@ -33,6 +38,7 @@ try {
     $$;
   `);
   await db.exec(readFileSync(new URL('../supabase/migrations/20261205040000_registration_v16_upload_sync.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261205040100_registration_v16_preserve_blank_delivery.sql', import.meta.url), 'utf8'));
   const select = async (sql, parameters = []) => (await db.query(sql, parameters)).rows[0].result;
   const quote = input => select('select be_data_entry_financial_v2_calculate($1::jsonb) result',[JSON.stringify(input)]);
   const input = {merchant_id:'BBB',source_merchant_name:'Thaw Thaw Textile',amount_entry_type:'DELIVERY_CHARGE_ONLY',
@@ -44,6 +50,10 @@ try {
   assert.equal(first.chargeable_weight_kg,20);
   assert.equal(first.registration_published_base_mmk,4000);
   assert.equal(first.cod_amount,17500);
+  const itemQuote = (await quote({...input,amount_entry_type:'ITEM_PRICE_PLUS_DECLARED_DELIVERY',item_price:1000})).data;
+  assert.equal(itemQuote.registration_published_base_mmk,4000);
+  const explicitZero = (await quote({...input,delivery_charges:0})).data;
+  assert.equal(explicitZero.registration_published_base_mmk,undefined);
   assert.equal(first.cbm,0);
   assert.equal(first.resolved_merchant,'TTT');
   assert.equal((await quote({...input, amount_entry_type:'EXACT_COLLECTION_AMOUNT',merchant_stated_total_amount:0})).data.cod_amount,0);
