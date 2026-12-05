@@ -8,16 +8,19 @@ import RegistrationLocationCombobox from "@/components/workflow/RegistrationLoca
 import { findLocationChoice, regionChoices, townshipChoices, wardsForTownship } from "@/lib/dataEntryLocationChoices";
 import { lookupRegistrationRecipient, joinRegistrationPhones, parseRegistrationPhones, primaryRegistrationPhone } from "@/lib/dataEntryRecipientHistory";
 import {
+  alignedRegistrationSheet,
   downloadRegistrationBlob,
   MAX_REGISTRATION_UPLOAD_ROWS,
   REGISTRATION_AMOUNT_TYPES as AMOUNT_TYPES,
   REGISTRATION_SERVICES,
   REGISTRATION_TIERS,
   registrationCsv,
+  registrationMatrix,
   registrationPickupDate,
   type RegistrationMerchant,
   registrationXlsx,
   spreadsheetCsv,
+  writeAlignedRegistrationXlsx,
   type RegistrationCells,
 } from "@/lib/dataEntryRegistrationSpreadsheet";
 import ParcelPhotoGallery from "@/components/parcel/ParcelPhotoGallery";
@@ -3886,6 +3889,50 @@ export default function DataEntryFinancialV2Page() {
 
       const XLSX:any=await import("xlsx");
       const workbook=XLSX.utils.book_new();
+      const directory = await loadRegistrationMerchants().catch(() => [] as RegistrationMerchant[]);
+      const merchantNames = new Map(directory.map(({code,name}) => [code,name]));
+      const pickupById = new Map(pickups.map(pickup => [pickup.pickup_id,pickup]));
+      const alignedRows: RegistrationCells[] = records.map((row,index)=>{
+        const quote=row.financial_quote??{};
+        const pricing=readRegistrationPricingAudit(text(row.remark ?? row.remarks));
+        const inputs=pricing?.original.inputs;
+        const parts=row.registration_address_parts??{};
+        const handoff=row.registration_handoff??{};
+        const pickup=pickupById.get(text(row.pickup_id));
+        const date=registrationPickupDate(text(pickup?.pickup_date ?? row.pickup_date ?? quote.pickup_date));
+        const [year,month,day]=date?date.split("-").map(Number):[];
+        const merchantId=registrationMerchantCode(text(quote.source_merchant_code || row.merchant_id)) || text(row.merchant_id);
+        const official=text(row.delivery_way_id), stored=text(row.way_id);
+        const sequence=positiveInt(row.parcel_sequence);
+        return {
+          serial:index+1,pickupYear:year,pickupMonth:month,pickupDay:day,pickupDate:date,
+          merchantId,merchantName:text(quote.source_merchant_name || merchantNames.get(merchantId)
+            || (pickup?.merchant_id===merchantId ? pickup?.merchant_name : "")),
+          pickupId:text(row.pickup_id),officialWayId:official,
+          sourceWayId:text(quote.source_way_id || quote.source_waybill_no),
+          recipientName:text(row.recipient_name),recipientPhone:joinRegistrationPhones(text(row.contact_no_1),text(row.contact_no_2)),
+          city:text(row.region_state || row.city),townshipProvider:text(row.township),
+          ward:text(parts.ward || quote.source_ward),postalCode:text(parts.postalCode || quote.source_postal_code),
+          streetName:text(parts.streetName),houseNumber:text(parts.houseNumber),addressRemarks:text(parts.addressRemarks),
+          deliveryAddress:text(row.recipient_address),serviceProvider:text(quote.service_provider_code),
+          handoffStationCode:text(row.handoff_station_code || quote.handoff_station_code),
+          handoffStationName:text(row.handoff_station_name || quote.handoff_station_name),
+          serviceType:text(row.service_type || quote.service_type),merchantTier:text(row.customer_tier).toUpperCase(),
+          paymentType:text(row.amount_entry_type),actualWeight:row.weight_kg,
+          lengthCm:inputs?.lengthCm,widthCm:inputs?.widthCm,heightCm:inputs?.heightCm,packageCount:inputs?.packageCount,
+          volumeCbm:pricing?.original.details?.volume,volumetricWeight:pricing?.original.details?.volumetricWeight,
+          billableWeight:row.chargeable_weight_kg,itemPrice:row.item_price,osSetPrice:pricing?.original.delivery,
+          standardDeliveryCharge:row.base_tariff,cbmSurcharge:row.cbm_surcharge,weightSurcharge:row.weight_surcharge,
+          otherSurcharge:row.other_surcharge,collectionOverride:row.cod_amount,remarks:pricing?.remarks??text(row.remark),
+          handoffProvider:text(handoff.provider),receivingSite:text(handoff.site),originBranch:text(handoff.branch),
+          idStatus:official && stored ? official===stored?"Stored Way IDs agree":"Review stored Way IDs" : "",
+          wayId:sequence && row.pickup_id ? canonicalWayId(text(row.pickup_id),sequence) : "",
+        };
+      });
+      const auditRows=records.map(row=>[row.saved_at,row.parcel_sequence,row.way_id,row.merchant_id,row.delivery_charges,
+        row.effective_declared_delivery_charge,row.merchant_stated_total_amount,row.actual_collect,row.merchant_final_settlement_amount,
+        row.financial_validation_status,row.parcel_status,row.finance_status]);
+      XLSX.utils.book_append_sheet(workbook,alignedRegistrationSheet(XLSX,registrationMatrix(alignedRows),auditRows),"Aligned Registration");
       const worksheet=XLSX.utils.json_to_sheet(exportRows);
       const keys=Object.keys(exportRows[0]||{});
       worksheet["!cols"]=keys.map((key)=>{
@@ -3910,14 +3957,16 @@ export default function DataEntryFinancialV2Page() {
         {Field:"To",Value:downloadTo||"Latest available"},
         {Field:"Scope",Value:downloadScope==="CURRENT_PICKUP"?("Current pickup: "+selectedPickupId):"All accessible Data Entry registrations"},
         {Field:"Timeline Field",Value:"saved_at (Data Entry registration saved time)"},
-        {Field:"Workbook Detail",Value:"Friendly operational sheet plus every accessible stored field"},
+        {Field:"Workbook Detail",Value:"Aligned Registration opens first, followed by the detailed report and stored fields."},
         {Field:"Record Count",Value:records.length},
       ];
       const summarySheet=XLSX.utils.json_to_sheet(summaryRows);
       summarySheet["!cols"]=[{wch:22},{wch:48}];
       XLSX.utils.book_append_sheet(workbook,summarySheet,"Export Summary");
 
-      XLSX.writeFile(workbook,filename+".xlsx",{compression:true});
+      downloadRegistrationBlob(filename+".xlsx",new Blob([writeAlignedRegistrationXlsx(XLSX,workbook)],{
+        type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      }));
       setDownloadMessage("Downloaded "+records.length.toLocaleString("en-US")+" Data Entry registration record(s).");
     }catch(error:any){
       setDownloadMessage(error?.message||"Unable to download Data Entry registration information.");

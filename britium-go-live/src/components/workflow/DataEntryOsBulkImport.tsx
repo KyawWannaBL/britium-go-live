@@ -14,6 +14,7 @@ import {
   MAX_REGISTRATION_UPLOAD_ROWS,
   REGISTRATION_AMOUNT_TYPES,
   REGISTRATION_COLUMNS,
+  REGISTRATION_AUDIT_HEADERS,
   LEGACY_REGISTRATION_COLUMNS,
   REGISTRATION_SERVICES,
   REGISTRATION_PROVIDERS,
@@ -876,8 +877,14 @@ export function parseOsImportMatrix(matrix: unknown[][], csv = false, defaultPic
 
 // Accept warehouse inventory directly, while retaining the standard template parser.
 export function parseUploadMatrix(matrix: unknown[][], csv = false, defaultPickupDate = "") {
-  if (matrix.slice(0, 25).some((row) => row.some((value) => normalized(value) === "registration saved time"))) {
-    throw new Error("This is a saved registration report. Use the pickup draft download for edits and re-upload.");
+  const savedHeader = matrix.slice(0,25).findIndex(row => row.some(value => normalized(value) === "registration saved time"));
+  if (savedHeader >= 0) {
+    const auditHeaders = new Set(REGISTRATION_AUDIT_HEADERS.map(normalized));
+    const auditColumns = matrix[savedHeader].flatMap((header,index) => auditHeaders.has(normalized(header)) ? [index] : []);
+    if (!matrix[savedHeader].includes(registrationHeaders.get("standardDeliveryCharge"))
+      || matrix.slice(savedHeader + 1).some(row => auditColumns.some(index => clean(row[index])))) {
+      throw new Error("This is a saved registration report. Use the pickup draft download for edits and re-upload.");
+    }
   }
   if (matrix.slice(0, 25).some((row) => row.some(value => value === registrationHeaders.get("exactCollection") || identifyColumn(value) === "standardDeliveryCharge"))) {
     return { ...parseOsImportMatrix(matrix, csv, defaultPickupDate), convertedInventory: false };

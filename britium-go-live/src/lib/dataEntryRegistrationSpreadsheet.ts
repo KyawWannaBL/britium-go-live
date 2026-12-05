@@ -146,6 +146,82 @@ export function registrationMatrix(rows: RegistrationCells[]) {
   ];
 }
 
+export const REGISTRATION_AUDIT_HEADERS = [
+  "Registration Saved Time", "Saved Parcel Sequence", "Stored Way ID", "Recorded Merchant ID",
+  "Saved Delivery Charges", "Effective Declared Delivery Charge", "Saved Exact Collection Amount",
+  "Actual Collect", "Merchant Final Settlement", "Financial Validation", "Parcel Status", "Finance Status",
+] as const;
+
+export function alignedRegistrationSheet(
+  xlsx: typeof import("xlsx"), matrix: Cell[][], auditRows: Cell[][] = [],
+) {
+  const [headers, ...rows] = matrix;
+  const sheet = xlsx.utils.aoa_to_sheet([
+    [...headers, ...REGISTRATION_AUDIT_HEADERS],
+    ...rows.map((row, index) => [...row, ...(auditRows[index] ?? Array(REGISTRATION_AUDIT_HEADERS.length).fill(""))]),
+  ]);
+  sheet["!cols"] = [...headers, ...REGISTRATION_AUDIT_HEADERS].map((_, index) => ({
+    width: index === 3 ? 15 : index === 19 ? 52 : index >= 46 && index <= 49 ? 32 : 25,
+  }));
+  formatRegistrationAmounts(sheet, rows.length + 1);
+  return sheet;
+}
+
+function formatRegistrationAmounts(sheet: import("xlsx").WorkSheet, lastRow: number) {
+  for (let row = 2; row <= lastRow; row++) {
+    for (const col of ["AI", "AJ", "AK", "AL", "AM", "AN", "AO", "AZ", "BA", "BB", "BC", "BD"]) {
+      const cell = sheet[col + row];
+      if (cell && (cell.t === "n" || cell.f)) cell.z = "#,##0";
+    }
+    if (sheet["AV" + row]) sheet["AV" + row].z = "@";
+  }
+}
+
+type RegistrationCfb = NonNullable<typeof import("xlsx")["CFB"]>;
+type RegistrationArchive = ReturnType<RegistrationCfb["read"]>;
+
+function styleAlignedRegistration(cfb: RegistrationCfb, archive: RegistrationArchive) {
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  const style = cfb.find(archive, "/xl/styles.xml");
+  const sheet = cfb.find(archive, "/xl/worksheets/sheet1.xml");
+  if (!style || !sheet) throw new Error("Registration workbook is missing its layout.");
+  let styleXml = decoder.decode(style.content);
+  styleXml = styleXml.replace(/(<fonts count="\d+">)<font>[\s\S]*?<\/font>/,
+    '$1<font><sz val="11"/><name val="Carlito"/><family val="2"/></font>');
+  function append(tag: string, element: (index: number) => string) {
+    const pattern = new RegExp(`(<${tag} count=")(\\d+)(">)([\\s\\S]*?)(</${tag}>)`);
+    const index = Number(styleXml.match(pattern)?.[2]);
+    if (!Number.isInteger(index)) throw new Error("Invalid registration workbook styles.");
+    styleXml = styleXml.replace(pattern, (_match, open, _count, end, items, close) =>
+      open + (index + 1) + end + items + element(index) + close);
+    return index;
+  }
+  const font = append("fonts", () => '<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Aptos"/></font>');
+  const fill = append("fills", () => '<fill><patternFill patternType="solid"><fgColor rgb="FF163650"/><bgColor indexed="64"/></patternFill></fill>');
+  const headerStyle = append("cellXfs", () => `<xf numFmtId="0" fontId="${font}" fillId="${fill}" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>`);
+  style.content = encoder.encode(styleXml);
+  style.size = style.content.length;
+
+  const view = '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>';
+  let sheetXml = decoder.decode(sheet.content);
+  sheetXml = /<sheetViews>/.test(sheetXml)
+    ? sheetXml.replace(/<sheetViews>[\s\S]*?<\/sheetViews>/, view)
+    : sheetXml.replace(/(<dimension\b[^>]*\/>)/, "$1" + view);
+  sheetXml = sheetXml.replace(/<row r="1"[^>]*>[\s\S]*?<\/row>/, row =>
+    row.replace(/^<row[^>]*>/, '<row r="1" ht="40" customHeight="1">')
+      .replace(/<c\b[^>]*>/g, cell => cell.replace(/ s="\d+"/, "").replace(/>$/, ` s="${headerStyle}">`)));
+  sheet.content = encoder.encode(sheetXml);
+  sheet.size = sheet.content.length;
+}
+
+export function writeAlignedRegistrationXlsx(xlsx: typeof import("xlsx"), workbook: import("xlsx").WorkBook) {
+  const cfb = xlsx.CFB ?? (xlsx as typeof xlsx & { default: typeof xlsx }).default.CFB;
+  const archive = cfb.read(new Uint8Array(xlsx.write(workbook, { type: "array", bookType: "xlsx" })), { type: "array" });
+  styleAlignedRegistration(cfb, archive);
+  return Uint8Array.from(cfb.write(archive, { fileType: "zip", type: "array", compression: true })).buffer;
+}
+
 const spreadsheetFormulaPrefix = /^[\t\r\n ]*[=+@-]|^[\t\r\n]/;
 
 export function unescapeRegistrationCsvCell(value: unknown) {
@@ -178,7 +254,7 @@ export async function registrationXlsx(rows: RegistrationCells[] = [], options: 
     ["receivingSite", "RegistrationReceivingSites", options.handoffOptions?.sites],
     ["originBranch", "RegistrationOriginBranches", options.handoffOptions?.branches],
   ] as const;
-  const sheet = xlsx.utils.aoa_to_sheet(registrationMatrix(rows.map(row => {
+  const sheet = alignedRegistrationSheet(xlsx, registrationMatrix(rows.map(row => {
     const display = {...row};
     if (row.deliveryAddress || row.houseNumber || row.streetName) display.deliveryAddress = registrationAddress({
       houseNumber:String(row.houseNumber??""),streetName:String(row.streetName??""),addressRemarks:String(row.addressRemarks??""),
@@ -189,11 +265,6 @@ export async function registrationXlsx(rows: RegistrationCells[] = [], options: 
     }
     return display;
   })));
-  sheet["!cols"] = REGISTRATION_COLUMNS.map(([key]) => ({
-    hidden:key==="pickupDate",
-    wch: key === "deliveryAddress" || key === "remarks" ? 54 : 29,
-  }));
-  sheet["!autofilter"] = { ref: sheet["!ref"]! };
   xlsx.utils.book_append_sheet(workbook, sheet, REGISTRATION_SHEET);
   const instructions = xlsx.utils.aoa_to_sheet([
     ["Britium Express Data Entry Registration", "Version 16 - Volumetric Weight"],
@@ -221,6 +292,7 @@ export async function registrationXlsx(rows: RegistrationCells[] = [], options: 
     ["Collection", "Enter Item Price for item plus delivery. Enter the agreed total, including zero, for exact collection. Leave OS Set Price blank to use the applicable rate."],
     ["Highway station", "Mandalay, Naypyitaw and Ayeyarwady rows prompt for a stop. Select the confirmed station code to fill its name. For OTHER, enter the actual gate name."],
     ["Calculated values", "The portal calculates tariffs, COD, and settlement. Keep phone, IDs and postal codes as text if you use CSV."],
+    ["Saved registration fields", "Leave the 12 audit columns after Manual ID blank. The portal fills these columns in the saved-registration report."],
   ]);
   instructions["!cols"] = [{ wch: 34 }, { wch: 118 }];
   xlsx.utils.book_append_sheet(workbook, instructions, "Instructions");
@@ -445,7 +517,7 @@ export async function registrationXlsx(rows: RegistrationCells[] = [], options: 
     const dimensional=address("volumetricWeight",row);
     const kg=address("billableWeight",row);
     const count=`IF(${quantity}="",1,${numeric(quantity)})`;
-    const entered=`COUNTA(${dimensions[0]}:${quantity})>0`;
+    const entered=`OR(COUNTA(${dimensions[0]}:${dimensions[2]})>0,${count}<>1)`;
     const dimensionsProduct=dimensions.map(numeric).join("*");
     sheet[volume]={t:"s",v:"",f:`IFERROR(IF(OR(MIN(${dimensions.map(numeric).join(",")})<=0,${count}<1,${count}<>INT(${count})),"",${dimensionsProduct}*${count}/1000000),"")`};
     sheet[dimensional]={t:"s",v:"",f:`IF(${volume}="","",${volume}*1000000/Instructions!$B$5)`};
@@ -502,8 +574,10 @@ export async function registrationXlsx(rows: RegistrationCells[] = [], options: 
       sheet[address("collectionOverride",row)]={t:"s",v:"",f:`IFERROR(IF(OR(${pay}="",${pay}="EXACT_COLLECTION_AMOUNT",${base}="",${surcharge}="",AND(${pay}<>"DELIVERY_CHARGE_ONLY",${item}="")),"",IF(${pay}="DELIVERY_CHARGE_ONLY",0,${numeric(item)})+IF(${price}="",${base},${numeric(price)})+${surcharge}+${zero(other)}),"")`};
     }
   }
-  sheet["!ref"] = `A1:${col("wayId")}${Math.max(rows.length, MAX_REGISTRATION_UPLOAD_ROWS) + 1}`;
-  sheet["!autofilter"] = {ref:sheet["!ref"]};
+  const lastRow = Math.max(rows.length, MAX_REGISTRATION_UPLOAD_ROWS) + 1;
+  const lastColumn = xlsx.utils.encode_col(REGISTRATION_COLUMNS.length + REGISTRATION_AUDIT_HEADERS.length - 1);
+  sheet["!ref"] = `A1:${lastColumn}${lastRow}`;
+  formatRegistrationAmounts(sheet, lastRow);
 
   const locationLists: Array<[RegistrationColumn,string,boolean?]> = [
     ["pickupYear","RegistrationPickupYears"],
@@ -564,6 +638,7 @@ export async function registrationXlsx(rows: RegistrationCells[] = [], options: 
     ?workbookXml.replace(/<calcPr\b[^>]*\/>/,calcSettings)
     :workbookXml.replace("</workbook>",calcSettings+"</workbook>"));
   workbookEntry.size=workbookEntry.content.length;
+  styleAlignedRegistration(cfb, archive);
   return Uint8Array.from(cfb.write(archive, { fileType: "zip", type: "array", compression: true })).buffer;
 }
 

@@ -8,7 +8,8 @@ import xlsx from "xlsx";
 
 const server = await createServer({ server: { middlewareMode: true, watch: null }, appType: "custom" });
 try {
-  const { registrationCsv, registrationXlsx, registrationMatrix, registrationMasterDataWorkbook, REGISTRATION_SHEET } =
+  const { alignedRegistrationSheet, writeAlignedRegistrationXlsx, registrationCsv, registrationXlsx,
+    registrationMatrix, registrationMasterDataWorkbook, REGISTRATION_SHEET } =
     await server.ssrLoadModule("/src/lib/dataEntryRegistrationSpreadsheet.ts");
   const { parseUploadMatrix, buildOsImportPlan, enrichImportRecipients, validateRegistrationIdentities } =
     await server.ssrLoadModule("/src/components/workflow/DataEntryOsBulkImport.tsx");
@@ -158,6 +159,32 @@ try {
   assert.match(sheet, /<dataValidations count="30">/);
   const stored = xlsx.read(workbook,{type:"array",cellFormula:true});
   const upload=stored.Sheets[REGISTRATION_SHEET];
+  const templateRows=xlsx.utils.sheet_to_json(upload,{header:1,defval:""});
+  assert.equal(templateRows[0].length,59);
+  assert.equal(templateRows[0][47],"Registration Saved Time");
+  assert.equal(templateRows[0][58],"Finance Status");
+  assert.equal(parseUploadMatrix(templateRows).rows.length,1);
+  const reviewedRows=registrationMatrix([fixture]);
+  const saved=xlsx.utils.book_new();
+  xlsx.utils.book_append_sheet(saved,alignedRegistrationSheet(xlsx,reviewedRows,[[null,1]]),"Aligned Registration");
+  const savedFile=writeAlignedRegistrationXlsx(xlsx,saved);
+  const savedSheet=xlsx.read(savedFile,{type:"array"}).Sheets["Aligned Registration"];
+  const savedMatrix=xlsx.utils.sheet_to_json(savedSheet,{header:1,defval:""});
+  assert.deepEqual(savedMatrix[0],templateRows[0]);
+  assert.throws(()=>parseUploadMatrix(savedMatrix),/saved registration report/);
+  const saves=xlsx.CFB.read(new Uint8Array(savedFile),{type:"array"});
+  const layout=(archive)=>new TextDecoder().decode(xlsx.CFB.find(archive,"/xl/worksheets/sheet1.xml").content);
+  assert.equal(layout(saves).match(/<cols>[\s\S]*?<\/cols>/)[0],sheet.match(/<cols>[\s\S]*?<\/cols>/)[0]);
+  for (const xml of [sheet,layout(saves)]) {
+    assert.match(xml,/<pane ySplit="1" topLeftCell="A2"/);
+    assert.match(xml,/<row r="1" ht="40" customHeight="1">/);
+    assert.equal(xml.match(/<row r="1"[^>]*>(.*?)<\/row>/s)[1].match(/<c\b[^>]* s="\d+"/g).length,59);
+  }
+  const formulaColumns="A B C D E G H I P T U W AF AG AH AJ AK AM AO AT AU".split(" ");
+  for(let row=3;row<=501;row++) {
+    for(const col of formulaColumns) assert.ok(upload[col+row]?.f,col+row+" must calculate");
+    for(const col of ["F","K","L","AA","AV","BG"]) assert.equal(upload[col+row]?.f,undefined);
+  }
   assert.match(upload.G3.f,/VLOOKUP\(F3/);
   assert.match(upload.H3.f,/VLOOKUP\(TEXT\(E3,"yyyy-mm-dd"\)&"\|"&G3/);
   assert.match(upload.I3.f,/VLOOKUP\(AU3&"\|"&G3/);
