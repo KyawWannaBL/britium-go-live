@@ -4,7 +4,7 @@ import type { CSSProperties } from 'react';
 /** Keep keystrokes local. Commit on blur, before a subsequent Save/Calculate click. */
 export default memo(function BufferedDataEntryInput({value, onCommit, commitDelayMs, multiline = false, ...props}: {
   value: string | number; onCommit: (value: string) => void; multiline?: boolean; commitDelayMs?: number;
-  className?: string; type?: string; step?: string; min?: string; rows?: number; placeholder?: string; style?: CSSProperties; disabled?: boolean;
+  className?: string; list?: string; type?: string; step?: string; min?: string; rows?: number; placeholder?: string; style?: CSSProperties; disabled?: boolean;
   "data-recipient-address-input"?: true;
 }) {
   const [draft, setDraft] = useState(String(value ?? ''));

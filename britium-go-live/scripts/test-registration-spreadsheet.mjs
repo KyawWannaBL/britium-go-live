@@ -13,7 +13,7 @@ try {
   const { parseUploadMatrix, buildOsImportPlan, enrichImportRecipients, validateRegistrationIdentities } =
     await server.ssrLoadModule("/src/components/workflow/DataEntryOsBulkImport.tsx");
 
-  const { lookupRegistrationRecipient, normalizeRegistrationPhone } =
+  const { lookupRegistrationRecipient, normalizeRegistrationPhone, parseRegistrationPhones, primaryRegistrationPhone } =
     await server.ssrLoadModule("/src/lib/dataEntryRecipientHistory.ts");
   const {filterLocationChoices,regionChoices,townshipChoices,wardsForTownship,findLocationChoice} =
     await server.ssrLoadModule("/src/lib/dataEntryLocationChoices.ts");
@@ -116,7 +116,19 @@ try {
       header: 1, raw: false, defval: "",
     });
   };
+  const handoffOptions={
+    providers:[{code:"ROYAL EXPRESS",label:"Royal Express"}],
+    sites:[{code:"SITE_1",label:"Verified Site"}],
+    branches:[{code:"MDY",label:"Mandalay"}],
+  };
   const workbook = await registrationXlsx([fixture], {
+    weightTariffs:[{township:"Insein",zone:"Yangon",tier:"STANDARD",base:4000,included:3,extra:500}],
+    previewTariffHolds:[{region:"Yangon Region",township:"Insein Township",provider:"BRITIUM",tier:"COMMITMENT"}],
+    defaultPickupDate:"2026-12-05",
+    allocatedWays:[{pickupId:"P1201-GRS-001",sequence:4,wayId:"D1201-GRS-0004"}],
+    merchants:[{code:"GRS",name:"GRS"},{code:"ABC",name:"Another shop"}],
+    streets:[{region:"Yangon Region",township:"Insein Township",ward:wards[0].english||wards[0].myanmar,name:"Test Street"}],
+    handoffOptions,
     pickups:[{id:"P1201-GRS-001",code:"GRS",name:"GRS Express",date:"2026-12-01",floor:3}],
   });
   const csv = registrationCsv([fixture]);
@@ -131,27 +143,141 @@ try {
     for (const key of Object.keys(fixture)) assert.equal(row[key], fixture[key], key);
   }
 
+  const contacts={...fixture,recipientPhone:"09 123 456 789 / +95 9 876 543 210"};
+  const contactsXlsx=await registrationXlsx([contacts]);
+  for(const [matrix,csv] of [[readMatrix(contactsXlsx,false),false],[readMatrix(new TextEncoder().encode(registrationCsv([contacts])),true),true]]){
+    assert.equal(parseUploadMatrix(matrix,csv).rows[0].recipientPhone,"09123456789, +959876543210");
+  }
+  assert.equal(primaryRegistrationPhone(contacts.recipientPhone),"09123456789");
+  assert.deepEqual(parseRegistrationPhones("၀၉၁၂၃၄၅၆၇၈၉၊ +၉၅၉၁၂၃၄၅၆၇၈၉").numbers,["09123456789"]);
+  assert.throws(()=>parseUploadMatrix(registrationMatrix([{...fixture,recipientPhone:"09123456789, 09876543210, 09212345678"}])),/up to two/);
+  assert.throws(()=>parseUploadMatrix(registrationMatrix([{...fixture,recipientPhone:"09123456789, unknown"}])),/complete number/);
+
   const archive = xlsx.CFB.read(new Uint8Array(workbook), { type: "array" });
   const sheet = new TextDecoder().decode(xlsx.CFB.find(archive, "/xl/worksheets/sheet1.xml").content);
-  assert.match(sheet, /<dataValidations count="20">/);
+  assert.match(sheet, /<dataValidations count="32">/);
   const stored = xlsx.read(workbook,{type:"array",cellFormula:true});
   const upload=stored.Sheets[REGISTRATION_SHEET];
-  assert.match(upload.D3.f,/VLOOKUP\(C3/);
-  assert.match(upload.E3.f,/VLOOKUP\(B3&"\|"&D3/);
-  assert.equal(upload.F3?.f,undefined);
-  assert.match(upload.AB3.f,/COUNTIF\(\$E\$2:E3,E3\)/);
-  assert.match(upload.M3.f,/COUNTIF.*VLOOKUP/);
-  assert.match(sheet,/sqref="M2:M501"><formula1>IFERROR\(OFFSET/);
-  assert.match(upload.Q3.f,/VLOOKUP/);
+  assert.match(upload.G3.f,/VLOOKUP\(F3/);
+  assert.match(upload.H3.f,/VLOOKUP\(TEXT\(E3,"yyyy-mm-dd"\)&"\|"&G3/);
+  assert.match(upload.I3.f,/VLOOKUP\(AV3&"\|"&G3/);
+  assert.match(upload.H3.f,/No authorized pickup/);
+  assert.match(upload.I3.f,/Assigned on save/);
+  assert.match(upload.AO3.f,/ROUNDUP.*PROGRESSIVE|PROGRESSIVE.*ROUNDUP/);
+  assert.ok(Object.values(stored.Sheets.Locations).some(cell=>cell?.v==="CONFLICT"));
+  assert.match(upload.AP3.f,/Enter approved MMK per CBM/);
+  assert.match(upload.AN1.v,/အမှန်တစ်ကယ်ကျသင့်ငွေ/);
+  assert.match(upload.AN3.f,/MAX\(AO3,AH3\)/);
+  assert.ok(Object.values(stored.Sheets.Locations).some(cell=>cell?.v===4000));
+  const {isRegistrationCollectionPreviewFormula}=await server.ssrLoadModule("/src/lib/dataEntryRegistrationSpreadsheet.ts");
+  assert.equal(isRegistrationCollectionPreviewFormula(upload.AN3.f),true);
+  assert.equal(isRegistrationCollectionPreviewFormula("A1+B1"),false);
+  assert.equal(parseUploadMatrix(registrationMatrix([{...fixture,pickupId:"No authorized pickup",officialWayId:"Assigned on save"}])).rows[0].requestedPickupId,undefined);
+  assert.equal(stored.Sheets["Pickup & Merchants"].Q2.v,"D1201-GRS-0004");
+  assert.match(upload.AV3.f,/COUNTIF\(\$H\$2:H3,H3\)/);
+  assert.match(upload.P3.f,/COUNTIF.*VLOOKUP/);
+  assert.match(sheet,/sqref="P2:P501"><formula1>IFERROR\(OFFSET/);
+  assert.match(upload.W3.f,/VLOOKUP/);
   assert.equal(stored.Sheets["Pickup & Merchants"].H2.v,3);
-  assert.match(sheet,/sqref="B2:B501"><formula1>RegistrationDates/);
-  assert.match(sheet,/sqref="C2:C501"><formula1>INDIRECT/);
-  assert.match(sheet,/sqref="D2:D501"><formula1>RegistrationMerchantIds/);
-  assert.match(sheet,/sqref="E2:E501"><formula1>INDIRECT/);
-  assert.match(sheet,/sqref="J2:J501"><formula1>RegistrationRegions/);
-  assert.match(sheet,/sqref="R2:R501"><formula1>RegistrationServices/);
-  assert.match(sheet,/sqref="S2:S501"><formula1>RegistrationTiers/);
-  assert.match(sheet,/sqref="T2:T501"><formula1>RegistrationPaymentTypes/);
+  assert.match(upload.B3.f,/Batch Setup.*YEAR/);
+  assert.equal(xlsx.SSF.format("yyyy-mm-dd",stored.Sheets["Batch Setup"].B2.v),"2026-12-05");
+  assert.match(upload.T3.f,/Remarks-/);
+  assert.match(upload.U3.f,/VLOOKUP.*Locations/);
+  assert.match(upload.AJ3.f,/U3="H.TERMINAL DROP-OFF"/);
+  assert.match(upload.W3.f,/RegistrationHighwayRegions/);
+  assert.match(sheet,/sqref="Q2:Q501"><formula1>INDIRECT/);
+  assert.match(upload.Q1.v,/Street Name/);
+  assert.match(upload.R1.v,/House \/ Apartment No/);
+  assert.match(upload.T3.f,/VLOOKUP.*Locations!\$Q\$1/);
+  const streetRange=stored.Workbook.Names.find(({Name})=>Name==="RegistrationStreet1");
+  assert.ok(streetRange);
+  assert.ok(stored.Workbook.Names.some(({Name})=>Name==="RegistrationMerchants"));
+  assert.ok(Object.values(stored.Sheets.Locations).some(cell=>cell?.v==="Another shop"));
+  const {registrationAddress,showRegistrationHighwayOptions,isRegistrationDate}=await server.ssrLoadModule("/src/lib/registrationAddress.ts");
+  assert.equal(registrationAddress({houseNumber:"001",streetName:"Test Street",addressRemarks:"Market"},{ward:"Ward 1",township:"Insein",region:"Yangon",postal:"1234567"}),"001, Test Street, Ward 1, Insein, Yangon, 1234567, Remarks- Market");
+  assert.equal(registrationAddress({houseNumber:"၁၂",streetName:"လမ်း"},{ward:"No.3 Quarter/အမှတ် (၃) ရပ်ကွက်",township:"South Okkalapa Township / တောင်ဥက္ကလာပမြို့နယ်",region:"Yangon Region / ရန်ကုန်တိုင်းဒေသကြီး",postal:"1109001"}),"၁၂, လမ်း, အမှတ် (၃) ရပ်ကွက်, တောင်ဥက္ကလာပမြို့နယ်, ရန်ကုန်တိုင်းဒေသကြီး, 1109001");
+  assert.equal(registrationAddress({},{},"No.3 Quarter/အမှတ် (၃) ရပ်ကွက်, 1109001"),"အမှတ် (၃) ရပ်ကွက်, 1109001");
+  assert.equal(registrationAddress({addressRemarks:"New landmark"},{},"Existing address, Remarks- Old"),"Existing address, Remarks- New landmark");
+  for(const region of ["Mandalay Region","Naypyitaw Union Territory","Ayeyarwady Region"]) assert.equal(showRegistrationHighwayOptions(region),true);
+  assert.equal(showRegistrationHighwayOptions("Yangon"),false);
+  assert.equal(isRegistrationDate("2026-02-30"),false);
+  assert.match(upload.AF3.f,/VALUE.*1000000/);
+  assert.match(upload.AH3.f,/ROUND\(VALUE.*\*AF3,0\)/);
+  assert.match(sheet,/sqref="AN2:AN501"><formula1>IFERROR/);
+  assert.match(sheet,/allowBlank="1"[^>]+sqref="AR2:AR501"><formula1>RegistrationHandoffProviders/);
+  assert.match(sheet,/sqref="AS2:AS501"><formula1>RegistrationReceivingSites/);
+  assert.match(sheet,/sqref="AT2:AT501"><formula1>RegistrationOriginBranches/);
+  const {resolveRegistrationHandoff}=await server.ssrLoadModule("/src/lib/registrationHandoff.ts");
+  const handoffWorkbook=await registrationXlsx([{...fixture,handoffProvider:"ROYAL EXPRESS",receivingSite:"SITE_1",originBranch:"MDY"}],{handoffOptions});
+  const handoffRow=parseUploadMatrix(readMatrix(handoffWorkbook,false)).rows[0];
+  assert.deepEqual(handoffRow.registrationHandoff,{provider:"Royal Express (ROYAL EXPRESS)",site:"Verified Site (SITE_1)",branch:"Mandalay (MDY)"});
+  assert.deepEqual(resolveRegistrationHandoff(handoffRow.registrationHandoff,handoffOptions),{provider:"ROYAL EXPRESS",site:"SITE_1",branch:"MDY"});
+  assert.deepEqual(resolveRegistrationHandoff({site:"SITE_1"},handoffOptions),{site:"SITE_1"});
+  assert.deepEqual(resolveRegistrationHandoff({provider:"",site:"",branch:""},handoffOptions),{});
+  assert.throws(()=>resolveRegistrationHandoff({provider:"UNKNOWN"},handoffOptions),/active master list/);
+  const setupSheet = new TextDecoder().decode(xlsx.CFB.find(archive, "/xl/worksheets/sheet3.xml").content);
+  assert.match(setupSheet,/sqref="B2"><formula1>DATE/);
+
+  const pricingRows=registrationMatrix([
+    {...fixture,lengthCm:100,widthCm:50,heightCm:40,packageCount:2,cbmRateMmk:20000,collectionOverride:0},
+    {...fixture,pickupDate:"2026-12-02"},
+    {pickupDate:"2026-12-01"},
+  ]);
+  const parsedPricing=parseUploadMatrix(pricingRows,false,"2026-12-01").rows;
+  assert.equal(parsedPricing.length,2);
+  assert.equal(parsedPricing[0].pickupDate,"2026-12-01");
+  assert.equal(parsedPricing[1].pickupDate,"2026-12-02");
+  assert.equal(parsedPricing[1].collectionPricing.collectionOverride,"");
+  const {registrationCollectionPricing,additionalCbmCharge,readRegistrationPricingAudit,writeRegistrationPricingAudit}=
+    await server.ssrLoadModule("/src/lib/registrationCollectionPricing.ts");
+  assert.deepEqual(registrationCollectionPricing(parsedPricing[0].collectionPricing),{volume:0.4,cbmDelivery:8000,manual:0});
+  assert.equal(additionalCbmCharge(8000,4500),3500);
+  assert.equal(additionalCbmCharge(3000,4500),0);
+  assert.equal(registrationCollectionPricing({}).manual,null);
+  assert.throws(()=>registrationCollectionPricing({cbmRateMmk:10000}),/needs all dimensions/);
+  assert.throws(()=>registrationCollectionPricing({packageCount:0}),/positive whole number/);
+  assert.throws(()=>registrationCollectionPricing({collectionOverride:-1}),/non-negative/);
+  assert.equal(readRegistrationPricingAudit(writeRegistrationPricingAudit("Test",{inputs:{collectionOverride:0}})).original.inputs.collectionOverride,0);
+  const {hasRegistrationCollectionInputs}=await server.ssrLoadModule("/src/lib/registrationCollectionPricing.ts");
+  const financeSource=readFileSync("src/pages/DataEntryFinancialV2Page.tsx","utf8");
+  const quoteCode=financeSource.slice(financeSource.indexOf("  async function resolveRegistrationQuote("),financeSource.indexOf("  async function registrationSavePayload("));
+  const rpc={
+    async rpc(_name,{p_payload:input}){
+      const delivery=4500+input.cbm_surcharge;
+      return {data:{ok:true,data:{
+        effective_declared_delivery_charge:delivery,
+        cod_amount:input.amount_entry_type==="EXACT_COLLECTION_AMOUNT"?input.merchant_stated_total_amount:10000+delivery,
+      }}};
+    },
+  };
+  const resolveQuote=new Function(
+    "payload","calculateWithTimeoutRetry","supabase","envelope","hasRegistrationCollectionInputs","registrationCollectionPricing","additionalCbmCharge","isExact",
+    ts.transpile(quoteCode)+"\nreturn resolveRegistrationQuote;",
+  )(row=>row,request=>request(),rpc,response=>response,hasRegistrationCollectionInputs,registrationCollectionPricing,additionalCbmCharge,type=>type==="EXACT_COLLECTION_AMOUNT");
+  const priced={amount_entry_type:"ITEM_PRICE_PLUS_DECLARED_DELIVERY",cbm_surcharge:123,other_surcharge:0};
+  const pricedInputs={...parsedPricing[0].collectionPricing,collectionOverride:""};
+  const quote=inputs=>resolveQuote({...priced,collectionPricing:inputs},{});
+  assert.equal((await quote(pricedInputs)).result.data.cod_amount,18000);
+  assert.equal((await quote({...pricedInputs,cbmRateMmk:5000})).result.data.cod_amount,14500);
+  assert.equal((await quote({...pricedInputs,collectionOverride:0})).result.data.cod_amount,0);
+  assert.equal((await quote({...pricedInputs,cbmRateMmk:"",collectionOverride:4200})).result.data.cod_amount,4200);
+  await assert.rejects(quote({...pricedInputs,cbmRateMmk:""}),/approved MMK per CBM/);
+
+
+  assert.match(sheet,/sqref="B2:B501"><formula1>RegistrationPickupYears/);
+  assert.match(sheet,/sqref="C2:C501"><formula1>RegistrationPickupMonths/);
+  assert.match(sheet,/sqref="D2:D501"><formula1>INDIRECT/);
+  assert.match(upload.E3.f,/DAY\(DATE\(B3,C3\+1,0\)\)/);
+  assert.equal(parseUploadMatrix(registrationMatrix([{...fixture,pickupDate:"2026-12-01",pickupYear:2028,pickupMonth:2,pickupDay:29}])).rows[0].pickupDate,"2028-02-29");
+  assert.throws(()=>parseUploadMatrix(registrationMatrix([{...fixture,pickupYear:2026,pickupMonth:2,pickupDay:29}])),/Pickup Date/);
+  assert.throws(()=>parseUploadMatrix(registrationMatrix([{...fixture,pickupYear:2026,pickupMonth:2}])),/year, month and day/);
+  assert.match(sheet,/sqref="F2:F501"><formula1>RegistrationMerchants/);
+  assert.match(sheet,/sqref="G2:G501"><formula1>RegistrationMerchantIds/);
+  assert.match(sheet,/sqref="H2:H501"><formula1>INDIRECT/);
+  assert.match(sheet,/sqref="M2:M501"><formula1>RegistrationRegions/);
+  assert.match(sheet,/sqref="X2:X501"><formula1>RegistrationServices/);
+  assert.match(sheet,/sqref="Y2:Y501"><formula1>RegistrationTiers/);
+  assert.match(sheet,/sqref="Z2:Z501"><formula1>RegistrationPaymentTypes/);
   assert.throws(() => parseUploadMatrix(readMatrix(new TextEncoder().encode(registrationCsv([])), true), true), /template is empty/);
   assert.equal(parseUploadMatrix(registrationMatrix(Array(500).fill(fixture))).rows.length, 500);
   assert.throws(() => parseUploadMatrix(registrationMatrix(Array(501).fill(fixture))), /no more than 500/);

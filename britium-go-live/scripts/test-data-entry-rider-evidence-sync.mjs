@@ -20,7 +20,8 @@ const text=v=>String(v??'').trim(),positiveInt=v=>Math.max(0,parseInt(v)||0);
 const fresh={id:'verification-uuid',pickup_id:'P',parcel_sequence:1,actual_weight_kg:5,parcel_weight_kg:5,proof_photo_url:'new-photo',proof_check_status:'PENDING_REVIEW',verification_status:'PENDING_REVIEW'};
 const addressFormatter = {exports: await import('../src/lib/recipientAddress.ts')};
 const consolidatedBulk = await import('../src/lib/consolidatedBulkV115.ts');
-const addressEnv = {...addressFormatter.exports,...consolidatedBulk};
+const recipientPhone = await import('../src/lib/dataEntryRecipientHistory.ts');
+const addressEnv = {...addressFormatter.exports,...consolidatedBulk,...recipientPhone};
 for(const name of ['addressLabelPatch','prepareDraftAddress','mergePickupEvidence']) addressEnv[name] = production(name,addressEnv);
 function workspaceEnv(draft,authoritative=fresh,otherSources={}){
  const env={...addressEnv,text,positiveInt,num:v=>Number(v)||0,AMOUNT_TYPES:['ITEM_PRICE_PLUS_DECLARED_DELIVERY'],defaultAmountEntryType:()=> 'ITEM_PRICE_PLUS_DECLARED_DELIVERY',requestedParcelCount:()=>1,authorizedParcelCount:()=>1,canonicalWayId:(p,n)=>`${p}-${n}`,displayPhotoUrl:async s=>s,money:String,tariffOptions:[],resolveDataEntryServiceProvider:()=>({providerCode:''}),routeForRow:()=>({}),routingPatch:()=>({}),validMyanmarCoordinate:()=>false,console:{info(){},warn(){}},supabase:{rpc:async name=>({data:name==='be_delivery_location_batch_v10'?[]:{registered:false},error:null}),from:name=>{const q={select(){return q},eq(){return q},order(){return q},in(){return q},then(resolve){return Promise.resolve({error:null,data:name==='be_pickup_parcel_verifications'?[authoritative]:name==='be_data_entry_pending_drafts'&&draft?[draft]:(otherSources[name]||[])}).then(resolve);}};return q;}}};
@@ -157,7 +158,7 @@ test('the final address editor keeps the merchant wording while saving only the 
   React, approvedRecipientAddress: addressEnv.approvedRecipientAddress,
   BufferedDataEntryInput: BufferedInput, Field: ({ children }) => React.createElement('label', null, children),
  });
- const serialize = production('payload', { ...consolidatedBulk, canonicalWayId: (id, sequence) => id + '-' + sequence, isExact: () => false });
+ const serialize = production('payload', { ...consolidatedBulk, ...recipientPhone, canonicalWayId: (id, sequence) => id + '-' + sequence, isExact: () => false });
  const original = 'Yangon, No. 145, 58th Street, behind the clinic';
  let current;
  function Host(){
@@ -180,7 +181,9 @@ test('the final address editor keeps the merchant wording while saving only the 
  assert.deepEqual(ui.root.findAllByType('textarea').map(field => field.props.value),
   [original, 'No. 145, 58th Street, Yangon']);
  editField(1, 'No. 146, 58th Street, Yangon');
- const saved = serialize(current,pickup);
+ const saved = serialize({...current,recipient_phone:"09123456789 / +959876543210"},pickup);
+ assert.equal(saved.recipient_phone,"09123456789");
+ assert.equal(saved.recipient_phone_2,"+959876543210");
  assert.equal(saved.delivery_address,'No. 146, 58th Street, Yangon');
  assert.equal(saved.remarks,'Call before arrival\nbehind the clinic');
  assert.equal(Object.values(saved).includes(original),false);
@@ -254,8 +257,18 @@ test('registration grid opens the exact cross-pickup parcel and shares recipient
  const route={providerCode:'',routeRegion:'UNRESOLVED',deliveryMode:'UNRESOLVED',mapRequired:false};
  const mocks={
   '@/integrations/supabase/client':{supabase},
+  '@/lib/dataEntryRecipientHistory':recipientPhone,
   '@/components/BufferedDataEntryInput':{default:BufferedInput},
-  '@/components/workflow/DataEntryOsBulkImport':{default:()=>null,BULK_UPLOAD_PICKUP_ID:'BULK'},
+  '@/lib/registrationStreetMaster':{loadRegistrationStreetMaster:async()=>[]},
+  '@/lib/registrationAddress':{showRegistrationHighwayOptions:()=>false},
+  '@/lib/registrationHandoff':{HANDOFF_FIELDS:[
+   {key:'provider',options:'providers',label:'Handoff Provider'},
+   {key:'site',options:'sites',label:'Physical Receiving Site'},
+   {key:'branch',options:'branches',label:'Origin Branch'},
+  ],handoffOptionLabel:option=>option.label,loadRegistrationHandoffOptions:async()=>({
+   providers:[{code:'ROYAL',label:'Royal Express'}],sites:[{code:'SITE',label:'Receiving Site'}],branches:[{code:'MDY',label:'Mandalay'}],
+  })},
+  '@/components/workflow/DataEntryOsBulkImport':{default:props=>props.open?React.createElement('dialog',{'aria-label':'Upload Excel',onClose:()=>props.setOpen(false)}):null,BULK_UPLOAD_PICKUP_ID:'BULK'},
   '@/lib/dataEntryLocationReadiness':{locationReadiness:()=>'notRequired'},
   '@/lib/defaultAmountEntryType':{defaultAmountEntryType:()=>'ITEM_PRICE_PLUS_DECLARED_DELIVERY'},
   '@/lib/dataEntryRegistrationIdentity':{registrationMerchantCode:value=>value},
@@ -286,6 +299,14 @@ test('registration grid opens the exact cross-pickup parcel and shares recipient
   };
 
   assert.equal(formName().props.value,'Recipient A');
+  await open('Upload Excel');
+  const uploadDialog=view.root.findByProps({'aria-label':'Upload Excel'});
+  await act(async()=>uploadDialog.props.onClose());
+  const branch=()=>form().findByProps({'aria-label':'Origin Branch'});
+  assert.equal(branch().props.value,'');
+  assert.equal(branch().props.disabled,false);
+  await act(async()=>branch().props.onChange({target:{value:'MDY'}}));
+  assert.equal(branch().props.value,'MDY');
   await edit(formName,'Unsaved A');
   assert.equal(gridName().props.value,'Unsaved A');
   await open('WAY-B-2');

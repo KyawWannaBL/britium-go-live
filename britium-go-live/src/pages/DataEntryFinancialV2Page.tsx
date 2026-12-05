@@ -1,7 +1,11 @@
+import { loadRegistrationStreetMaster } from "@/lib/registrationStreetMaster";
+import { registrationAddress, showRegistrationHighwayOptions, type RegistrationAddressParts, type RegistrationStreet } from "@/lib/registrationAddress";
+import { HANDOFF_FIELDS, handoffOptionLabel, loadRegistrationHandoffOptions, type RegistrationHandoff, type RegistrationHandoffOptions } from "@/lib/registrationHandoff";
+import { additionalCbmCharge, hasRegistrationCollectionInputs, readRegistrationPricingAudit, registrationCollectionPricing, writeRegistrationPricingAudit, type RegistrationCollectionInputs } from "@/lib/registrationCollectionPricing";
 import { registrationMerchantCode, registrationOfficialWayId } from "@/lib/dataEntryRegistrationIdentity";
 import RegistrationLocationCombobox from "@/components/workflow/RegistrationLocationCombobox";
 import { findLocationChoice, regionChoices, townshipChoices, wardsForTownship } from "@/lib/dataEntryLocationChoices";
-import { lookupRegistrationRecipient, normalizeRegistrationPhone } from "@/lib/dataEntryRecipientHistory";
+import { lookupRegistrationRecipient, joinRegistrationPhones, parseRegistrationPhones, primaryRegistrationPhone } from "@/lib/dataEntryRecipientHistory";
 import {
   downloadRegistrationBlob,
   MAX_REGISTRATION_UPLOAD_ROWS,
@@ -178,6 +182,9 @@ type ParcelRow = {
   delivery_charges: number | "";
   merchant_stated_total_amount: number | "";
   cbm_surcharge: number | "";
+  collectionPricing?: RegistrationCollectionInputs;
+  registrationHandoff?: RegistrationHandoff;
+  addressParts?: RegistrationAddressParts;
   other_surcharge: number | "";
   merchant_payable_charges: number | "";
   other_merchant_credits: number | "";
@@ -307,6 +314,7 @@ function readyForAutomaticQuote(row:ParcelRow,pickup:Pickup,options:TariffOption
   if(row.saved||row.skipped||row.waybillPublished||!row.recipient_name.trim()||!row.delivery_address.trim()||
     !row.recipient_phone.trim()||!(Number(row.weight_kg)>0)||!routeReady(row,options)) return false;
   if(isConsolidatedBulkPickup(pickup)&&!consolidatedMerchantInput(pickup,row)) return false;
+  if(row.collectionPricing?.collectionOverride!==undefined&&row.collectionPricing.collectionOverride!=="") return true;
   if(isExact(row.amount_entry_type)) return row.merchant_stated_total_amount!=="";
   return row.delivery_charges!==""&&(row.amount_entry_type==="DELIVERY_CHARGE_ONLY"||row.item_price!=="");
 }
@@ -452,6 +460,7 @@ function envelopeMessage(v: any): string {
   return e.join(" ") || w.join(" ") || text(v.data?.validation_message);
 }
 function payload(row: ParcelRow, pickup: Pickup) {
+  const {numbers: [primary, secondary]} = parseRegistrationPhones(row.recipient_phone);
   const p: Record<string, unknown> = {
     pickup_id: row.pickup_id,
     parcel_sequence: row.parcel_sequence,
@@ -460,7 +469,8 @@ function payload(row: ParcelRow, pickup: Pickup) {
     source_merchant_name: consolidatedMerchantInput(pickup,row) || null,
     source_way_id: row.sourceWayId || null,
     recipient_name: row.recipient_name || null,
-    recipient_phone: row.recipient_phone || null,
+    recipient_phone: primary || null,
+    recipient_phone_2: secondary || null,
     township: row.township || null,
     delivery_address: row.delivery_address || null,
     weight_kg: row.weight_kg === "" ? null : Number(row.weight_kg),
@@ -484,6 +494,9 @@ function payload(row: ParcelRow, pickup: Pickup) {
     merchant_payable_charges: row.merchant_payable_charges === "" ? 0 : Number(row.merchant_payable_charges),
     other_merchant_credits: row.other_merchant_credits === "" ? 0 : Number(row.other_merchant_credits),
     remarks: row.remarks || null,
+    ...(row.addressParts ? {registration_address_parts:row.addressParts} : {}),
+    ...(row.registrationHandoff ? {registration_handoff:row.registrationHandoff} : {}),
+    ...(row.collectionPricing&&hasRegistrationCollectionInputs(row.collectionPricing)?{collection_pricing_input:row.collectionPricing}:{}),
     os_softcopy_import: row.importedFromOs,
     os_source_file_name: row.sourceFileName || null,
     source_row_number: row.sourceRowNumber,
@@ -545,6 +558,9 @@ function parcelRowFromProof(
   const photoEvidenceMode:ParcelRow["photoEvidenceMode"]=storedPhotoMode==="OS_SOFTCOPY"?"OS_SOFTCOPY":"PICKER_PHOTO";
   const originalName=originalMerchantReference(proof.financial_quote?.source_merchant_name)
     || originalMerchantReference(proof.raw_payload?.source_merchant_name);
+  const storedRemarks=text(proof.remarks||proof.remark);
+  const pricingAudit=storedRemarks.includes("[[BRITIUM_COLLECTION_V1:")?readRegistrationPricingAudit(storedRemarks):null;
+  const originalPricing=pricingAudit?.original;
   return prepareDraftAddress({
     pickup_id:pickup.pickup_id,
     parcel_sequence:sequence,
@@ -559,7 +575,7 @@ function parcelRowFromProof(
     proof_ref:text(proof.__proof_ref),
     photo_status:text(proof.review_status||proof.photo_status||proof.status||"PENDING_REVIEW").toUpperCase(),
     recipient_name:text(proof.recipient_name),
-    recipient_phone:text(proof.recipient_phone||proof.contact_no_1),
+    recipient_phone:joinRegistrationPhones(text(proof.recipient_phone||proof.contact_no_1),text(proof.contact_no_2||proof.recipient_phone_2)),
     township:text(proof.township||pickup.township),
     delivery_address:text(proof.saved_at
       ? proof.recipient_address ?? proof.delivery_address
@@ -570,18 +586,22 @@ function parcelRowFromProof(
     tier_override:Boolean(tierAccess.registered && tierAccess.profile_tier && customerTier!==tierAccess.profile_tier && tierAccess.can_override_profile_tier),
     service_provider_code:text(proof.service_provider_code||proof.financial_quote?.service_provider_code).toUpperCase(),
     service_type:text(proof.service_type||proof.financial_quote?.service_type||"STANDARD").toUpperCase(),
-    amount_entry_type:editableAmountType,
-    item_price:proof.item_price??"",
-    delivery_charges:proof.financial_quote?.handoff_delivery_charge??proof.delivery_charges??proof.delivery_fee??"",
-    merchant_stated_total_amount:proof.merchant_stated_total_amount??"",
-    cbm_surcharge:proof.cbm_surcharge??0,
+    amount_entry_type:originalPricing?.amountType??editableAmountType,
+    item_price:originalPricing?.item??proof.item_price??"",
+    delivery_charges:originalPricing?.delivery??proof.financial_quote?.handoff_delivery_charge??proof.delivery_charges??proof.delivery_fee??"",
+    merchant_stated_total_amount:originalPricing?.exact??proof.merchant_stated_total_amount??"",
+    cbm_surcharge:originalPricing?.legacyCbm??proof.cbm_surcharge??0,
+    collectionPricing:originalPricing?.inputs,
+    addressParts:proof.registration_address_parts && Object.keys(proof.registration_address_parts).length ? proof.registration_address_parts : undefined,
+    registrationHandoff:proof.registration_handoff && Object.keys(proof.registration_handoff).length ? proof.registration_handoff : undefined,
     other_surcharge:proof.other_surcharge??0,
     merchant_payable_charges:proof.merchant_payable_charges??0,
     other_merchant_credits:proof.other_merchant_credits??0,
-    remarks:text(proof.remarks||proof.remark),
+    remarks:pricingAudit?.remarks??storedRemarks,
     calculating:false,
     checking:false,
-    calculation:proof.financial_quote&&typeof proof.financial_quote==="object"?proof.financial_quote:{},
+    calculation:{...(proof.financial_quote&&typeof proof.financial_quote==="object"?proof.financial_quote:{}),
+      ...(originalPricing?.details?{registration_collection:originalPricing.details}:{})},
     message:[
       legacyOpaque?"Legacy unclassified COD was converted to Exact Collection Amount; the total amount is unchanged.":"",
       legacyAdditional>0?`Legacy additional customer charge ${money(legacyAdditional)} is retired and will be reset to 0 on the next save.`:"",
@@ -922,7 +942,7 @@ function OriginalMerchantField({ row, onSelect, disabled }: {
   </div>;
 }
 
-const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup, updateRow, calculate, save, saveAndNext, saveDraft, validateInput, skip, busy, reviewPhoto, togglePhotoWaiver, lookupPhoneHistory, deleteRegistration, tariffOptions, providerOptions, tierAccess, locationReloadToken, photoRequired = true, fullMode = false, selectedPaymentType = "COD", onMapFocusChange }: any) {
+const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup, updateRow, calculate, save, saveAndNext, saveDraft, validateInput, skip, busy, reviewPhoto, togglePhotoWaiver, lookupPhoneHistory, deleteRegistration, tariffOptions, providerOptions, handoffOptions, handoffError, streets, tierAccess, locationReloadToken, photoRequired = true, fullMode = false, selectedPaymentType = "COD", onMapFocusChange }: any) {
   const [deleteOpen,setDeleteOpen]=useState(false);
   const [deleteReason,setDeleteReason]=useState("");
   useEffect(()=>{setDeleteOpen(false);setDeleteReason("")},[row.pickup_id,row.parcel_sequence]);
@@ -938,6 +958,12 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
     const route = routeForRow(candidate, tariffOptions);
     updateRow(index, { ...patch, ...routingPatch(route, candidate), message: providerRoutingMessage(route) });
   };
+  const addressRegion=regionChoices[row.masterRegionId]?.english || resolvePostalCode(row.delivery_address,row.township).region;
+  const structuredAddress=(parts:RegistrationAddressParts)=>registrationAddress(parts,{
+    ward:findLocationChoice(wardsForTownship(row.masterTownshipId??undefined),row.sourceWard,row.sourcePostalCode||undefined)?.myanmar||row.sourceWard,
+    township:townshipChoices.find(town=>town.id===row.masterTownshipId)?.myanmar||row.township,
+    region:regionChoices[row.masterRegionId]?.myanmar||addressRegion,postal:row.sourcePostalCode,
+  },row.delivery_address);
   const addressFields = (
     <RecipientAddressFields row={row} inputClass={inputClass}
       disabled={row.waybillPublished || busy || row.checking || row.calculating}
@@ -1049,7 +1075,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
                             </div>
                             <div className="grid grid-cols-1 gap-3">
                               <Field label="ဖုန်းနံပါတ် / Phone Number">
-                                <BufferedDataEntryInput className={inputClass} value={row.recipient_phone} placeholder="Enter recipient phone number" commitDelayMs={350} onCommit={(value)=>{updateRow(index,{recipient_phone:value,historyLookupStatus:"CHECKING",historyMatchCount:0,historyMatchWayId:""});void lookupPhoneHistory(index,value);}}/>
+                                <BufferedDataEntryInput className={inputClass} value={row.recipient_phone} placeholder="Primary phone, alternate phone (optional)" commitDelayMs={350} onCommit={(value)=>{updateRow(index,{recipient_phone:value,historyLookupStatus:"CHECKING",historyMatchCount:0,historyMatchWayId:""});void lookupPhoneHistory(index,value);}}/>
                               </Field>
                               <div className="flex flex-wrap items-center gap-2">
                                 <button type="button" disabled={busy||text(row.recipient_phone).replace(/\D/g,"").length<6||row.historyLookupStatus==="CHECKING"} onClick={()=>void lookupPhoneHistory(index,row.recipient_phone)} className="rounded-lg border border-cyan-300/40 bg-cyan-400/10 px-3 py-2 text-[10px] font-black text-cyan-100 disabled:opacity-40">{row.historyLookupStatus==="CHECKING"?"CHECKING HISTORY…":"CHECK MOBILE HISTORY"}</button>
@@ -1127,13 +1153,14 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
                     className={inputClass}
                     value={row.recipient_phone}
                     commitDelayMs={350}
-                    placeholder="Enter recipient phone number"
+                    placeholder="Primary phone, alternate phone (optional)"
                     onCommit={(value) => {
                       updateRow(index,{recipient_phone:value,historyLookupStatus:"CHECKING",historyMatchCount:0,historyMatchWayId:""});
                       void lookupPhoneHistory(index,value);
                     }}
                   />
                 </Field>
+                <div className="mt-1 text-[10px] text-[#8db4ce]">Use a comma or slash to separate two numbers. The first number is used for customer lookup.</div>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <button
                     type="button"
@@ -1168,11 +1195,57 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
               <Field label="စာတိုက်သင်္ကေတ / Postal Code">
                 <input className={inputClass} value={row.sourcePostalCode||route.postal?.postalCode||""} readOnly/>
               </Field>
+              <div className="sm:col-span-2 grid gap-2 sm:grid-cols-3">
+                {([
+                  ["streetName","လမ်းအမည် / Street Name"],
+                  ["houseNumber","အိမ်/တိုက်ခန်း အမှတ် / House / Apartment No."],
+                  ["addressRemarks","လိပ်စာအနီးရှိ အထင်ကရနေရာ / Address Remarks"],
+                ] as const).map(([key,label])=><Field key={key} label={label}>
+                  <BufferedDataEntryInput className={inputClass} list={key==="streetName"?"registration-streets":undefined}
+                    value={row.addressParts?.[key]??""} onCommit={value=>{
+                      const parts={...row.addressParts,[key]:value};
+                      applyRecipientAddress({addressParts:parts,delivery_address:structuredAddress(parts),addressNeedsReview:false});
+                    }}/>
+                </Field>)}
+                <datalist id="registration-streets">
+                  {(streets as RegistrationStreet[]|undefined)?.filter(street=>
+                    [addressRegion,regionChoices[row.masterRegionId]?.myanmar].includes(street.region)
+                    && [row.township,townshipChoices.find(town=>town.id===row.masterTownshipId)?.english,townshipChoices.find(town=>town.id===row.masterTownshipId)?.myanmar].includes(street.township)
+                    && row.sourceWard===street.ward
+                  ).map(street=><option key={street.name} value={street.name}/>)}
+                </datalist>
+              </div>
+              {showRegistrationHighwayOptions(addressRegion)&&!route.stationRequired?
+                <div className="sm:col-span-2 text-xs text-cyan-100">For a highway handoff, choose the receiving site in Optional handoff details.</div>:null}
               <div className="sm:col-span-2">{addressFields}</div>
 
               <Field label="အလေးချိန် / Weight (kg)">
                 <BufferedDataEntryInput type="number" step="0.01" className={inputClass} value={row.weight_kg} onCommit={(value)=>updateRow(index,{weight_kg:value===""?"":Number(value)})}/>
               </Field>
+
+              <fieldset className="sm:col-span-2 rounded-lg border border-[#31506a] p-3">
+                <legend className="px-1 text-xs font-bold">Optional handoff details</legend>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  {HANDOFF_FIELDS.map(({key, options, label}) => {
+                    const value=row.registrationHandoff?.[key] ?? "";
+                    const choices=(handoffOptions as RegistrationHandoffOptions | undefined)?.[options] ?? [];
+                    return <Field key={key} label={label}>
+                      <select aria-label={label} className={inputClass} value={value} disabled={!handoffOptions||row.waybillPublished||busy}
+                        onChange={event=>{
+                          const next={...row.registrationHandoff};
+                          if(event.target.value) next[key]=event.target.value;
+                          else delete next[key];
+                          updateRow(index,{registrationHandoff:next});
+                        }}>
+                        <option value="">Leave blank</option>
+                        {value&&!choices.some(item=>item.code===value)?<option value={value}>{value}</option>:null}
+                        {choices.map(item=><option key={item.code} value={item.code}>{handoffOptionLabel(item)}</option>)}
+                      </select>
+                    </Field>;
+                  })}
+                </div>
+                {handoffError?<p role="status" className="mt-2 text-[10px] text-amber-300">{handoffError}</p>:null}
+              </fieldset>
 
               <Field label="ဝန်ဆောင်မှု / Service Type">
                 <select className={`${inputClass} !bg-white !text-black`} value={row.service_type} onChange={(e)=>updateRow(index,{service_type:e.target.value})}>
@@ -1229,6 +1302,25 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
               {isExact(type) ? <div className="sm:col-span-2"><Field label="အတိအကျ / Final COD to Collect">
                 <BufferedDataEntryInput type="number" className={inputClass} value={row.merchant_stated_total_amount} onCommit={(value)=>updateRow(index,{merchant_stated_total_amount:value===""?"":Number(value)})}/>
               </Field></div>:null}
+
+              <div className="sm:col-span-2 grid gap-2 rounded-lg border border-cyan-400/30 p-3 sm:grid-cols-3">
+                {([
+                  ["lengthCm","Length (cm)"],["widthCm","Width (cm)"],["heightCm","Height (cm)"],
+                  ["packageCount","Package count"],["cbmRateMmk","Approved MMK per CBM"],
+                  ["collectionOverride","အမှန်တစ်ကယ်ကျသင့်ငွေ (Final amount to collect)"],
+                ] as const).map(([key,label])=><Field key={key} label={label}>
+                  <BufferedDataEntryInput className={inputClass} type="number" min={key==="collectionOverride"?"0":"0.01"}
+                    step={["lengthCm","widthCm","heightCm"].includes(key)?"0.01":"1"}
+                    value={row.collectionPricing?.[key]??""} disabled={row.waybillPublished||busy}
+                    onCommit={value=>updateRow(index,{collectionPricing:{...row.collectionPricing,[key]:value===""?"":Number(value)}})}/>
+                </Field>)}
+                <div className="sm:col-span-3 text-[10px] text-cyan-100">
+                  {c.registration_collection?.volume!=null?`Volume ${Number(c.registration_collection.volume).toLocaleString(undefined,{maximumFractionDigits:6})} m³ · `:""}
+                  {c.registration_collection?.weightDelivery!=null?`Weight delivery ${money(c.registration_collection.weightDelivery)} · `:""}
+                  {c.registration_collection?.cbmDelivery!=null?`CBM delivery ${money(c.registration_collection.cbmDelivery)} · `:""}
+                  {c.registration_collection?.manual!=null?`Agreed collection ${money(c.registration_collection.manual)}`:"Leave the field blank to use the calculated total."}
+                </div>
+              </div>
 
               <Field label="CBM Surcharge">
                 <BufferedDataEntryInput type="number" className={inputClass} value={row.cbm_surcharge} onCommit={(value)=>updateRow(index,{cbm_surcharge:value===""?"":Number(value)})}/>
@@ -1699,6 +1791,26 @@ export default function DataEntryFinancialV2Page() {
   const [loadingRows,setLoadingRows]=useState(false);
   const [message,setMessage]=useState("");
   const [fullRegistration,setFullRegistration]=useState(false);
+  const [excelUploadOpen,setExcelUploadOpen]=useState(false);
+  const [handoffOptions,setHandoffOptions]=useState<RegistrationHandoffOptions>();
+  const [handoffError,setHandoffError]=useState("");
+  const [streets,setStreets]=useState<RegistrationStreet[]>([]);
+  useEffect(()=>{
+    let active=true;
+    void loadRegistrationStreetMaster().then(options=>{if(active)setStreets(options);}).catch(()=>{});
+    void loadRegistrationHandoffOptions().then(options=>{
+      if(active){setHandoffOptions(options);setHandoffError("");}
+    }).catch(()=>{
+      if(active)setHandoffError("Handoff lists are unavailable. Refresh the page to try again.");
+    });
+    return ()=>{active=false;};
+  },[]);
+
+  function openExcelUpload(){
+    setDataEntryTab("ENTRY");
+    setToolDrawer(null);
+    setExcelUploadOpen(true);
+  }
   const [waybillBusy,setWaybillBusy]=useState(false);
   const [waybillMessage,setWaybillMessage]=useState("");
   const [waybillMessageKind,setWaybillMessageKind]=useState<"SUCCESS"|"ERROR">("SUCCESS");
@@ -1805,7 +1917,7 @@ export default function DataEntryFinancialV2Page() {
       const gathered:any[]=[];
       for(let offset=0;offset<10000;offset+=500){
         const result=await (supabase as any).from("be_data_entry_parcel_details")
-          .select("pickup_id,parcel_sequence,delivery_way_id,merchant_id,recipient_name,contact_no_1,township,recipient_address,item_price,delivery_charges,delivery_fee,weight_kg,surcharge,weight_surcharge,cod_amount,saved_at")
+          .select("pickup_id,parcel_sequence,delivery_way_id,merchant_id,recipient_name,contact_no_1,contact_no_2,township,recipient_address,item_price,delivery_charges,delivery_fee,weight_kg,surcharge,weight_surcharge,cod_amount,saved_at")
           .gte("saved_at",start).lt("saved_at",end).order("saved_at",{ascending:false}).range(offset,offset+499);
         if(result.error)throw result.error;
         const batch=Array.isArray(result.data)?result.data:[];
@@ -1843,7 +1955,7 @@ export default function DataEntryFinancialV2Page() {
     const selectedKeys=new Set(selected.map(({row})=>row.pickup_id+":"+row.parcel_sequence));
     const allRegistered=dailyRegistered.filter(item=>!selectedKeys.has(item.pickup_id+":"+item.parcel_sequence)).map(item=>({index:-1,row:{
       pickup_id:item.pickup_id,parcel_sequence:Number(item.parcel_sequence)||0,delivery_way_id:item.delivery_way_id,
-      sourceMerchantName:item.merchant_id||((item.delivery_way_id||"").split("-")[1])||"—",recipient_name:item.recipient_name||"",recipient_phone:item.contact_no_1||"",
+      sourceMerchantName:item.merchant_id||((item.delivery_way_id||"").split("-")[1])||"—",recipient_name:item.recipient_name||"",recipient_phone:joinRegistrationPhones(item.contact_no_1,item.contact_no_2),
       township:item.township||"",delivery_address:item.recipient_address||"",item_price:item.item_price??0,
       delivery_charges:item.delivery_charges??item.delivery_fee??0,weight_kg:item.weight_kg??"",
       cbm_surcharge:0,other_surcharge:0,calculation:{weight_surcharge:item.weight_surcharge??item.surcharge??0,cod_amount:item.cod_amount},
@@ -1911,7 +2023,7 @@ export default function DataEntryFinancialV2Page() {
       const row=current[index];
       if(!row) return current;
       if(patch.recipient_phone!==undefined&&row.historyAutoFilled&&
-        normalizeRegistrationPhone(patch.recipient_phone)!==normalizeRegistrationPhone(row.recipient_phone)){
+        primaryRegistrationPhone(patch.recipient_phone)!==primaryRegistrationPhone(row.recipient_phone)){
         const reset:Partial<ParcelRow>={historyAutoFilled:undefined};
         for(const key of ["recipient_name","delivery_address","township","sourceWard","sourcePostalCode"] as const){
           if(row.historyAutoFilled[key]!==undefined&&row[key]===row.historyAutoFilled[key]) reset[key]="";
@@ -1926,7 +2038,21 @@ export default function DataEntryFinancialV2Page() {
         const postal=resolvePostalCode(patch.delivery_address,patch.township??row.township);
         if(postal.postalCode||row.masterTownshipId==null) patch={...patch,sourceWard:postal.quarter,sourcePostalCode:postal.postalCode};
       }
-      const editableKeys: (keyof ParcelRow)[] = ['sourceMerchantCode','sourceMerchantName','recipient_name','recipient_phone','township','delivery_address','weight_kg','customer_tier','service_type','amount_entry_type','item_price','delivery_charges','merchant_stated_total_amount','cbm_surcharge','other_surcharge','remarks','handoffStationName','handoffStationCode','sourceWard','sourcePostalCode','service_provider_code','masterRegionId','masterTownshipId'];
+      if(row.addressParts&&(row.addressParts.houseNumber||row.addressParts.streetName)&&patch.delivery_address===undefined&&
+        (["township","sourceWard","sourcePostalCode","masterRegionId"] as const).some(key=>patch[key]!==undefined&&patch[key]!==row[key])){
+        const candidate={...row,...patch};
+        const newWard=candidate.sourceWard!==row.sourceWard||candidate.township!==row.township||candidate.masterRegionId!==row.masterRegionId;
+        const parts=newWard?{...row.addressParts,streetName:""}:row.addressParts;
+        const address=registrationAddress(parts,{
+          ward:findLocationChoice(wardsForTownship(candidate.masterTownshipId??undefined),candidate.sourceWard,candidate.sourcePostalCode||undefined)?.myanmar||candidate.sourceWard,
+          township:townshipChoices.find(town=>town.id===candidate.masterTownshipId)?.myanmar||candidate.township,
+          region:regionChoices[candidate.masterRegionId??-1]?.myanmar,
+          postal:candidate.sourcePostalCode,
+        });
+        const updated={...candidate,delivery_address:address,addressParts:parts};
+        patch={...patch,delivery_address:address,addressParts:parts,...routingPatch(routeForRow(updated,tariffOptions),updated)};
+      }
+      const editableKeys: (keyof ParcelRow)[] = ['sourceMerchantCode','sourceMerchantName','recipient_name','recipient_phone','township','delivery_address','weight_kg','customer_tier','service_type','amount_entry_type','item_price','delivery_charges','merchant_stated_total_amount','cbm_surcharge','collectionPricing','registrationHandoff','other_surcharge','remarks','handoffStationName','handoffStationCode','sourceWard','sourcePostalCode','addressParts','service_provider_code','masterRegionId','masterTownshipId'];
       const entryChanged = editableKeys.some(key => patch[key] !== undefined && patch[key] !== row[key]);
       const destinationChanged=(patch.masterRegionId!==undefined&&patch.masterRegionId!==row.masterRegionId)
         ||(patch.masterTownshipId!==undefined&&patch.masterTownshipId!==row.masterTownshipId)
@@ -1944,7 +2070,7 @@ export default function DataEntryFinancialV2Page() {
       updated[index]={...row,...next};
       return updated;
     });
-  },[]);
+  },[tariffOptions]);
   const lookupRecipient=useCallback((phone:string)=>{
     return lookupRegistrationRecipient((name,args)=>(supabase as any).rpc(name,args),phone);
   },[]);
@@ -1955,11 +2081,11 @@ export default function DataEntryFinancialV2Page() {
     const key=origin.pickup_id+":"+origin.parcel_sequence;
     const revision=Symbol();
     phoneLookups.current.set(key,revision);
-    const phone=normalizeRegistrationPhone(phoneValue);
+    const phone=primaryRegistrationPhone(phoneValue);
     const patch=(resolve:(row:ParcelRow)=>Partial<ParcelRow>)=>setRows(current=>{
       const row=current[index];
       if(!row||row.pickup_id!==origin.pickup_id||row.parcel_sequence!==origin.parcel_sequence||
-        row.waybillPublished||normalizeRegistrationPhone(row.recipient_phone)!==phone||
+        row.waybillPublished||primaryRegistrationPhone(row.recipient_phone)!==phone||
         phoneLookups.current.get(key)!==revision) return current;
       const updated=current.slice();
       updated[index]={...row,...resolve(row)};
@@ -2209,13 +2335,13 @@ export default function DataEntryFinancialV2Page() {
         // Saved registration fields are shared by the daily grid and editor. Proof supplies the photo and review.
         Object.assign(proof,{
           delivery_way_id:saved.delivery_way_id,merchant_id:saved.merchant_id,
-          recipient_name:saved.recipient_name,recipient_phone:saved.contact_no_1,contact_no_1:saved.contact_no_1,
+          recipient_name:saved.recipient_name,recipient_phone:saved.contact_no_1,contact_no_1:saved.contact_no_1,contact_no_2:saved.contact_no_2,recipient_phone_2:saved.contact_no_2,
           township:saved.township,recipient_address:saved.recipient_address,delivery_address:saved.recipient_address,
           actual_weight_kg:saved.weight_kg,parcel_weight_kg:saved.weight_kg,weight_kg:saved.weight_kg,
           item_price:saved.item_price,delivery_charges:saved.delivery_charges,delivery_fee:saved.delivery_fee,
           customer_tier:saved.customer_tier,service_type:saved.service_type,amount_entry_type:saved.amount_entry_type,
           merchant_stated_total_amount:saved.merchant_stated_total_amount,financial_quote:saved.financial_quote,
-          cbm_surcharge:saved.cbm_surcharge,other_surcharge:saved.other_surcharge,remark:saved.remark,remarks:saved.remarks,
+          registration_address_parts:saved.registration_address_parts,cbm_surcharge:saved.cbm_surcharge,registration_handoff:saved.registration_handoff,other_surcharge:saved.other_surcharge,remark:saved.remark,remarks:saved.remarks,
           saved_at:saved.saved_at,
         });
       }else if(useMerchantShipment){
@@ -2330,7 +2456,7 @@ export default function DataEntryFinancialV2Page() {
       const {data,error}=await (supabase as any).rpc("be_data_entry_registration_delete_v1",{p_payload:{pickup_id:row.pickup_id,parcel_sequence:row.parcel_sequence,reason:explanation,expected_updated_at:row.registrationVersion||null}});
       if(error||!data?.ok||data?.deleted!==true)throw error||new Error(data?.message||data?.code||"Deletion was not confirmed. Refresh the registration.");
       workspaceLoadRevision.current++;setLoadingRows(false);
-      const clear=(candidate:ParcelRow)=>matches(candidate)?{...candidate,saved:false,registrationExists:false,registrationVersion:"",checking:false,calculation:{},recipient_name:"",recipient_phone:"",delivery_address:"",merchantLabelAddress:undefined,addressLandmarks:undefined,addressNeedsReview:false,item_price:"",delivery_charges:"",merchant_stated_total_amount:"",message:"Unpublished registration deleted. Pickup evidence retained. Enter corrected details before saving again."} as ParcelRow:candidate;
+      const clear=(candidate:ParcelRow)=>matches(candidate)?{...candidate,saved:false,registrationExists:false,registrationVersion:"",checking:false,calculation:{},recipient_name:"",recipient_phone:"",delivery_address:"",merchantLabelAddress:undefined,addressLandmarks:undefined,addressNeedsReview:false,item_price:"",delivery_charges:"",merchant_stated_total_amount:"",collectionPricing:undefined,registrationHandoff:undefined,addressParts:undefined,message:"Unpublished registration deleted. Pickup evidence retained. Enter corrected details before saving again."} as ParcelRow:candidate;
       setRows(current=>current.map(clear));
       setBulkImportDrafts(current=>Object.fromEntries(Object.entries(current).map(([id,draft]:[string,any])=>[id,{...draft,rows:draft.rows.map(clear)}])));
       setPickups(current=>current.map(pickup=>pickup.pickup_id===row.pickup_id?{...pickup,registered_parcels:Math.max(0,pickup.registered_parcels-1)}:pickup));
@@ -2429,12 +2555,76 @@ export default function DataEntryFinancialV2Page() {
     }
   }
 
+  async function resolveRegistrationQuote(row:ParcelRow,pickup:Pickup){
+    const original=payload(row,pickup);
+    const quote=async(input:Record<string,unknown>)=>{
+      const response=await calculateWithTimeoutRetry<any>(()=>(supabase as any).rpc("be_data_entry_financial_v2_calculate",{p_payload:input}));
+      if(response.error) throw response.error;
+      return envelope(response.data);
+    };
+    if(!row.collectionPricing||!hasRegistrationCollectionInputs(row.collectionPricing)){
+      const result=await quote(original);
+      return {input:original,result,validationRow:row,details:null};
+    }
+    const inputData=registrationCollectionPricing(row.collectionPricing);
+    const {manual,cbmDelivery,volume}=inputData;
+    if(volume!==null&&cbmDelivery===null&&manual===null&&!isExact(row.amount_entry_type)){
+      throw new Error("Supply the approved MMK per CBM to compare with the weight tariff, or enter the approved final amount to collect.");
+    }
+    const compareCbm=cbmDelivery!==null&&!isExact(row.amount_entry_type);
+    const weightRow=compareCbm?{...row,cbm_surcharge:0}:row;
+    const weightInput=weightRow===row?original:payload(weightRow,pickup);
+    const weightQuote=await quote(weightInput);
+    const quotedDelivery=weightQuote.data?.effective_declared_delivery_charge??weightQuote.data?.customer_payable_delivery_component;
+    const weightDelivery=weightQuote.ok&&!isExact(row.amount_entry_type)&&quotedDelivery!=null&&quotedDelivery!==""
+      ?Number(quotedDelivery)
+        - Number(weightRow.cbm_surcharge||0)-Number(row.other_surcharge||0)
+      :null;
+    const details={volume,cbmDelivery,manual,weightDelivery:Number.isFinite(weightDelivery)?weightDelivery:null};
+    let validationRow=weightRow;
+    let expectedCollection=manual;
+    if(manual!==null){
+      validationRow={...row,amount_entry_type:"EXACT_COLLECTION_AMOUNT",merchant_stated_total_amount:manual};
+    }else if(compareCbm&&weightQuote.ok){
+      const delta=additionalCbmCharge(cbmDelivery,weightDelivery??NaN);
+      if(delta>0){
+        validationRow={...weightRow,cbm_surcharge:delta};
+        const baseCollection=weightQuote.data.cod_amount;
+        if(baseCollection==null||baseCollection===""||!Number.isSafeInteger(Number(baseCollection))){
+          throw new Error("The actual-weight quote is missing a valid receiver total.");
+        }
+        expectedCollection=Number(baseCollection)+delta;
+      }
+    }
+    const adjusted=validationRow===weightRow?weightInput:payload(validationRow,pickup);
+    const result=validationRow===weightRow?weightQuote:await quote(adjusted);
+    const returnedCollection=result.data?.cod_amount;
+    if(result.ok&&expectedCollection!==null&&(returnedCollection==null||returnedCollection===""||Number(returnedCollection)!==expectedCollection)){
+      throw new Error("The backend total differs from the requested collection amount.");
+    }
+    return {input:adjusted,result,validationRow,details};
+  }
+
+  async function registrationSavePayload(row:ParcelRow,pickup:Pickup) {
+    const pricingRow=rowWithAutomaticCharge(row,tariffOptions);
+    if(!row.collectionPricing||!hasRegistrationCollectionInputs(row.collectionPricing)) return payload(pricingRow,pickup);
+    const {input,result,validationRow,details}=await resolveRegistrationQuote(pricingRow,pickup);
+    if(!result.ok) throw new Error(envelopeMessage(result)||"The collection calculation failed.");
+    const mismatch=receiverQuoteMismatch(validationRow,result.data);
+    if(mismatch) throw new Error(mismatch);
+    return {...input,remarks:writeRegistrationPricingAudit(row.remarks,{
+      inputs:row.collectionPricing,amountType:row.amount_entry_type,item:row.item_price,delivery:row.delivery_charges,
+      exact:row.merchant_stated_total_amount,legacyCbm:row.cbm_surcharge,details,
+    })};
+  }
+
   async function requestRegistrationQuote(pricingRow:ParcelRow,pickup:Pickup):Promise<Partial<ParcelRow>>{
     try{
-      const response=await calculateWithTimeoutRetry<any>(()=>(supabase as any).rpc("be_data_entry_financial_v2_calculate",{p_payload:payload(pricingRow,pickup)}));
-      if(response.error) throw response.error;
-      const result=envelope(response.data);
-      const mismatch=result.ok?receiverQuoteMismatch(pricingRow,result.data||{}):null;
+      if(isConsolidatedBulkPickup(pickup)&&!consolidatedMerchantInput(pickup,pricingRow)){
+        throw new Error(ORIGINAL_MERCHANT_REQUIRED);
+      }
+      const {result,validationRow,details}=await resolveRegistrationQuote(pricingRow,pickup);
+      const mismatch=result.ok?receiverQuoteMismatch(validationRow,result.data||{}):null;
       const resolution=result.raw?.server_resolution||{};
       const resolvedTier=text(resolution.resolved_customer_tier||result.data?.customer_tier).toUpperCase();
       const resolvedProvider=text(result.data?.service_provider_code||resolution.service_provider_code).toUpperCase();
@@ -2445,7 +2635,7 @@ export default function DataEntryFinancialV2Page() {
         ...(result.ok&&resolvedProvider?{service_provider_code:resolvedProvider}:{}),
         ...(result.ok&&resolvedRegion?{deliveryRegion:resolvedRegion}:{}),
         ...(result.ok&&resolvedMode?{deliveryMode:resolvedMode}:{}),
-        calculation:{...result.data,server_resolution:resolution},
+        calculation:{...result.data,server_resolution:resolution,...(details?{registration_collection:details}:{})},
         calculationFailed:!result.ok||Boolean(mismatch),
         message:mismatch||(result.ok?"Tariff, collection and settlement calculated.":envelopeMessage(result)||"Calculation failed."),
       };
@@ -2603,7 +2793,7 @@ export default function DataEntryFinancialV2Page() {
 
   async function saveRow(index:number):Promise<boolean>{
     const prior = rows[index];
-    const quoteError = prior && Object.keys(prior.calculation || {}).length
+    const quoteError = prior && !prior.calculation?.registration_collection && Object.keys(prior.calculation || {}).length
       ? receiverQuoteMismatch(rowWithAutomaticCharge(prior,tariffOptions), prior.calculation)
       : null;
     if (quoteError) {
@@ -2613,6 +2803,11 @@ export default function DataEntryFinancialV2Page() {
 
     if(!selectedPickup) return false;
     const row=rows[index]; if(!row || row.skipped) return false;
+    const phone=parseRegistrationPhones(row.recipient_phone);
+    if(phone.error||!phone.numbers.length){
+      updateRow(index,{message:phone.error||"Receiver phone needs clarification."});
+      return false;
+    }
     if (isConsolidatedBulkPickup(selectedPickup) && !consolidatedMerchantInput(selectedPickup,row)) {
       updateRow(index,{message:ORIGINAL_MERCHANT_REQUIRED});
       return false;
@@ -2652,7 +2847,8 @@ export default function DataEntryFinancialV2Page() {
     }
     updateRow(index,{checking:true,message:""});
     try{
-      const r=await (supabase as any).rpc("be_data_entry_financial_v2_save",{p_payload:{...payload(rowWithAutomaticCharge(row,tariffOptions),selectedPickup),request_id:requestId("FINANCIAL_V2_SAVE"),dry_run:false,source_file_name:row.sourceFileName||"PORTAL_FINANCIAL_V2_LIVE",reason:row.photoUnavailableAcknowledged?row.photoBypassReason:row.isAdditionalRegistration?"AUTHORIZED_MERCHANT_ADDITION_SAVE":"PORTAL_FINANCIAL_V2_SAVE",destination:selectedPickup.city||null}});
+      const savePayload=row.collectionPricing&&hasRegistrationCollectionInputs(row.collectionPricing)?await registrationSavePayload(row,selectedPickup):payload(rowWithAutomaticCharge(row,tariffOptions),selectedPickup);
+      const r=await (supabase as any).rpc("be_data_entry_financial_v2_save",{p_payload:{...savePayload,request_id:requestId("FINANCIAL_V2_SAVE"),dry_run:false,source_file_name:row.sourceFileName||"PORTAL_FINANCIAL_V2_LIVE",reason:row.photoUnavailableAcknowledged?row.photoBypassReason:row.isAdditionalRegistration?"AUTHORIZED_MERCHANT_ADDITION_SAVE":"PORTAL_FINANCIAL_V2_SAVE",destination:selectedPickup.city||null}});
       if(r.error) throw r.error;
       const e=envelope(r.data);
       if(!e.ok || r.data?.persisted===false) throw new Error(envelopeMessage(e)||"Live save was not confirmed.");
@@ -2704,36 +2900,11 @@ export default function DataEntryFinancialV2Page() {
           const index=cursor++;
           const row=sourceRows[index];
           if(row.skipped) continue;
-          try{
-            if(isConsolidatedBulkPickup(sourcePickup) && !consolidatedMerchantInput(sourcePickup,row)) {
-              throw new Error(ORIGINAL_MERCHANT_REQUIRED);
-            }
-            const r=await calculateWithTimeoutRetry<any>(()=>(supabase as any).rpc("be_data_entry_financial_v2_calculate",{p_payload:JSON.parse(sourcePayloads[index])}));
-            if(r.error) throw r.error;
-            const e=envelope(r.data);
-            const quoteError = e.ok ? receiverQuoteMismatch(row, e.data || {}) : null;
-            if (quoteError) throw new Error(quoteError);
-            const resolution=e.raw?.server_resolution||{};
-            const resolvedTier=text(resolution.resolved_customer_tier||e.data?.customer_tier).toUpperCase();
-            const resolvedProvider=text(e.data?.service_provider_code||resolution.service_provider_code).toUpperCase();
-            const resolvedRegion=text(e.data?.delivery_region||resolution.delivery_region).toUpperCase() as DataEntryRouteRegion;
-            const resolvedMode=text(e.data?.delivery_route_mode||resolution.delivery_route_mode).toUpperCase() as DataEntryDeliveryMode;
-            results.set(index,{ok:e.ok,patch:{
-              calculating:false,
-              calculation:{...e.data,server_resolution:resolution},
-        calculationFailed:!e.ok,
-              ...(resolvedTier?{customer_tier:resolvedTier}:{}),
-              ...(resolvedProvider?{service_provider_code:resolvedProvider}:{}),
-              ...(resolvedRegion?{deliveryRegion:resolvedRegion}:{}),
-              ...(resolvedMode?{deliveryMode:resolvedMode}:{}),
-              message:e.ok?`Calculation completed. Tier source: ${text(resolution.customer_tier_source)||"server"}.`:(envelopeMessage(e)||"Calculation failed."),
-            }});
-            if(e.ok) calculated+=1;
-            else failures.push(`Parcel ${row.parcel_sequence}: ${envelopeMessage(e)||"Calculation failed."}`);
-          }catch(error:any){
-            failures.push(`Parcel ${row.parcel_sequence}: ${error?.message||"Backend calculation failed."}`);
-            results.set(index,{ok:false,patch:{calculating:false,calculationFailed:true,calculation:{},message:error?.message||"Backend calculation failed."}});
-          }
+          const patch=await requestRegistrationQuote(row,sourcePickup);
+          const ok=!patch.calculationFailed;
+          results.set(index,{ok,patch:{...patch,calculating:false}});
+          if(ok) calculated+=1;
+          else failures.push(`Parcel ${row.parcel_sequence}: ${patch.message||"Backend calculation failed."}`);
           completed+=1;
           if(completed===total||completed%2===0) setBulkMessage(`Calculating parcels: ${completed}/${total} completed · ${calculated} successful.`);
         }
@@ -2756,7 +2927,8 @@ export default function DataEntryFinancialV2Page() {
     if(row.skipped) return "Pending clarification";
     if(selectedPickup && isConsolidatedBulkPickup(selectedPickup) && !consolidatedMerchantInput(selectedPickup,row)) return ORIGINAL_MERCHANT_REQUIRED;
     if(!text(row.recipient_name)) return "Recipient name needs clarification";
-    if(!text(row.recipient_phone)) return "Recipient phone needs clarification";
+    const phone=parseRegistrationPhones(row.recipient_phone);
+    if(phone.error||!phone.numbers.length) return phone.error||"Recipient phone needs clarification";
     if(!text(row.delivery_address)) return "Delivery address needs clarification";
     if(row.calculationFailed || row.calculation?.validation_status==="ERROR") return row.message||"Financial calculation needs correction. Recalculate this parcel.";
     if(photoRequired&&!row.isAdditionalRegistration&&!row.photoReviewed&&!row.photoUnavailableAcknowledged&&!row.photoTemporaryWaiver) return "Photo approval required";
@@ -2822,10 +2994,10 @@ export default function DataEntryFinancialV2Page() {
         request_id:requestId(`FINANCIAL_V2_SAVE_ALL_BATCH_${batchNumber}`),
         pickup_id:selectedPickup.pickup_id,
         reason:`${reason} · consecutive batch ${batchNumber}/${batchCount}`,
-        rows:batchRows.map((row)=>({
-          ...payload(rowWithAutomaticCharge(row,tariffOptions),selectedPickup),
+        rows:await Promise.all(batchRows.map(async row=>({
+          ...await registrationSavePayload(row,selectedPickup),
           destination:selectedPickup.city||null,
-        })),
+        }))),
       }});
       // A PostgreSQL statement cancellation rolls back this transaction. Split only
       // this confirmed database timeout; never replay an uncertain network result.
@@ -2953,8 +3125,12 @@ export default function DataEntryFinancialV2Page() {
         township: sourceRow.townshipProvider,
         remarks: [sourceRow.remarks || existing.remarks, importRemark].filter(Boolean).join("\n"),
       });
+      if(sourceRow.addressParts&&Object.values(sourceRow.addressParts).some(Boolean)){
+        address.delivery_address=sourceRow.deliveryAddress;
+        address.addressNeedsReview=false;
+      }
       const destination=resolveDataEntryServiceProvider(sourceRow.townshipProvider,address.delivery_address,tariffOptions,{
-        itemPrice:routedItemPrice,ward:sourceRow.ward,postalCode:sourceRow.postalCode,requestedProvider:sourceRow.serviceProvider,
+        itemPrice:routedItemPrice,ward:sourceRow.ward,postalCode:sourceRow.postalCode,region:sourceRow.city,requestedProvider:sourceRow.serviceProvider,
         fallbackUnknownToRoyal:true,
       });
       const station=DATA_ENTRY_HANDOFF_STATIONS.find(({code})=>code===sourceRow.handoffStationCode);
@@ -2991,6 +3167,9 @@ export default function DataEntryFinancialV2Page() {
         delivery_charges:destination.stationRequired&&station?.code!=="OTHER"? "":amountType==="EXACT_COLLECTION_AMOUNT"?"":declaredDelivery,
         merchant_stated_total_amount:amountType==="EXACT_COLLECTION_AMOUNT"?exactTotal:"",
         cbm_surcharge:sourceRow.cbmSurcharge===""?existing.cbm_surcharge:sourceRow.cbmSurcharge,
+        collectionPricing:sourceRow.collectionPricing,
+        addressParts:sourceRow.addressParts&&Object.values(sourceRow.addressParts).some(Boolean)?sourceRow.addressParts:undefined,
+        registrationHandoff:sourceRow.registrationHandoff??existing.registrationHandoff,
         other_surcharge:sourceRow.otherSurcharge===""?existing.other_surcharge:sourceRow.otherSurcharge,
         calculation:{},
         calculating:false,
@@ -3510,7 +3689,8 @@ export default function DataEntryFinancialV2Page() {
             ward:row.sourceWard||postal.quarter,
             postalCode:row.sourcePostalCode||postal.postalCode,
             actualWeight:row.weight_kg,
-            deliveryAddress:row.merchantLabelAddress||row.delivery_address,
+            deliveryAddress:row.addressParts?row.delivery_address:row.merchantLabelAddress||row.delivery_address,
+            ...row.addressParts,
             serviceType:row.service_type,
             paymentType:row.amount_entry_type,
             itemPrice:row.item_price,
@@ -3518,6 +3698,10 @@ export default function DataEntryFinancialV2Page() {
             exactCollection:row.merchant_stated_total_amount,
             merchantTier:row.customer_tier,
             cbmSurcharge:row.cbm_surcharge,
+            ...row.collectionPricing,
+            handoffProvider:row.registrationHandoff?.provider,
+            receivingSite:row.registrationHandoff?.site,
+            originBranch:row.registrationHandoff?.branch,
             otherSurcharge:row.other_surcharge,
             serviceProvider:row.service_provider_code,
             handoffStationCode:row.handoffStationCode,
@@ -3532,7 +3716,7 @@ export default function DataEntryFinancialV2Page() {
           downloadRegistrationBlob(filename,new Blob([registrationCsv(exportRows)],{type:"text/csv;charset=utf-8"}));
         }else{
           const bytes=await registrationXlsx(exportRows,{
-            merchants:directory,
+            merchants:directory,handoffOptions,streets,tariffs:tariffOptions,
             pickups:[{
               id:selectedPickup.pickup_id,date:pickupDate,code:selectedPickup.merchant_code||selectedPickup.merchant_id,name:selectedPickup.merchant_name,
               floor:sequenceFloorByPickup[selectedPickup.pickup_id]||selectedPickup.registered_parcels,consolidated:isConsolidated,
@@ -3606,6 +3790,9 @@ export default function DataEntryFinancialV2Page() {
         "Recipient Address":text(row.recipient_address),
         "Customer Tier":text(row.customer_tier),
         "Service Provider":text(row.financial_quote?.service_provider_code),
+        "Handoff Provider":text(row.registration_handoff?.provider),
+        "Physical Receiving Site":text(row.registration_handoff?.site),
+        "Origin Branch":text(row.registration_handoff?.branch),
         "Delivery Region":text(row.delivery_region||row.financial_quote?.delivery_region),
         "Delivery Route Mode":text(row.delivery_route_mode||row.financial_quote?.delivery_route_mode),
         "Google Location Required":row.location_required??row.financial_quote?.location_required??"",
@@ -4083,6 +4270,9 @@ export default function DataEntryFinancialV2Page() {
             lookupPhoneHistory={lookupPhoneHistory}
             tariffOptions={tariffOptions}
             providerOptions={providerOptions}
+            handoffOptions={handoffOptions}
+            handoffError={handoffError}
+            streets={streets}
             tierAccess={tierAccess}
             locationReloadToken={locationReloadToken}
             fullMode={fullRegistration}
@@ -4188,6 +4378,7 @@ export default function DataEntryFinancialV2Page() {
             </nav>
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <button type="button" onClick={openExcelUpload} className="inline-flex items-center gap-2 rounded-lg bg-[#fbbf24] px-4 py-2.5 text-[11px] font-black text-[#06101e]"><Upload size={14}/>Upload Excel</button>
             <span className="hidden max-w-52 truncate rounded-lg bg-[#06101e] px-2 py-2 text-[10px] font-bold text-amber-300 lg:block">{selectedPickupId||"No pickup selected"} · {rows.filter(r=>r.saved).length}/{rows.length}</span>
             <button type="button" className="rounded-lg border border-slate-600 bg-[#112240] px-2.5 py-2 text-[11px] font-bold text-amber-300" onClick={()=>setToolDrawer("CONTRACT")}>Contract &amp; Qty</button>
             <button type="button" className="rounded-lg border border-slate-600 bg-[#112240] px-2.5 py-2 text-[11px] font-bold text-sky-300" onClick={()=>setToolDrawer("BATCH")}>Batch &amp; Excel</button>
@@ -4341,16 +4532,7 @@ export default function DataEntryFinancialV2Page() {
             </button>
             <button type="button" data-address-action onClick={()=>{const row=rows[pageStart];if(row) void createAndGenerateWaybill(row.parcel_sequence);}} disabled={!activeWorkspace||!rows[pageStart]||loadingRows||gridOpening||waybillBusy||bulkSaving||bulkCalculating} className="rounded-lg border border-emerald-300/50 bg-emerald-700 px-4 py-2.5 text-[11px] font-black text-white disabled:opacity-50">GENERATE CURRENT PARCEL WAYBILL</button>
             <button type="button" onClick={()=>setFullRegistration(true)} disabled={!rows.length} className="inline-flex items-center gap-2 rounded-lg bg-[#f6b84b] px-4 py-2.5 text-[11px] font-black text-[#061524] disabled:opacity-50"><Maximize2 size={14}/>စာရင်းသွင်းမျက်နှာပြင် အပြည့်</button>
-            <DataEntryOsBulkImport
-              pickups={pickups as OsBulkPickup[]}
-              selectedPickupId={selectedPickupId}
-              sequenceFloorByPickup={sequenceFloorByPickup}
-              busy={loadingRows||bulkCalculating||bulkSaving||waybillBusy||addingRegistration}
-              onPickupChange={setSelectedPickupId}
-              onApply={applyOsImport}
-              lookupRecipient={lookupRecipient}
-              loadMerchants={loadRegistrationMerchants}
-            />
+
           </div>
         </section>
         {!fullRegistration?workspace:null}
@@ -4443,6 +4625,7 @@ export default function DataEntryFinancialV2Page() {
           <div className="mx-auto flex max-w-[1900px] items-center justify-between gap-3">
             <div><div className="text-[17px] font-black uppercase tracking-[0.12em] text-[#f6d74b]">FULL REGISTRATION</div><div className="mt-1 text-[13px] font-black">{selectedPickupId} · {rows.length} PARCELS</div><div className="mt-1 text-[12px] font-bold text-white">စာရင်းသွင်းမျက်နှာပြင်အပြည့်</div></div>
             <div className="flex flex-wrap gap-5">
+              <button type="button" onClick={openExcelUpload} className="inline-flex items-center gap-2 rounded-lg bg-[#fbbf24] px-4 py-2.5 text-[11px] font-black text-[#06101e]"><Upload size={14}/>Upload Excel</button>
               <button type="button" data-address-action onClick={()=>void calculateAll()} disabled={bulkCalculating || bulkSaving} className="inline-flex items-center gap-2 rounded-full border border-cyan-200 bg-cyan-400 px-5 py-2.5 text-[11px] font-black text-[#04111d] shadow disabled:opacity-50">{bulkCalculating?<Loader2 size={14} className="animate-spin"/>:<Calculator size={14}/>}CALCULATE ALL</button>
               <button type="button" data-address-action onClick={()=>void saveAll()} disabled={bulkSaving || bulkCalculating} className="inline-flex items-center gap-2 rounded-full border border-pink-200 bg-pink-400 px-6 py-2.5 text-[11px] font-black text-[#24101a] shadow disabled:opacity-50">{bulkSaving?<Loader2 size={14} className="animate-spin"/>:<Save size={14}/>}SAVE ALL</button>
               <button type="button" onClick={()=>setFullRegistration(false)} className="inline-flex items-center gap-2 rounded-full border border-orange-200 bg-red-500 px-6 py-2.5 text-[11px] font-black text-white shadow"><X size={14}/>CLOSE</button>
@@ -4452,6 +4635,19 @@ export default function DataEntryFinancialV2Page() {
         <div data-full-registration-layout-v85="true" className="mx-auto max-w-none p-4">{workspace}</div>
       </div>:null}
 
+      <DataEntryOsBulkImport
+        pickups={pickups as OsBulkPickup[]}
+        selectedPickupId={selectedPickupId}
+        sequenceFloorByPickup={sequenceFloorByPickup}
+        tariffs={tariffOptions}
+        open={excelUploadOpen}
+        setOpen={setExcelUploadOpen}
+        busy={loadingRows||bulkCalculating||bulkSaving||waybillBusy||addingRegistration}
+        onPickupChange={setSelectedPickupId}
+        onApply={applyOsImport}
+        lookupRecipient={lookupRecipient}
+        loadMerchants={loadRegistrationMerchants}
+      />
       <BritiumQuickTools hidden={mapFocusMode} />
     </div>
   );

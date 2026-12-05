@@ -80,7 +80,7 @@ const checks=[
   ["extra OS registrations are authorized in chunks",/authorizeImportedRows/.test(page)&&/Math\.min\(50,remaining\)/.test(page)&&/be_data_entry_financial_v2_add_registrations/.test(page)],
   ["Bulk calculate-save-waybill workflow remains",/CALCULATE ALL/.test(page)&&/SAVE ALL/.test(page)&&/GENERATE COMPLETED WAYBILLS/.test(page)],
   ["timeline export contains OS metadata",/OS Softcopy Source File/.test(page)&&/Photo Evidence Mode/.test(page)&&/OS Imported At/.test(page)],
-  ["legacy generic uploader was removed from Data Entry",!/ActiveScreenBulkImport/.test(page)&&/UPLOAD OS DATA/.test(importer)],
+  ["legacy generic uploader was removed from Data Entry",!/ActiveScreenBulkImport/.test(page)&&/Upload Excel/.test(page)&&/CHOOSE EXCEL FILE/.test(importer)],
   ["runtime mutation mode comes from an authenticated RPC",/be_data_entry_financial_v2_runtime_state/.test(page)&&/setMutationMode\(resolvedMutationMode/.test(page)&&/be_data_entry_require_access_v57\('create',false\)/.test(runtimeMigration)],
   ["runtime-state RPC is security-definer and role restricted",/security definer[\s\S]*set search_path to 'public','auth','pg_temp'/.test(runtimeMigration)&&/revoke all on function public\.be_data_entry_financial_v2_runtime_state\(\) from public, anon/.test(runtimeMigration)&&/grant execute[\s\S]*authenticated, service_role/.test(runtimeMigration)],
 ];

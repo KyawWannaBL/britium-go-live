@@ -237,7 +237,10 @@ function normalized(row: PrintRow, type: DocType) {
     merchantPhone: text(row, "merchant_phone", "merchantPhone", "sender_phone", "customer_phone"),
     merchantAddress: text(row, "merchant_address", "sender_address", "pickup_address"),
     recipient: text(row, "recipient_name", "receiver_name", "recipientName") || "Recipient",
-    recipientPhone: text(row, "recipient_phone", "receiver_phone", "contact_no_1", "phone"),
+    recipientPhone: [...new Set([
+      text(row, "recipient_phone", "receiver_phone", "contact_no_1", "phone"),
+      text(row, "recipient_phone_2", "contact_no_2"),
+    ].filter(Boolean))].join(" / "),
     recipientAddress: text(row, "recipient_address", "receiver_address", "delivery_address", "address"),
     township: waybillTownshipOnly(row),
     remarks: text(row, "remarks", "remark", "notes", "special_instructions"),
