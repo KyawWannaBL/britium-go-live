@@ -126,7 +126,7 @@ type Props = {
   setOpen: (open: boolean) => void;
   onPickupChange: (pickupId: string) => void;
   onApply: (payload: OsImportApplyPayload) => Promise<void>;
-  lookupRecipient?: (phone:string) => Promise<RecipientHistory[]>;
+  lookupRecipient?: (phone:string, signal?:AbortSignal) => Promise<RecipientHistory[]>;
   loadMerchants: () => Promise<RegistrationMerchant[]>;
 
 };
@@ -944,22 +944,30 @@ export function parseUploadMatrix(matrix: unknown[][], csv = false, defaultPicku
 
 export async function enrichImportRecipients(
   rows: OsImportRow[],
-  lookup: (phone:string) => Promise<RecipientHistory[]>,
+  lookup: (phone: string, signal: AbortSignal) => Promise<RecipientHistory[]>,
+  budgetMs = 8000,
 ) {
+  const candidates = rows.flatMap((row, index) => {
+    const phone = primaryRegistrationPhone(row.recipientPhone);
+    return phone.length >= 6 && !(row.recipientName && row.deliveryAddress && row.townshipProvider)
+      ? [{ row, index, phone }] : [];
+  });
+  if (!candidates.length) return { rows, matched: 0, failures: 0 };
+
   const completed = [...rows];
   const pending = new Map<string, Promise<RecipientHistory[]>>();
+  const controller = new AbortController();
   let cursor = 0;
   let matched = 0;
   let failures = 0;
+  let finished = 0;
   const worker = async () => {
-    while (cursor < rows.length) {
-      const index = cursor++;
-      const row = rows[index];
-      const phone = primaryRegistrationPhone(row.recipientPhone);
-      if (phone.length < 6 || (row.recipientName && row.deliveryAddress && row.townshipProvider)) continue;
+    while (!controller.signal.aborted && cursor < candidates.length) {
+      const { row, index, phone } = candidates[cursor++];
       try {
-        if (!pending.has(phone)) pending.set(phone, lookup(phone));
+        if (!pending.has(phone)) pending.set(phone, lookup(phone, controller.signal));
         const [history] = await pending.get(phone)!;
+        if (controller.signal.aborted) return;
         if (!history) continue;
         const deliveryAddress = row.deliveryAddress || clean(history.recipient_address);
         const postal = resolvePostalCode(deliveryAddress, row.townshipProvider || history.township);
@@ -971,12 +979,26 @@ export async function enrichImportRecipients(
         completed[index] = { ...base, ...classifyRow(base) };
         matched += 1;
       } catch {
-        failures += 1;
+        if (!controller.signal.aborted) failures += 1;
+      } finally {
+        if (!controller.signal.aborted) finished += 1;
       }
     }
   };
-  await Promise.all(Array.from({length:Math.min(4,rows.length)},worker));
-  return { rows:completed, matched, failures };
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<void>(resolve => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve();
+    }, budgetMs);
+  });
+  try {
+    await Promise.race([Promise.all(Array.from({length:Math.min(4,candidates.length)},worker)), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+  return { rows: completed, matched, failures: failures + candidates.length - finished };
 }
 
 function pickupMerchantKeys(pickup: OsBulkPickup) {
@@ -1159,6 +1181,7 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
         catch (error) { throw new Error(`Row ${row.sourceRowNumber}: ${(error as Error).message}`); }
       });
       setFilename(file.name);
+      if (lookupRecipient) setMessage("Spreadsheet read. Checking customer history…");
       const filled = lookupRecipient ? await enrichImportRecipients(verifiedRows, lookupRecipient) : { rows:verifiedRows, matched:0, failures:0 };
       setRows(filled.rows);
       setMissingHeaders(parsed.missingHeaders);
@@ -1351,7 +1374,7 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
               </section>
 
               <section className="rounded-xl border border-amber-400/35 bg-amber-400/5 p-4">
-                <label className="flex cursor-pointer items-start gap-3"><input type="checkbox" className="mt-1 h-4 w-4" checked={skipPhotoReview} onChange={(event) => setSkipPhotoReview(event.target.checked)}/><span><b className="text-xs text-amber-200">Use OS softcopy as the source evidence and skip mandatory picker photos</b><span className="mt-1 block text-[10px] leading-4 text-[#b8cbd8]">This does not silently disable evidence controls. Upload permission, source filename, operator identity, row number, and reason are recorded by the backend for every saved row.</span></span></label>
+                <label className="flex cursor-pointer items-start gap-3"><input type="checkbox" className="mt-1 h-4 w-4" checked={skipPhotoReview} onChange={(event) => setSkipPhotoReview(event.target.checked)}/><span><b className="text-xs text-amber-200">Use the OS spreadsheet as evidence and skip mandatory photo approval</b><span className="mt-1 block text-[10px] leading-4 text-[#b8cbd8]">Existing pickup photos remain available. The system records the source file, spreadsheet row, operator, and reason for each saved parcel.</span></span></label>
                 {skipPhotoReview ? <textarea data-os-bulk-reason="true" rows={2} style={OS_BULK_REASON_FIELD_STYLE} className="mt-3 w-full rounded-lg border border-amber-400/35 bg-white px-3 py-2 text-xs font-semibold text-black" value={photoBypassReason} onChange={(event) => setPhotoBypassReason(event.target.value)} placeholder="Reason, e.g. Complete order data received directly from the OS spreadsheet; picker photos are not required."/> : null}
               </section>
 

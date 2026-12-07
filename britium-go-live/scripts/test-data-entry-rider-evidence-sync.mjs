@@ -35,6 +35,40 @@ test('latest Rider evidence supersedes cached draft approval/photo and unedited 
  assert.equal(result.rows[0].proof_url,'new-photo');assert.equal(result.rows[0].photoReviewed,false);assert.equal(result.rows[0].photoReviewStatus,'PENDING_REVIEW');assert.equal(result.rows[0].weight_kg,5);
  assert.equal(result.rows[0].recipient_name,'Unsaved receiver');assert.equal(result.rows[0].item_price,123);
 });
+test('Excel drafts retain the recorded softcopy exception and load current Rider evidence',async()=>{
+ const snapshot={importedFromOs:true,sourceFileName:'import.xlsx',photoEvidenceMode:'OS_SOFTCOPY',
+  photoUnavailableAcknowledged:true,photoBypassReason:'Verified spreadsheet source',proof_url:'stale-photo',photoReviewed:true};
+ const env=workspaceEnv({parcel_sequence:1,skipped:false,snapshot});
+ const {rows:[row]}=await production('fetchPickupWorkspace',env)(pickup);
+ assert.equal(row.proof_url,'new-photo');
+ assert.equal(row.photoReviewed,false);
+ assert.equal(row.photoUnavailableAcknowledged,true);
+ assert.equal(row.photoBypassReason,'Verified spreadsheet source');
+ const incomplete=workspaceEnv({parcel_sequence:1,skipped:false,snapshot:{...snapshot,photoBypassReason:''}});
+ const {rows:[unapproved]}=await production('fetchPickupWorkspace',incomplete)(pickup);
+ assert.equal(unapproved.photoUnavailableAcknowledged,false);
+});
+
+test('staging spreadsheet rows preserves pickup photo references and Rider review decisions',async()=>{
+ const env=workspaceEnv(null,{...fresh,proof_check_status:'APPROVED'});
+ const {rows:[existing]}=await production('fetchPickupWorkspace',env)(pickup);
+ const fill=production('fillImportedPickupRows',{...env,DATA_ENTRY_HANDOFF_STATIONS:[],
+  registrationOfficialWayId:()=>undefined,resolveDataEntryServiceProvider:()=>({
+   township:'Yangon',postal:{matchLevel:'UNRESOLVED'},mapRequired:false,stationRequired:false,
+  })});
+ const [imported]=fill(pickup,[existing],{},[{targetSequence:1,sourceRowNumber:2,recipientName:'Excel receiver',
+  recipientPhone:'',deliveryAddress:'Excel address',townshipProvider:'Yangon',wayId:'',paymentType:'DELIVERY_CHARGE_ONLY',
+  actualWeight:4,itemPrice:'',osSetPrice:'',exactCollection:'',cbmSurcharge:'',otherSurcharge:''}],{
+  mode:'BULK_UPLOAD',fileName:'import.xlsx',skipPhotoReview:true,photoBypassReason:'Verified spreadsheet source',
+ },1);
+ assert.equal(imported.recipient_name,'Excel receiver');
+ assert.equal(imported.proof_url,'new-photo');
+ assert.equal(imported.proof_ref,'new-photo');
+ assert.equal(imported.photoReviewed,true);
+ assert.equal(imported.photoReviewStatus,'APPROVED');
+ assert.equal(imported.photoUnavailableAcknowledged,true);
+});
+
 test('an explicit operator weight edit is preserved while refreshed Rider evidence replaces review fields',async()=>{
  const env=workspaceEnv({parcel_sequence:1,skipped:false,snapshot:{proof_url:'old-photo',weight_kg:3,evidenceWeightKg:1,photoReviewed:true,photoReviewStatus:'APPROVED',recipient_name:'Unsaved receiver'}});
  const result=await production('fetchPickupWorkspace',env)(pickup);
@@ -221,6 +255,7 @@ test('registration grid opens the exact cross-pickup parcel and shares recipient
   pickup_id,parcel_sequence,recipient_name,saved_at:savedAt,delivery_way_id:`WAY-${pickup_id}-${parcel_sequence}`,
   merchant_id:pickup_id==='B'?'BBB':`MERCHANT-${pickup_id}`,contact_no_1:'09123456789',township:'Yangon',recipient_address:'Final address',
   weight_kg:2,item_price:1000,delivery_charges:4000,cod_amount:5000,
+  ...(pickup_id==='A'?{source_file_name:'import.xlsx',photo_evidence_mode:'OS_SOFTCOPY',photo_bypass_reason:'Verified spreadsheet source'}:{}),
  });
  const registrations=[registration('A',1,'Recipient A'),registration('B',1,'Locked parcel'),registration('B',2,'Recipient B')];
  const pickups=[
@@ -244,7 +279,7 @@ test('registration grid opens the exact cross-pickup parcel and shares recipient
     if(name==='be_merchant_master')return [{merchant_code:'GSK',merchant_name:'GSK Shop'}];
     if(name==='be_data_entry_parcel_details')return registrations.filter(row=>!pickupId||row.pickup_id===pickupId);
     if(name==='be_pickup_parcel_verifications')return registrations.filter(row=>row.pickup_id===pickupId)
-     .map(row=>({pickup_id:pickupId,parcel_sequence:row.parcel_sequence,recipient_name:'Earlier photo evidence',actual_weight_kg:1,verification_status:'APPROVED'}));
+     .map(row=>({pickup_id:pickupId,parcel_sequence:row.parcel_sequence,recipient_name:'Earlier photo evidence',actual_weight_kg:1,verification_status:'APPROVED',proof_photo_url:'data:image/png;base64,cGlja3Vw'}));
     return [];
    }
    const query={
@@ -303,6 +338,9 @@ test('registration grid opens the exact cross-pickup parcel and shares recipient
   };
 
   assert.equal(formName().props.value,'Recipient A');
+  assert.ok(form().findAllByType('b').some(node=>node.children.includes('OS softcopy evidence authorized.')));
+  const photo=form().findByProps({'aria-label':'Enlarge parcel proof on this screen'});
+  assert.equal(photo.findByType('img').props.src,'data:image/png;base64,cGlja3Vw');
   const pickupSelector=()=>view.root.findByProps({'data-pickup-review-select':'true'});
   assert.deepEqual(pickupSelector().findAllByType('option').map(option=>option.props.value),['','BULK','A']);
   await open('Upload Excel');

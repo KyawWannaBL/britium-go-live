@@ -656,6 +656,10 @@ function mergePickupEvidence(previous:Partial<ParcelRow>, fresh:ParcelRow):Parce
   const editedWeight=previous.evidenceWeightKg!==undefined && previous.weight_kg!==undefined
     && String(previous.weight_kg)!==String(previous.evidenceWeightKg);
   const weight=editedWeight?previous.weight_kg!:fresh.weight_kg;
+  const draftSoftcopyAuthorized = !fresh.saved && !fresh.registrationExists
+    && previous.importedFromOs && previous.photoEvidenceMode === "OS_SOFTCOPY"
+    && previous.photoUnavailableAcknowledged && Boolean(previous.sourceFileName)
+    && String(previous.photoBypassReason || "").trim().length >= 10;
   return prepareDraftAddress({
     ...fresh,...previous,
     ...(previous.delivery_address !== undefined ? {
@@ -669,7 +673,9 @@ function mergePickupEvidence(previous:Partial<ParcelRow>, fresh:ParcelRow):Parce
     photoReviewed:fresh.photoReviewed,photoReviewStatus:fresh.photoReviewStatus,
     photoRejectionReason:fresh.photoRejectionReason,photoRejectionNote:fresh.photoRejectionNote,
     photoTemporaryWaiver:fresh.photoTemporaryWaiver,photoTemporaryWaiverReason:fresh.photoTemporaryWaiverReason,
-    photoUnavailableAcknowledged:fresh.photoUnavailableAcknowledged,
+    photoUnavailableAcknowledged:draftSoftcopyAuthorized || fresh.photoUnavailableAcknowledged,
+    photoEvidenceMode:draftSoftcopyAuthorized?"OS_SOFTCOPY":fresh.photoEvidenceMode,
+    photoBypassReason:draftSoftcopyAuthorized?previous.photoBypassReason!:fresh.photoBypassReason,
     weight_kg:weight,evidenceWeightKg:fresh.evidenceWeightKg,
     ...(String(weight)!==String(previous.weight_kg)?{calculation:{}}:{}),
   });
@@ -1042,7 +1048,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
 
       <fieldset disabled={row.waybillPublished || busy || row.skipped || row.checking} className="min-w-0">
         <div className={fullMode?"space-y-4 p-4":"flex flex-col gap-3 p-3"}>
-          <details open={fullMode || !photoReady} className={`order-1 rounded-xl border ${fullMode?"border-[#8d7b55] bg-[#bfb6a2]":"border-[#31506a] bg-[#071b2b]"}`}>
+          <details open={fullMode || !photoReady || Boolean(row.importedFromOs && row.proof_ref)} className={`order-1 rounded-xl border ${fullMode?"border-[#8d7b55] bg-[#bfb6a2]":"border-[#31506a] bg-[#071b2b]"}`}>
             <summary className="cursor-pointer list-none px-3 py-3 text-[10px] font-black uppercase tracking-[0.14em] text-cyan-200">
               Photo Verification & Evidence · {!photoRequired?"TEMPORARILY OPTIONAL":photoReady?"READY":"ACTION REQUIRED"}
             </summary>
@@ -1051,14 +1057,16 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
                 <div className="rounded-xl border border-amber-300/35 bg-amber-400/10 p-3 text-[11px] text-amber-100">
                   <FileSpreadsheet size={14} className="mr-2 inline"/><b>OS softcopy evidence authorized.</b> Source: {row.sourceFileName||"—"}, row {row.sourceRowNumber||"—"}. Reason: {row.photoBypassReason||"—"}
                 </div>
-              ) : row.photoTemporaryWaiver ? (
+              ) : null}
+              {row.photoTemporaryWaiver ? (
                 <div data-temporary-photo-waiver-v54="true" className="rounded-xl border border-amber-300/40 bg-amber-400/10 p-3 text-[11px] text-amber-100">
                   <div className="font-black">Photo skipped — reason recorded</div>
                   <div className="mt-1"><b>Reason:</b> {row.photoTemporaryWaiverReason||"Recorded photo exception"}</div>
                   <div className="mt-1">No photo upload is required later.</div>
                   <button type="button" disabled={busy||row.photoReviewBusy||row.saved} onClick={()=>togglePhotoWaiver(index,false)} className="mt-3 rounded-lg border border-amber-300/50 px-3 py-2 text-[10px] font-black text-amber-100 disabled:opacity-50">Remove photo skip</button>
                 </div>
-              ) : row.proof_url ? (
+              ) : null}
+              {row.proof_url ? (
                 <>
                   <button type="button" onClick={() => { setPhotoZoom(1); setPhotoRotation(0); setPhotoPreviewOpen(true); }} className="flex w-full items-center gap-3 rounded-xl border border-[#1a3a5c] bg-[#061524] p-3 text-left hover:border-[#f6b84b]" aria-label="Enlarge parcel proof on this screen">
                     <img src={displayProofUrl} alt="Proof" className="h-16 w-24 rounded-lg object-cover" />
@@ -1127,7 +1135,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
                 </div>
               ) : (
                 <div className="rounded-xl border border-[#ff4f86]/40 bg-[#ff4f86]/10 p-3 text-[11px] text-[#ff9abd]">
-                  <ImageIcon size={14} className="mr-2 inline" />{row.proof_ref?"Stored proof exists but could not be securely displayed.":"No Rider / Driver parcel photo exists."}
+                  <ImageIcon size={14} className="mr-2 inline" />{row.proof_ref?"Stored proof could not be displayed. Refresh the pickup to try again.":"No Rider / Driver photo is attached to this parcel slot."}
                 </div>
               )}
 
@@ -2095,8 +2103,12 @@ export default function DataEntryFinancialV2Page() {
       return updated;
     });
   },[tariffOptions]);
-  const lookupRecipient=useCallback((phone:string)=>{
-    return lookupRegistrationRecipient((name,args)=>(supabase as any).rpc(name,args),phone);
+  const lookupRecipient=useCallback((phone:string,signal?:AbortSignal)=>{
+    return lookupRegistrationRecipient((name,args)=>{
+      if(signal?.aborted) throw new Error("Customer history lookup timed out.");
+      const request=(supabase as any).rpc(name,args);
+      return signal?request.abortSignal(signal):request;
+    },phone);
   },[]);
   const phoneLookups=useRef(new Map<string,symbol>());
   const lookupPhoneHistory=useCallback(async(index:number,phoneValue:string)=>{
@@ -3205,11 +3217,7 @@ export default function DataEntryFinancialV2Page() {
         checking:false,
         calculationFailed:undefined,
         message:`Imported from spreadsheet row ${sourceRow.sourceRowNumber}. ${postalNote} ${destination.mapRequired?"Queued for controlled background location validation.":destination.stationRequired?"Choose the highway handoff station.":"Google Map is not required for this route."} Then Calculate All and Save All.`,
-        photoReviewed:importPayload.skipPhotoReview?false:existing.photoReviewed,
         photoUnavailableAcknowledged:importPayload.skipPhotoReview,
-        photoReviewStatus:importPayload.skipPhotoReview?"OS_SOFTCOPY_AUTHORIZED":existing.photoReviewStatus,
-        photoTemporaryWaiver:false,
-        photoTemporaryWaiverReason:"",
         isAdditionalRegistration:sequence>requestedParcelCount(pickup),
         importedFromOs:true,
         sourceFileName:importPayload.fileName,

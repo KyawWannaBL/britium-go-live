@@ -364,6 +364,24 @@ try {
   const failed=await enrichImportRecipients(phoneOnly,async()=>{throw new Error("network");});
   assert.equal(failed.failures,2);
   assert.equal(failed.rows[0].recipientName,"");
+  let stalledSignal;
+  let timeout;
+  try {
+    const boundedLookup = await Promise.race([
+      enrichImportRecipients(phoneOnly, (_phone, signal) => {
+        stalledSignal = signal;
+        return new Promise(() => {});
+      }, 20),
+      new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error("A stalled optional history lookup blocked the Excel preview")), 1000);
+      }),
+    ]);
+    assert.equal(stalledSignal.aborted, true);
+    assert.equal(boundedLookup.failures, 2);
+    assert.deepEqual(boundedLookup.rows, phoneOnly);
+  } finally {
+    clearTimeout(timeout);
+  }
   const { dataEntryHandoffStationCharge } = await server.ssrLoadModule("/src/lib/dataEntryServiceProviderRouting.ts");
   const screen=ts.createSourceFile("DataEntryFinancialV2Page.tsx",readFileSync(
     new URL("../src/pages/DataEntryFinancialV2Page.tsx",import.meta.url),"utf8"),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
