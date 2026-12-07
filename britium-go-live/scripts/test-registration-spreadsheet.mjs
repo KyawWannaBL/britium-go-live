@@ -267,6 +267,15 @@ try {
   assert.equal(readRegistrationPricingAudit(writeRegistrationPricingAudit("Test",{inputs:{collectionOverride:0}})).original.inputs.collectionOverride,0);
   const {hasRegistrationCollectionInputs}=await server.ssrLoadModule("/src/lib/registrationCollectionPricing.ts");
   const financeSource=readFileSync("src/pages/DataEntryFinancialV2Page.tsx","utf8");
+  const prepareCode=financeSource.slice(financeSource.indexOf("function rowWithAutomaticCharge("),financeSource.indexOf("function readyForAutomaticQuote("));
+  const prepareQuote=new Function("automaticDeliveryCharge","routeForRow",ts.transpile(prepareCode)+";return rowWithAutomaticCharge;")(
+    ()=>null,()=>({stationRequired:false}),
+  );
+  const blankCharge={delivery_charges:"",amount_entry_type:"DELIVERY_CHARGE_ONLY",service_provider_code:"ROYAL EXPRESS"};
+  assert.deepEqual(prepareQuote(blankCharge,[]).collectionPricing,{usePublishedBase:true});
+  assert.equal(prepareQuote({...blankCharge,delivery_charges:0},[]).delivery_charges,0);
+  assert.equal(prepareQuote({...blankCharge,amount_entry_type:"EXACT_COLLECTION_AMOUNT"},[]).collectionPricing,undefined);
+
   const quoteCode=financeSource.slice(financeSource.indexOf("  async function resolveRegistrationQuote("),financeSource.indexOf("  async function registrationSavePayload("));
   const rpc={
     async rpc(_name,{p_payload:input}){
@@ -290,6 +299,30 @@ try {
   assert.equal((await quote({...pricedInputs,cbmRateMmk:"",collectionOverride:4200})).result.data.cod_amount,4200);
   assert.equal((await quote({...pricedInputs,cbmRateMmk:""})).details.billableWeight,80);
   assert.equal((await quote(pricedInputs)).input.weight_kg,20);
+  const savedQuoteCode=financeSource.slice(financeSource.indexOf("  async function registrationSavePayload("),financeSource.indexOf("  async function requestRegistrationQuote("));
+  const sent=[];
+  const tariffQuote=new Function(
+    "payload","calculateWithTimeoutRetry","supabase","envelope","hasRegistrationCollectionInputs","registrationCollectionPricing","isExact",
+    ts.transpile(quoteCode)+";return resolveRegistrationQuote;",
+  )(row=>({...row,delivery_charges:row.delivery_charges===""?null:row.delivery_charges}),
+    request=>request(),{rpc:async(_name,{p_payload:input})=>{
+      sent.push(input);
+      return {data:{ok:true,data:{registration_published_base_mmk:6000,cod_amount:6500,backend_calculated_delivery_surcharges:500}}};
+    }},response=>response,hasRegistrationCollectionInputs,registrationCollectionPricing,type=>type==="EXACT_COLLECTION_AMOUNT");
+  const saveQuote=new Function(
+    "rowWithAutomaticCharge","tariffOptions","hasRegistrationCollectionInputs","resolveRegistrationQuote","receiverQuoteMismatch","writeRegistrationPricingAudit","isExact",
+    ts.transpile(savedQuoteCode)+";return registrationSavePayload;",
+  )(prepareQuote,[],hasRegistrationCollectionInputs,tariffQuote,(row,quote)=>{
+    assert.equal(row.delivery_charges,6000);
+    assert.equal(quote.cod_amount,6500);
+    return null;
+  },writeRegistrationPricingAudit,type=>type==="EXACT_COLLECTION_AMOUNT");
+  const savedAutoCharge=await saveQuote({...blankCharge,remarks:"",weight_kg:4},{});
+  assert.equal(sent[0].delivery_charges,null);
+  assert.equal(sent[0].collectionPricing.usePublishedBase,true);
+  assert.equal(savedAutoCharge.delivery_charges,6000);
+  assert.equal(readRegistrationPricingAudit(savedAutoCharge.remarks).original.delivery,"");
+
 
 
   assert.match(sheet,/sqref="B2:B501"><formula1>RegistrationPickupYears/);
@@ -422,6 +455,10 @@ try {
   const chosenPickup = buildOsImportPlan([{...merchantRow,pickupDate:""}],[otherPickup,matchingPickup],{[matchingPickup.pickup_id]:3},matchingPickup.pickup_id);
   assert.equal(chosenPickup.batches[0].rows[0].targetSequence,4);
   assert.match(buildOsImportPlan([{...merchantRow,wayId:matchingPickup.pickup_id+"-003"}],[matchingPickup],{[matchingPickup.pickup_id]:3},matchingPickup.pickup_id).issues[0],/earlier upload/);
+  const returnDraft={...merchantRow,wayId:matchingPickup.pickup_id+"-003"};
+  assert.equal(buildOsImportPlan([returnDraft],[matchingPickup],{[matchingPickup.pickup_id]:3},matchingPickup.pickup_id,new Set([3])).batches[0].rows[0].targetSequence,3);
+  assert.match(buildOsImportPlan([returnDraft],[matchingPickup],{[matchingPickup.pickup_id]:3},"",new Set([3])).issues[0],/earlier upload/);
+
   const withDeliveryReference = {...merchantRow,wayId:"D1205-EXB-014"};
   assert.equal(buildOsImportPlan([withDeliveryReference],[otherPickup,matchingPickup]).previewRows[0].matchedPickupId,matchingPickup.pickup_id);
   assert.match(buildOsImportPlan([{...withDeliveryReference,wayId:"D1204-EXB-014"}],[matchingPickup]).issues[0],/Delivery Way ID date/);

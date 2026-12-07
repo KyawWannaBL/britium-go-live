@@ -126,6 +126,8 @@ type Props = {
   setOpen: (open: boolean) => void;
   onPickupChange: (pickupId: string) => void;
   onApply: (payload: OsImportApplyPayload) => Promise<void>;
+  editableDraftSequences?: ReadonlySet<number>;
+  onDownloadPickupDrafts?: () => Promise<string>;
   lookupRecipient?: (phone:string, signal?:AbortSignal) => Promise<RecipientHistory[]>;
   loadMerchants: () => Promise<RegistrationMerchant[]>;
 
@@ -532,6 +534,7 @@ export function buildOsImportPlan(
   pickups: OsBulkPickup[],
   sequenceFloorByPickup: Record<string, number> = {},
   targetPickupId = "",
+  editableDraftSequences?: ReadonlySet<number>,
 ) {
   const orderedPickups = pickups.filter(pickup => !targetPickupId || pickup.pickup_id === targetPickupId).sort((a, b) => b.pickup_id.length - a.pickup_id.length);
   const solePickup = orderedPickups.length === 1 ? orderedPickups[0] : undefined;
@@ -613,7 +616,8 @@ export function buildOsImportPlan(
         explicitSequence > Math.max(authorizedCount(pickup), sequenceFloor + rows.length))) {
       return { row, pickup, explicitSequence, issue: "Parcel sequence is outside the authorized or next upload range" };
     }
-    if (hasExplicitSequence && explicitSequence <= sequenceFloor) return {
+    const isEditableDraft = pickup.pickup_id === targetPickupId && editableDraftSequences?.has(explicitSequence);
+    if (hasExplicitSequence && explicitSequence <= sequenceFloor && !isEditableDraft) return {
       row,
       pickup,
       explicitSequence,
@@ -908,6 +912,8 @@ export function parseOsImportMatrix(matrix: unknown[][], csv = false, defaultPic
 }
 
 
+class SavedRegistrationReportError extends Error {}
+
 // Accept warehouse inventory directly, while retaining the standard template parser.
 export function parseUploadMatrix(matrix: unknown[][], csv = false, defaultPickupDate = "") {
   const savedHeader = matrix.slice(0,25).findIndex(row => row.some(value => normalized(value) === "registration saved time"));
@@ -916,7 +922,7 @@ export function parseUploadMatrix(matrix: unknown[][], csv = false, defaultPicku
     const auditColumns = matrix[savedHeader].flatMap((header,index) => auditHeaders.has(normalized(header)) ? [index] : []);
     if (!matrix[savedHeader].includes(registrationHeaders.get("standardDeliveryCharge"))
       || matrix.slice(savedHeader + 1).some(row => auditColumns.some(index => clean(row[index])))) {
-      throw new Error("This is a saved registration report. Use the pickup draft download for edits and re-upload.");
+      throw new SavedRegistrationReportError("This is a saved registration report. Download the selected pickup’s drafts to edit existing drafts, or use the registration template for new parcels.");
     }
   }
   if (matrix.slice(0, 25).some((row) => row.some(value => value === registrationHeaders.get("exactCollection") || identifyColumn(value) === "standardDeliveryCharge"))) {
@@ -1053,7 +1059,7 @@ export async function downloadRegistrationXlsxTemplate({
   ].filter(Boolean).join(" ");
 }
 
-export default function DataEntryOsBulkImport({ pickups, selectedPickupId, sequenceFloorByPickup = {}, busy = false, open, setOpen, tariffs, onPickupChange, onApply, lookupRecipient, loadMerchants }: Props) {
+export default function DataEntryOsBulkImport({ pickups, selectedPickupId, sequenceFloorByPickup = {}, busy = false, open, setOpen, tariffs, onPickupChange, onApply, editableDraftSequences, onDownloadPickupDrafts, lookupRecipient, loadMerchants }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const converterInputRef = useRef<HTMLInputElement | null>(null);
   const [filename, setFilename] = useState("");
@@ -1062,6 +1068,7 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
   const [missingBulkRoutingHeaders, setMissingBulkRoutingHeaders] = useState<string[]>([]);
   const [fileBusy, setFileBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [savedReportRejected, setSavedReportRejected] = useState(false);
   const [scope, setScope] = useState<"ALL_OS" | "DEDICATED_OS">("ALL_OS");
   const [merchantFilter, setMerchantFilter] = useState("");
   const [fromDate, setFromDate] = useState("");
@@ -1117,8 +1124,8 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
   const hasSelectedTarget = !bulkMode && eligiblePickups.some(pickup => pickup.pickup_id === targetPickupId);
   const importPlan = useMemo(
     () => buildOsImportPlan(selectedRows, bulkMode || hasSelectedTarget ? eligiblePickups : [],
-      sequenceFloorByPickup, bulkMode ? "" : targetPickupId),
-    [bulkMode, eligiblePickups, hasSelectedTarget, selectedRows, sequenceFloorByPickup, targetPickupId],
+      sequenceFloorByPickup, bulkMode ? "" : targetPickupId, targetPickupId === selectedPickupId ? editableDraftSequences : undefined),
+    [bulkMode, editableDraftSequences, eligiblePickups, hasSelectedTarget, selectedPickupId, selectedRows, sequenceFloorByPickup, targetPickupId],
   );
   useEffect(() => setStageMatchedOnly(false), [fromDate, merchantFilter, pickupStatus, rowStatus, scope, targetPickupId, toDate]);
 
@@ -1138,6 +1145,7 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
     setRows([]);
     setRowStatus("ALL");
     setStageMatchedOnly(false);
+    setSavedReportRejected(false);
     setMissingHeaders([]);
     setMissingBulkRoutingHeaders([]);
     try {
@@ -1193,6 +1201,7 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
       setRows([]);
       setMissingHeaders([]);
       setMissingBulkRoutingHeaders([]);
+      setSavedReportRejected(error instanceof SavedRegistrationReportError);
       setMessage(error?.message || "The spreadsheet could not be read.");
     } finally {
       setFileBusy(false);
@@ -1262,6 +1271,16 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
       }));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "The Excel template could not be created.");
+    } finally {
+      setFileBusy(false);
+    }
+  }
+
+  async function recoverPickupDrafts() {
+    if(!onDownloadPickupDrafts) return;
+    setFileBusy(true);
+    try {
+      setMessage(await onDownloadPickupDrafts());
     } finally {
       setFileBusy(false);
     }
@@ -1378,7 +1397,19 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
                 {skipPhotoReview ? <textarea data-os-bulk-reason="true" rows={2} style={OS_BULK_REASON_FIELD_STYLE} className="mt-3 w-full rounded-lg border border-amber-400/35 bg-white px-3 py-2 text-xs font-semibold text-black" value={photoBypassReason} onChange={(event) => setPhotoBypassReason(event.target.value)} placeholder="Reason, e.g. Complete order data received directly from the OS spreadsheet; picker photos are not required."/> : null}
               </section>
 
-              {message ? <div className="rounded-lg border border-[#31506a] bg-[#061524] px-3 py-2 text-xs font-semibold text-[#bfe8ff]">{fileBusy ? <Loader2 size={14} className="mr-2 inline animate-spin"/> : null}{message}</div> : null}
+              {savedReportRejected ? (
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-400/35 p-3 text-xs text-amber-200">
+                  {!bulkMode && onDownloadPickupDrafts ? (
+                    <button type="button" disabled={fileBusy || busy} onClick={()=>void recoverPickupDrafts()} className="rounded-lg border border-cyan-300/40 px-3 py-2 font-bold disabled:opacity-50">
+                      Download Pickup Drafts · XLSX
+                    </button>
+                  ) : <span>{bulkMode ? "Select the original pickup to download its editable drafts." : "No editable pickup drafts are available yet."}</span>}
+                  <button type="button" disabled={fileBusy} onClick={()=>void downloadXlsxTemplate()} className="rounded-lg border border-cyan-300/40 px-3 py-2 font-bold disabled:opacity-50">
+                    Download Template for New Parcels
+                  </button>
+                </div>
+              ) : null}
+              {message ? <div role={savedReportRejected?"alert":"status"} className="rounded-lg border border-[#31506a] bg-[#061524] px-3 py-2 text-xs font-semibold text-[#bfe8ff]">{fileBusy ? <Loader2 size={14} className="mr-2 inline animate-spin"/> : null}{message}</div> : null}
 
               <div className="flex flex-wrap justify-end gap-2">
                 <button type="button" onClick={() => setOpen(false)} className="rounded-lg border border-[#31506a] px-4 py-2.5 text-[11px] font-black">CANCEL</button>

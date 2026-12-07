@@ -320,6 +320,11 @@ function automaticDeliveryCharge(row: ParcelRow, options: TariffOption[]): numbe
   return row.delivery_charges === "" ? rate : null;
 }
 function rowWithAutomaticCharge(row:ParcelRow,options:TariffOption[]):ParcelRow {
+  if(!row.waybillPublished && row.delivery_charges==="" &&
+    ["ITEM_PRICE_PLUS_DECLARED_DELIVERY","TOTAL_AMOUNT_INCLUDING_DELIVERY","DELIVERY_CHARGE_ONLY"].includes(row.amount_entry_type) &&
+    !routeForRow(row,options).stationRequired) {
+    return {...row,collectionPricing:{...row.collectionPricing,usePublishedBase:true}};
+  }
   const charge=automaticDeliveryCharge(row,options);
   return charge===null?row:{...row,delivery_charges:charge};
 }
@@ -1114,7 +1119,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
                                 <Field label="Weight (kg)"><BufferedDataEntryInput type="number" step="0.01" className={inputClass} value={row.weight_kg} onCommit={(value)=>updateRow(index,{weight_kg:value===""?"":Number(value)})}/></Field>
                                 {!isExact(type)&&type!=="DELIVERY_CHARGE_ONLY"?<Field label="Item Price"><BufferedDataEntryInput type="number" className={inputClass} value={row.item_price} onCommit={(value)=>updateRow(index,{item_price:value===""?"":Number(value)})}/></Field>:<div/>}
                               </div>
-                              {!isExact(type)?<Field label="Deli Fee (OS)"><BufferedDataEntryInput type="number" className={inputClass} value={row.delivery_charges} placeholder={String(automaticDeliveryCharge(row,tariffOptions)??"Approved tariff")} onCommit={(value)=>updateRow(index,{delivery_charges:value===""?"":Number(value)})}/></Field>:null}
+                              {!isExact(type)?<Field label="Deli Fee (OS)"><BufferedDataEntryInput type="number" className={inputClass} value={row.delivery_charges} placeholder={String(row.calculation?.registration_published_base_mmk??(route.stationRequired?automaticDeliveryCharge(row,tariffOptions):null)??"Auto from published tariff")} onCommit={(value)=>updateRow(index,{delivery_charges:value===""?"":Number(value)})}/></Field>:null}
                               {isExact(type)?<Field label="Final COD to Collect"><BufferedDataEntryInput type="number" className={inputClass} value={row.merchant_stated_total_amount} onCommit={(value)=>updateRow(index,{merchant_stated_total_amount:value===""?"":Number(value)})}/></Field>:null}
                               <Field label="Remarks"><BufferedDataEntryInput multiline rows={2} className={inputClass} value={row.remarks} onCommit={(value)=>updateRow(index,{remarks:value})}/></Field>
                               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -1320,7 +1325,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
               </Field>:null}
 
               {!isExact(type) ? <Field label="ကုန်သည်သတ်မှတ် ပို့ဆောင်ခ / Deli Fee (OS)">
-                <BufferedDataEntryInput type="number" className={inputClass} value={row.delivery_charges} placeholder={String(automaticDeliveryCharge(row,tariffOptions)??"Approved tariff")} onCommit={(value)=>updateRow(index,{delivery_charges:value===""?"":Number(value)})}/>
+                <BufferedDataEntryInput type="number" className={inputClass} value={row.delivery_charges} placeholder={String(row.calculation?.registration_published_base_mmk??(route.stationRequired?automaticDeliveryCharge(row,tariffOptions):null)??"Auto from published tariff")} onCommit={(value)=>updateRow(index,{delivery_charges:value===""?"":Number(value)})}/>
               </Field>:null}
 
               {isExact(type) ? <div className="sm:col-span-2"><Field label="အတိအကျ / Final COD to Collect">
@@ -2018,6 +2023,11 @@ export default function DataEntryFinancialV2Page() {
   },[rows,rowsPickupId,selectedPickupId,dailyRegistered,gridSearch,gridFilter,selectedPickup?.merchant_id,selectedPickup?.merchant_name]);
   const registeredRowCount=dailyRegistered.length;
   const activeWorkspace=rowsPickupId===selectedPickupId;
+  const editablePickupDrafts=useMemo(()=>activeWorkspace
+    ? rows.filter(row=>!row.saved&&!row.registrationExists&&!row.waybillPublished
+      && (row.importedFromOs||row.recipient_name||row.recipient_phone||row.delivery_address))
+    : [],[activeWorkspace,rows]);
+  const editableDraftSequences=useMemo(()=>new Set(editablePickupDrafts.map(row=>row.parcel_sequence)),[editablePickupDrafts]);
   const gridSwitchBusy=gridOpening||loadingRows||bulkSaving||bulkCalculating||waybillBusy||locationReviewBusy||addingRegistration
     ||rows.some(row=>row.checking||row.calculating||row.photoReviewBusy||row.historyLookupStatus==="CHECKING");
 
@@ -2648,13 +2658,19 @@ export default function DataEntryFinancialV2Page() {
 
   async function registrationSavePayload(row:ParcelRow,pickup:Pickup) {
     const pricingRow=rowWithAutomaticCharge(row,tariffOptions);
-    if(!row.collectionPricing||!hasRegistrationCollectionInputs(row.collectionPricing)) return payload(pricingRow,pickup);
+    const inputs=pricingRow.collectionPricing;
+    if(!inputs||!hasRegistrationCollectionInputs(inputs)) return payload(pricingRow,pickup);
     const {input,result,validationRow,details}=await resolveRegistrationQuote(pricingRow,pickup);
     if(!result.ok) throw new Error(envelopeMessage(result)||"The collection calculation failed.");
     const mismatch=receiverQuoteMismatch(validationRow,result.data);
     if(mismatch) throw new Error(mismatch);
-    return {...input,remarks:writeRegistrationPricingAudit(row.remarks,{
-      inputs:row.collectionPricing,amountType:row.amount_entry_type,item:row.item_price,delivery:row.delivery_charges,
+    // Save revalidates the charge. Pass the base confirmed by the published quote,
+    // keeping the original blank input in the audit so a reopened draft can reprice.
+    const confirmedBase = inputs.usePublishedBase && input.delivery_charges == null
+      && !isExact(validationRow.amount_entry_type) && validationRow.delivery_charges !== ""
+      ? {delivery_charges:validationRow.delivery_charges} : {};
+    return {...input,...confirmedBase,remarks:writeRegistrationPricingAudit(row.remarks,{
+      inputs,amountType:row.amount_entry_type,item:row.item_price,delivery:row.delivery_charges,
       exact:row.merchant_stated_total_amount,legacyCbm:row.cbm_surcharge,details,
     })};
   }
@@ -2888,7 +2904,7 @@ export default function DataEntryFinancialV2Page() {
     }
     updateRow(index,{checking:true,message:""});
     try{
-      const savePayload=row.collectionPricing&&hasRegistrationCollectionInputs(row.collectionPricing)?await registrationSavePayload(row,selectedPickup):payload(rowWithAutomaticCharge(row,tariffOptions),selectedPickup);
+      const savePayload=await registrationSavePayload(row,selectedPickup);
       const r=await (supabase as any).rpc("be_data_entry_financial_v2_save",{p_payload:{...savePayload,request_id:requestId("FINANCIAL_V2_SAVE"),dry_run:false,source_file_name:row.sourceFileName||"PORTAL_FINANCIAL_V2_LIVE",reason:row.photoUnavailableAcknowledged?row.photoBypassReason:row.isAdditionalRegistration?"AUTHORIZED_MERCHANT_ADDITION_SAVE":"PORTAL_FINANCIAL_V2_SAVE",destination:selectedPickup.city||null}});
       if(r.error) throw r.error;
       const e=envelope(r.data);
@@ -2928,10 +2944,7 @@ export default function DataEntryFinancialV2Page() {
       let completed=0;
       let cursor=0;
       const total=rows.length;
-      const sourceRows=rows.map(row=>{
-        const autoDelivery=automaticDeliveryCharge(row,tariffOptions);
-        return autoDelivery==null?row:{...row,delivery_charges:autoDelivery};
-      });
+      const sourceRows=rows.map(row=>rowWithAutomaticCharge(row,tariffOptions));
       const sourcePickup=selectedPickup!;
       const sourcePayloads=sourceRows.map(row=>JSON.stringify(payload(row,sourcePickup)));
       const failures:string[]=[];
@@ -3692,11 +3705,12 @@ export default function DataEntryFinancialV2Page() {
   }
 
   async function downloadRegistrationDrafts(format:"xlsx"|"csv"){
-    if(!selectedPickup||rowsPickupId!==selectedPickup.pickup_id) return;
-    const drafts=rows.filter(row=>!row.saved&&!row.registrationExists&&!row.waybillPublished&&(row.importedFromOs||row.recipient_name||row.recipient_phone||row.delivery_address));
+    if(!selectedPickup||rowsPickupId!==selectedPickup.pickup_id) return "Select a pickup and wait for its drafts to load.";
+    const drafts=editablePickupDrafts;
     if(!drafts.length){
-      setDownloadMessage("No unregistered drafts with parcel details are available for this pickup.");
-      return;
+      const message="No unregistered drafts with parcel details are available for this pickup.";
+      setDownloadMessage(message);
+      return message;
     }
     setDownloadBusy(true);
     setDownloadMessage("");
@@ -3763,9 +3777,13 @@ export default function DataEntryFinancialV2Page() {
           downloadRegistrationBlob(filename,new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
         }
       }
-      setDownloadMessage(`Downloaded ${drafts.length} unregistered draft(s) for ${selectedPickup.pickup_id}.`);
+      const message=`Downloaded ${drafts.length} unregistered draft(s) for ${selectedPickup.pickup_id}.`;
+      setDownloadMessage(message);
+      return message;
     }catch(error){
-      setDownloadMessage(error instanceof Error?error.message:"Unable to download registration drafts.");
+      const message=error instanceof Error?error.message:"Unable to download registration drafts.";
+      setDownloadMessage(message);
+      return message;
     }finally{
       setDownloadBusy(false);
     }
@@ -4773,6 +4791,8 @@ export default function DataEntryFinancialV2Page() {
         busy={loadingRows||bulkCalculating||bulkSaving||waybillBusy||addingRegistration}
         onPickupChange={setSelectedPickupId}
         onApply={applyOsImport}
+        editableDraftSequences={editableDraftSequences}
+        onDownloadPickupDrafts={selectedPickup&&activeWorkspace&&editablePickupDrafts.length?()=>downloadRegistrationDrafts("xlsx"):undefined}
         lookupRecipient={lookupRecipient}
         loadMerchants={loadRegistrationMerchants}
       />
