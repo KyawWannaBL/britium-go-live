@@ -2028,6 +2028,9 @@ export default function DataEntryFinancialV2Page() {
       && (row.importedFromOs||row.recipient_name||row.recipient_phone||row.delivery_address))
     : [],[activeWorkspace,rows]);
   const editableDraftSequences=useMemo(()=>new Set(editablePickupDrafts.map(row=>row.parcel_sequence)),[editablePickupDrafts]);
+  const savedPickupRegistrations=useMemo(()=>activeWorkspace
+    ? rows.filter(row=>row.pickup_id===selectedPickupId&&(row.saved||row.registrationExists||row.waybillPublished))
+    : [],[activeWorkspace,rows,selectedPickupId]);
   const gridSwitchBusy=gridOpening||loadingRows||bulkSaving||bulkCalculating||waybillBusy||locationReviewBusy||addingRegistration
     ||rows.some(row=>row.checking||row.calculating||row.photoReviewBusy||row.historyLookupStatus==="CHECKING");
 
@@ -4793,6 +4796,12 @@ export default function DataEntryFinancialV2Page() {
         onApply={applyOsImport}
         editableDraftSequences={editableDraftSequences}
         onDownloadPickupDrafts={selectedPickup&&activeWorkspace&&editablePickupDrafts.length?()=>downloadRegistrationDrafts("xlsx"):undefined}
+        onOpenSavedRegistration={savedPickupRegistrations.length===1?()=>{
+          if(gridSwitchBusy) return;
+          const row=savedPickupRegistrations[0];
+          setExcelUploadOpen(false);
+          void openRegistrationRow(row,rows.indexOf(row));
+        }:undefined}
         lookupRecipient={lookupRecipient}
         loadMerchants={loadRegistrationMerchants}
       />

@@ -172,6 +172,22 @@ try {
   const savedMatrix=xlsx.utils.sheet_to_json(savedSheet,{header:1,defval:""});
   assert.deepEqual(savedMatrix[0],templateRows[0]);
   assert.throws(()=>parseUploadMatrix(savedMatrix),/saved registration report/);
+  const importerSource=readFileSync("src/components/workflow/DataEntryOsBulkImport.tsx","utf8");
+  const downloadSource=importerSource.slice(importerSource.indexOf("  async function downloadXlsxTemplate("),importerSource.indexOf("  async function recoverPickupDrafts("));
+  const downloadTemplate=(downloadRegistrationXlsxTemplate,state)=>new Function("setFileBusy","setMessage","setSavedReportRejected","downloadRegistrationXlsxTemplate",
+    "loadMerchants","eligiblePickups","sequenceFloorByPickup","defaultPickupDate","tariffs",ts.transpile(downloadSource)+";return downloadXlsxTemplate;")(
+    value=>{state.busy=value;},value=>{state.message=value;},value=>{state.reportRejected=value;},downloadRegistrationXlsxTemplate,
+    ()=>[],[],{},"",[],);
+  const recovered={reportRejected:true};
+  await downloadTemplate(async()=>"Type the street name manually.",recovered)();
+  assert.equal(recovered.reportRejected,false);
+  assert.equal(recovered.busy,false);
+  assert.match(recovered.message,/Template download started.*Choose Excel File.*Type the street name manually/);
+  const failedDownload={reportRejected:true};
+  await downloadTemplate(async()=>{throw new Error("Download failed");},failedDownload)();
+  assert.equal(failedDownload.reportRejected,true);
+  assert.equal(failedDownload.message,"Download failed");
+
   const saves=xlsx.CFB.read(new Uint8Array(savedFile),{type:"array"});
   const layout=(archive)=>new TextDecoder().decode(xlsx.CFB.find(archive,"/xl/worksheets/sheet1.xml").content);
   assert.equal(layout(saves).match(/<cols>[\s\S]*?<\/cols>/)[0],sheet.match(/<cols>[\s\S]*?<\/cols>/)[0]);

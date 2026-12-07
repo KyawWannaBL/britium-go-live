@@ -128,6 +128,7 @@ type Props = {
   onApply: (payload: OsImportApplyPayload) => Promise<void>;
   editableDraftSequences?: ReadonlySet<number>;
   onDownloadPickupDrafts?: () => Promise<string>;
+  onOpenSavedRegistration?: () => void;
   lookupRecipient?: (phone:string, signal?:AbortSignal) => Promise<RecipientHistory[]>;
   loadMerchants: () => Promise<RegistrationMerchant[]>;
 
@@ -1055,11 +1056,11 @@ export async function downloadRegistrationXlsxTemplate({
     !weightTariffs.length?"Operational weight tariffs were unavailable for the workbook preview. Use Calculate in the portal.":"",
     !allocationsAvailable?"Saved Waybill IDs could not be loaded. The portal will confirm IDs on upload.":"",
     !handoffOptions?"Optional handoff dropdowns are unavailable.":"",
-    !streets.length?"The street master is unavailable. Type the street name in the template.":"",
+    !streets.length?"Type the street name directly in the template. The street dropdown is optional.":"",
   ].filter(Boolean).join(" ");
 }
 
-export default function DataEntryOsBulkImport({ pickups, selectedPickupId, sequenceFloorByPickup = {}, busy = false, open, setOpen, tariffs, onPickupChange, onApply, editableDraftSequences, onDownloadPickupDrafts, lookupRecipient, loadMerchants }: Props) {
+export default function DataEntryOsBulkImport({ pickups, selectedPickupId, sequenceFloorByPickup = {}, busy = false, open, setOpen, tariffs, onPickupChange, onApply, editableDraftSequences, onDownloadPickupDrafts, onOpenSavedRegistration, lookupRecipient, loadMerchants }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const converterInputRef = useRef<HTMLInputElement | null>(null);
   const [filename, setFilename] = useState("");
@@ -1121,7 +1122,10 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
     () => rows.filter((row) => rowStatus === "ALL" || row.completionStatus === rowStatus),
     [rowStatus, rows],
   );
-  const hasSelectedTarget = !bulkMode && eligiblePickups.some(pickup => pickup.pickup_id === targetPickupId);
+  const selectedTarget = bulkMode ? undefined : eligiblePickups.find(pickup => pickup.pickup_id === targetPickupId);
+  const hasSelectedTarget = Boolean(selectedTarget);
+  const selectedTargetComplete = selectedTarget && authorizedCount(selectedTarget) > 0
+    && selectedTarget.registered_parcels >= authorizedCount(selectedTarget);
   const importPlan = useMemo(
     () => buildOsImportPlan(selectedRows, bulkMode || hasSelectedTarget ? eligiblePickups : [],
       sequenceFloorByPickup, bulkMode ? "" : targetPickupId, targetPickupId === selectedPickupId ? editableDraftSequences : undefined),
@@ -1266,9 +1270,11 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
     setFileBusy(true);
     setMessage("");
     try {
-      setMessage(await downloadRegistrationXlsxTemplate({
+      const notes = await downloadRegistrationXlsxTemplate({
         loadMerchants, pickups: eligiblePickups, sequenceFloorByPickup, defaultPickupDate, tariffs,
-      }));
+      });
+      setSavedReportRejected(false);
+      setMessage(["Template download started. Fill it in, then use Choose Excel File to upload it.", notes].filter(Boolean).join(" "));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "The Excel template could not be created.");
     } finally {
@@ -1403,7 +1409,15 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
                     <button type="button" disabled={fileBusy || busy} onClick={()=>void recoverPickupDrafts()} className="rounded-lg border border-cyan-300/40 px-3 py-2 font-bold disabled:opacity-50">
                       Download Pickup Drafts · XLSX
                     </button>
-                  ) : <span>{bulkMode ? "Select the original pickup to download its editable drafts." : "No editable pickup drafts are available yet."}</span>}
+                  ) : <span>{!selectedTarget ? "Select the original pickup to check for editable drafts."
+                    : busy ? "Wait for the selected pickup to finish loading."
+                    : selectedTargetComplete ? `All ${authorizedCount(selectedTarget)} parcel(s) for ${selectedTarget.pickup_id} are already registered.`
+                    : "This pickup has no editable drafts with parcel details."}</span>}
+                  {!bulkMode && hasSelectedTarget && targetPickupId === selectedPickupId && onOpenSavedRegistration ? (
+                    <button type="button" disabled={fileBusy || busy} onClick={onOpenSavedRegistration} className="rounded-lg border border-cyan-300/40 px-3 py-2 font-bold disabled:opacity-50">
+                      Open Saved Registration
+                    </button>
+                  ) : null}
                   <button type="button" disabled={fileBusy} onClick={()=>void downloadXlsxTemplate()} className="rounded-lg border border-cyan-300/40 px-3 py-2 font-bold disabled:opacity-50">
                     Download Template for New Parcels
                   </button>
