@@ -126,7 +126,7 @@ type Props = {
   setOpen: (open: boolean) => void;
   onPickupChange: (pickupId: string) => void;
   onApply: (payload: OsImportApplyPayload) => Promise<void>;
-  editableDraftSequences?: ReadonlySet<number>;
+  pickupSlotStates?: ReadonlyMap<number,"EDITABLE"|"REGISTERED">;
   onDownloadPickupDrafts?: () => Promise<string>;
   onOpenSavedRegistration?: () => void;
   lookupRecipient?: (phone:string, signal?:AbortSignal) => Promise<RecipientHistory[]>;
@@ -535,7 +535,7 @@ export function buildOsImportPlan(
   pickups: OsBulkPickup[],
   sequenceFloorByPickup: Record<string, number> = {},
   targetPickupId = "",
-  editableDraftSequences?: ReadonlySet<number>,
+  pickupSlotStates?: ReadonlyMap<number,"EDITABLE"|"REGISTERED">,
 ) {
   const orderedPickups = pickups.filter(pickup => !targetPickupId || pickup.pickup_id === targetPickupId).sort((a, b) => b.pickup_id.length - a.pickup_id.length);
   const solePickup = orderedPickups.length === 1 ? orderedPickups[0] : undefined;
@@ -617,8 +617,12 @@ export function buildOsImportPlan(
         explicitSequence > Math.max(authorizedCount(pickup), sequenceFloor + rows.length))) {
       return { row, pickup, explicitSequence, issue: "Parcel sequence is outside the authorized or next upload range" };
     }
-    const isEditableDraft = pickup.pickup_id === targetPickupId && editableDraftSequences?.has(explicitSequence);
-    if (hasExplicitSequence && explicitSequence <= sequenceFloor && !isEditableDraft) return {
+    const slotState = pickup.pickup_id === targetPickupId ? pickupSlotStates?.get(explicitSequence) : undefined;
+    if (hasExplicitSequence && slotState === "REGISTERED") return {
+      row, pickup, explicitSequence,
+      issue: `Parcel sequence ${String(explicitSequence).padStart(3,"0")} is already registered for ${pickup.pickup_id}.`,
+    };
+    if (hasExplicitSequence && explicitSequence <= sequenceFloor && slotState !== "EDITABLE") return {
       row,
       pickup,
       explicitSequence,
@@ -660,6 +664,11 @@ export function buildOsImportPlan(
         item.issue = `Duplicate parcel sequence ${String(item.explicitSequence).padStart(3, "0")} for ${pickupId}`;
       } else {
         used.add(item.explicitSequence);
+      }
+    }
+    if (pickupId === targetPickupId && pickupSlotStates) {
+      for (const [sequence,state] of pickupSlotStates) {
+        if (state === "REGISTERED") used.add(sequence);
       }
     }
     let nextSequence = Math.max(0, Number(sequenceFloorByPickup[pickupId] || 0)) + 1;
@@ -735,13 +744,28 @@ function findRegistrationHeader(matrix: unknown[][]) {
   return { bestIndex, bestColumns };
 }
 
+export function selectRegistrationUploadSheet(workbook: import("xlsx").WorkBook, xlsx: typeof import("xlsx")) {
+  if (workbook.Sheets[REGISTRATION_SHEET]) return REGISTRATION_SHEET;
+  return workbook.SheetNames.find(name => {
+    const sheet = workbook.Sheets[name];
+    if (!sheet?.["!ref"]) return false;
+    const range = xlsx.utils.decode_range(sheet["!ref"]);
+    range.e.r = Math.min(range.e.r, range.s.r + 24);
+    const preview = xlsx.utils.sheet_to_json<unknown[]>(sheet, { header:1, defval:"", raw:false, range });
+    return findRegistrationHeader(preview).bestColumns.size >= 6;
+  }) ?? workbook.SheetNames[0];
+}
+
+class EmptyRegistrationTemplateError extends Error {}
+
 export function parseOsImportMatrix(matrix: unknown[][], csv = false, defaultPickupDate = "") {
   const { bestIndex, bestColumns } = findRegistrationHeader(matrix);
   if (bestIndex < 0 || bestColumns.size < 6) throw new Error("The Britium Data Entry header row was not found.");
 
-  const ownHeader = bestColumns.has("standardDeliveryCharge") || matrix[bestIndex].some((value) => value === registrationHeaders.get("exactCollection"));
-  const strictMaster = matrix[bestIndex].some(header =>
-    header===registrationHeaders.get("wayId") || header==="ပါဆယ်စာရင်းသွင်းစဉ် ID\n(Import Parcel Slot)");
+  const templateHeaders = new Set(matrix[bestIndex].map(normalized));
+  const ownHeader = bestColumns.has("standardDeliveryCharge") || templateHeaders.has(normalized(registrationHeaders.get("exactCollection")));
+  const strictMaster = templateHeaders.has(normalized(registrationHeaders.get("wayId")))
+    || templateHeaders.has(normalized("ပါဆယ်စာရင်းသွင်းစဉ် ID\n(Import Parcel Slot)"));
   const missingHeaders = REGISTRATION_COLUMN_KEYS
     .filter((key) => !bestColumns.has(key))
     .map((key) => registrationHeaders.get(key)!);
@@ -906,7 +930,7 @@ export function parseOsImportMatrix(matrix: unknown[][], csv = false, defaultPic
     rows.push({ ...base, ...classification });
   });
   if (!rows.length) {
-    throw new Error("The template is empty. Enter at least one parcel on row 2 or below before uploading.");
+    throw new EmptyRegistrationTemplateError("The template is empty. Enter at least one parcel on row 2 or below before uploading.");
   }
   if (rows.length > MAX_BULK_UPLOAD_ROWS) throw new Error(`Import no more than ${MAX_BULK_UPLOAD_ROWS} rows in one spreadsheet.`);
   return { rows, missingHeaders, missingBulkRoutingHeaders, headerRowNumber: bestIndex + 1 };
@@ -917,13 +941,26 @@ class SavedRegistrationReportError extends Error {}
 
 // Accept warehouse inventory directly, while retaining the standard template parser.
 export function parseUploadMatrix(matrix: unknown[][], csv = false, defaultPickupDate = "") {
-  const savedHeader = matrix.slice(0,25).findIndex(row => row.some(value => normalized(value) === "registration saved time"));
-  if (savedHeader >= 0) {
+  const { bestIndex, bestColumns } = findRegistrationHeader(matrix);
+  const headers = matrix[bestIndex] ?? [];
+  if (headers.some(value => normalized(value) === "registration saved time")) {
+    const reportError = () => new SavedRegistrationReportError("This is a saved registration report. Open a saved parcel from the Registration Grid, or use the registration template for new parcels.");
+    if (!bestColumns.has("standardDeliveryCharge")) throw reportError();
     const auditHeaders = new Set(REGISTRATION_AUDIT_HEADERS.map(normalized));
-    const auditColumns = matrix[savedHeader].flatMap((header,index) => auditHeaders.has(normalized(header)) ? [index] : []);
-    if (!matrix[savedHeader].includes(registrationHeaders.get("standardDeliveryCharge"))
-      || matrix.slice(savedHeader + 1).some(row => auditColumns.some(index => clean(row[index])))) {
-      throw new SavedRegistrationReportError("This is a saved registration report. Download the selected pickup’s drafts to edit existing drafts, or use the registration template for new parcels.");
+    const auditColumns = headers.flatMap((header,index) => auditHeaders.has(normalized(header)) ? [index] : []);
+    const skippedSavedReportRows: number[] = [];
+    const importMatrix = matrix.map((row,index) => {
+      if (index <= bestIndex || !auditColumns.some(column => clean(row[column]))) return row;
+      skippedSavedReportRows.push(index + 1);
+      return [];
+    });
+    if (skippedSavedReportRows.length) {
+      try {
+        return { ...parseOsImportMatrix(importMatrix, csv, defaultPickupDate), convertedInventory: false, skippedSavedReportRows };
+      } catch (error) {
+        if (error instanceof EmptyRegistrationTemplateError) throw reportError();
+        throw error;
+      }
     }
   }
   if (matrix.slice(0, 25).some((row) => row.some(value => value === registrationHeaders.get("exactCollection") || identifyColumn(value) === "standardDeliveryCharge"))) {
@@ -1060,7 +1097,7 @@ export async function downloadRegistrationXlsxTemplate({
   ].filter(Boolean).join(" ");
 }
 
-export default function DataEntryOsBulkImport({ pickups, selectedPickupId, sequenceFloorByPickup = {}, busy = false, open, setOpen, tariffs, onPickupChange, onApply, editableDraftSequences, onDownloadPickupDrafts, onOpenSavedRegistration, lookupRecipient, loadMerchants }: Props) {
+export default function DataEntryOsBulkImport({ pickups, selectedPickupId, sequenceFloorByPickup = {}, busy = false, open, setOpen, tariffs, onPickupChange, onApply, pickupSlotStates, onDownloadPickupDrafts, onOpenSavedRegistration, lookupRecipient, loadMerchants }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const converterInputRef = useRef<HTMLInputElement | null>(null);
   const [filename, setFilename] = useState("");
@@ -1070,6 +1107,7 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
   const [fileBusy, setFileBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [savedReportRejected, setSavedReportRejected] = useState(false);
+  const [skippedSavedReportRows, setSkippedSavedReportRows] = useState<number[]>([]);
   const [scope, setScope] = useState<"ALL_OS" | "DEDICATED_OS">("ALL_OS");
   const [merchantFilter, setMerchantFilter] = useState("");
   const [fromDate, setFromDate] = useState("");
@@ -1128,8 +1166,8 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
     && selectedTarget.registered_parcels >= authorizedCount(selectedTarget);
   const importPlan = useMemo(
     () => buildOsImportPlan(selectedRows, bulkMode || hasSelectedTarget ? eligiblePickups : [],
-      sequenceFloorByPickup, bulkMode ? "" : targetPickupId, targetPickupId === selectedPickupId ? editableDraftSequences : undefined),
-    [bulkMode, editableDraftSequences, eligiblePickups, hasSelectedTarget, selectedPickupId, selectedRows, sequenceFloorByPickup, targetPickupId],
+      sequenceFloorByPickup, bulkMode ? "" : targetPickupId, targetPickupId === selectedPickupId ? pickupSlotStates : undefined),
+    [bulkMode, pickupSlotStates, eligiblePickups, hasSelectedTarget, selectedPickupId, selectedRows, sequenceFloorByPickup, targetPickupId],
   );
   useEffect(() => setStageMatchedOnly(false), [fromDate, merchantFilter, pickupStatus, rowStatus, scope, targetPickupId, toDate]);
 
@@ -1150,6 +1188,7 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
     setRowStatus("ALL");
     setStageMatchedOnly(false);
     setSavedReportRejected(false);
+    setSkippedSavedReportRows([]);
     setMissingHeaders([]);
     setMissingBulkRoutingHeaders([]);
     try {
@@ -1158,7 +1197,7 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
       const XLSX = await import("xlsx");
       const csv = /\.csv$/i.test(file.name);
       const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true, raw: csv, codepage: 65001 });
-      const sheetName = workbook.Sheets[REGISTRATION_SHEET] ? REGISTRATION_SHEET : workbook.SheetNames[0];
+      const sheetName = selectRegistrationUploadSheet(workbook, XLSX);
       if (!sheetName) throw new Error("The workbook has no worksheet.");
       const sheet=workbook.Sheets[sheetName];
       const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: "", raw: false });
@@ -1196,6 +1235,7 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
       if (lookupRecipient) setMessage("Spreadsheet read. Checking customer history…");
       const filled = lookupRecipient ? await enrichImportRecipients(verifiedRows, lookupRecipient) : { rows:verifiedRows, matched:0, failures:0 };
       setRows(filled.rows);
+      setSkippedSavedReportRows(parsed.skippedSavedReportRows ?? []);
       setMissingHeaders(parsed.missingHeaders);
       setMissingBulkRoutingHeaders(parsed.missingBulkRoutingHeaders);
       const incomplete = filled.rows.filter((row) => row.completionStatus === "PARTIAL").length;
@@ -1368,6 +1408,12 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
 
                 {rows.length ? <div className="mt-3 flex flex-wrap items-end justify-between gap-3"><label><span className="mb-1 block text-[10px] font-black text-[#8db5d1]">Spreadsheet row status</span><select className="rounded-lg border border-[#2b6388] bg-white px-3 py-2 text-xs font-bold text-black" value={rowStatus} onChange={(event) => setRowStatus(event.target.value as typeof rowStatus)}><option value="ALL">Completed + partial rows</option><option value="COMPLETE">Completed rows only</option><option value="PARTIAL">Partial rows only</option></select></label>{missingHeaders.length || (bulkMode && missingBulkRoutingHeaders.length) ? <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-[10px] text-rose-200"><AlertTriangle size={13} className="mr-1 inline"/>Missing columns: {[...missingHeaders, ...(bulkMode ? missingBulkRoutingHeaders : [])].join("; ")}</div> : <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-[10px] text-emerald-200"><CheckCircle2 size={13} className="mr-1 inline"/>Required template columns recognized</div>}</div> : null}
 
+                {skippedSavedReportRows.length ? (
+                  <p role="status" className="mt-3 rounded-lg border border-amber-400/35 px-3 py-2 text-xs text-amber-200">
+                    Excluded {skippedSavedReportRows.length} saved report row(s). Only the remaining rows can be filled.
+                    {" "}First excluded rows: {skippedSavedReportRows.slice(0,8).join(", ")}{skippedSavedReportRows.length>8?"…":""}.
+                  </p>
+                ) : null}
                 {selectedRows.length && !bulkMode && !hasSelectedTarget ? <p className="mt-3 text-xs text-amber-200">Choose a target pickup or select Bulk upload to match each row automatically.</p> : null}
                 {(bulkMode || hasSelectedTarget) && importPlan.issues.length ? (
                   <div role="alert" className="mt-3 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">

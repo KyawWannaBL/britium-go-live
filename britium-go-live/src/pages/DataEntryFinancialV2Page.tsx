@@ -2027,7 +2027,11 @@ export default function DataEntryFinancialV2Page() {
     ? rows.filter(row=>!row.saved&&!row.registrationExists&&!row.waybillPublished
       && (row.importedFromOs||row.recipient_name||row.recipient_phone||row.delivery_address))
     : [],[activeWorkspace,rows]);
-  const editableDraftSequences=useMemo(()=>new Set(editablePickupDrafts.map(row=>row.parcel_sequence)),[editablePickupDrafts]);
+  const pickupSlotStates=useMemo(() => new Map<number,"EDITABLE"|"REGISTERED">(activeWorkspace
+    ? rows.filter(row=>row.pickup_id===selectedPickupId).map(row=>[
+      row.parcel_sequence, row.saved||row.registrationExists||row.waybillPublished ? "REGISTERED" : "EDITABLE",
+    ])
+    : []),[activeWorkspace,rows,selectedPickupId]);
   const savedPickupRegistrations=useMemo(()=>activeWorkspace
     ? rows.filter(row=>row.pickup_id===selectedPickupId&&(row.saved||row.registrationExists||row.waybillPublished))
     : [],[activeWorkspace,rows,selectedPickupId]);
@@ -4794,7 +4798,7 @@ export default function DataEntryFinancialV2Page() {
         busy={loadingRows||bulkCalculating||bulkSaving||waybillBusy||addingRegistration}
         onPickupChange={setSelectedPickupId}
         onApply={applyOsImport}
-        editableDraftSequences={editableDraftSequences}
+        pickupSlotStates={pickupSlotStates}
         onDownloadPickupDrafts={selectedPickup&&activeWorkspace&&editablePickupDrafts.length?()=>downloadRegistrationDrafts("xlsx"):undefined}
         onOpenSavedRegistration={savedPickupRegistrations.length===1?()=>{
           if(gridSwitchBusy) return;

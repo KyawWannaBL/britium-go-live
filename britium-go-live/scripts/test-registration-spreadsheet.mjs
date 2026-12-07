@@ -11,7 +11,7 @@ try {
   const { alignedRegistrationSheet, writeAlignedRegistrationXlsx, registrationCsv, registrationXlsx,
     registrationMatrix, registrationMasterDataWorkbook, REGISTRATION_SHEET } =
     await server.ssrLoadModule("/src/lib/dataEntryRegistrationSpreadsheet.ts");
-  const { parseUploadMatrix, buildOsImportPlan, enrichImportRecipients, validateRegistrationIdentities } =
+  const { parseUploadMatrix, buildOsImportPlan, enrichImportRecipients, validateRegistrationIdentities, selectRegistrationUploadSheet } =
     await server.ssrLoadModule("/src/components/workflow/DataEntryOsBulkImport.tsx");
 
   const { lookupRegistrationRecipient, normalizeRegistrationPhone, parseRegistrationPhones, primaryRegistrationPhone } =
@@ -164,6 +164,13 @@ try {
   assert.equal(templateRows[0][47],"Registration Saved Time");
   assert.equal(templateRows[0][58],"Finance Status");
   assert.equal(parseUploadMatrix(templateRows).rows.length,1);
+  const windowsTemplate = [templateRows[0].map(value=>String(value).replaceAll("\n","\r\n")),...templateRows.slice(1)];
+  assert.equal(parseUploadMatrix(windowsTemplate).rows.length,1);
+  const townshipIndex = windowsTemplate[0].findIndex(value=>value.includes("(Township / Service Provider)"));
+  const invalidWindowsTemplate = [windowsTemplate[0], [...windowsTemplate[1]]];
+  invalidWindowsTemplate[1][townshipIndex] = "Royal Express";
+  assert.throws(()=>parseUploadMatrix(invalidWindowsTemplate),/Township does not match/);
+
   const reviewedRows=registrationMatrix([fixture]);
   const saved=xlsx.utils.book_new();
   xlsx.utils.book_append_sheet(saved,alignedRegistrationSheet(xlsx,reviewedRows,[[null,1]]),"Aligned Registration");
@@ -172,6 +179,17 @@ try {
   const savedMatrix=xlsx.utils.sheet_to_json(savedSheet,{header:1,defval:""});
   assert.deepEqual(savedMatrix[0],templateRows[0]);
   assert.throws(()=>parseUploadMatrix(savedMatrix),/saved registration report/);
+  const covered = xlsx.utils.book_new();
+  xlsx.utils.book_append_sheet(covered,xlsx.utils.aoa_to_sheet([["Workbook instructions"]]),"Read Me");
+  xlsx.utils.book_append_sheet(covered,savedSheet,"Aligned Registration");
+  assert.equal(selectRegistrationUploadSheet(covered,xlsx),"Aligned Registration");
+  const mixedMatrix = [savedMatrix[0],savedMatrix[1],
+    [...reviewedRows[1],...Array(12).fill("")]];
+  const mixed = parseUploadMatrix(mixedMatrix);
+  assert.deepEqual(mixed.skippedSavedReportRows,[2]);
+  assert.deepEqual(mixed.rows.map(row=>row.sourceRowNumber),[3]);
+  assert.throws(()=>parseUploadMatrix([savedMatrix[0],savedMatrix[1],[]]),/saved registration report/);
+
   const importerSource=readFileSync("src/components/workflow/DataEntryOsBulkImport.tsx","utf8");
   const downloadSource=importerSource.slice(importerSource.indexOf("  async function downloadXlsxTemplate("),importerSource.indexOf("  async function recoverPickupDrafts("));
   const downloadTemplate=(downloadRegistrationXlsxTemplate,state)=>new Function("setFileBusy","setMessage","setSavedReportRejected","downloadRegistrationXlsxTemplate",
@@ -472,8 +490,11 @@ try {
   assert.equal(chosenPickup.batches[0].rows[0].targetSequence,4);
   assert.match(buildOsImportPlan([{...merchantRow,wayId:matchingPickup.pickup_id+"-003"}],[matchingPickup],{[matchingPickup.pickup_id]:3},matchingPickup.pickup_id).issues[0],/earlier upload/);
   const returnDraft={...merchantRow,wayId:matchingPickup.pickup_id+"-003"};
-  assert.equal(buildOsImportPlan([returnDraft],[matchingPickup],{[matchingPickup.pickup_id]:3},matchingPickup.pickup_id,new Set([3])).batches[0].rows[0].targetSequence,3);
-  assert.match(buildOsImportPlan([returnDraft],[matchingPickup],{[matchingPickup.pickup_id]:3},"",new Set([3])).issues[0],/earlier upload/);
+  assert.equal(buildOsImportPlan([returnDraft],[matchingPickup],{[matchingPickup.pickup_id]:3},matchingPickup.pickup_id,new Map([[3,"EDITABLE"]])).batches[0].rows[0].targetSequence,3);
+  assert.match(buildOsImportPlan([returnDraft],[matchingPickup],{[matchingPickup.pickup_id]:3},"",new Map([[3,"EDITABLE"]])).issues[0],/earlier upload/);
+  const alreadySaved = {...returnDraft,wayId:matchingPickup.pickup_id+"-011"};
+  assert.match(buildOsImportPlan([alreadySaved],[matchingPickup],{[matchingPickup.pickup_id]:3},matchingPickup.pickup_id,new Map([[11,"REGISTERED"]])).issues[0],/already registered/);
+
 
   const withDeliveryReference = {...merchantRow,wayId:"D1205-EXB-014"};
   assert.equal(buildOsImportPlan([withDeliveryReference],[otherPickup,matchingPickup]).previewRows[0].matchedPickupId,matchingPickup.pickup_id);
