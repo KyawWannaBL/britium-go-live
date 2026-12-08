@@ -9,6 +9,15 @@ try {
  const valid=await plan(labels);const body=await valid.json();
  assert.equal(valid.status,200,JSON.stringify(body));
  assert.equal(body.eligible_parcel_count,labels.length);assert.equal(body.routes.length,1);
+ const registrationLabels = [
+  "Hlaing Thar Yar / လှိုင်သာယာ", "Hlaing Thar Yar East Township", "လှိုင်သာယာ(အနောက်) မြို့နယ်",
+  "Thanlyin Township", "Thongwa Township", "Shwepyithar Township", "ဒဂုံဆိပ်ကမ်းမြို့သစ်", "ဒဂုံမြို့သစ် (ဆိပ်ကမ်း) မြို့နယ်",
+ ];
+ const registrationPlan = await plan(registrationLabels);
+ const registrationBody = await registrationPlan.json();
+ assert.equal(registrationPlan.status, 200, JSON.stringify(registrationBody));
+ assert.equal(registrationBody.eligible_parcel_count, registrationLabels.length);
+ assert.deepEqual(registrationBody.excluded_from_yangon_plan, []);
  const blocked=await plan(['ရွှေပြည်သာ','ဂိတ်ချ','No such township']);const error=await blocked.json();
  assert.equal(blocked.status,422);assert.match(error.message,/TEST-2.*ဂိတ်ချ/);assert.match(error.message,/TEST-3/);
  assert.match(error.message,/highway|handoff/i);assert.deepEqual(error.unmapped.map(x=>x.delivery_way_id),['TEST-2','TEST-3']);

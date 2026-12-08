@@ -33,7 +33,7 @@ const ALIASES = new Map(Object.entries({
   "eastdagon":"East Dagon","dagonmyothiteast":"East Dagon","အရှေ့ဒဂုံ":"East Dagon","ဒဂုံမြို့သစ်အရှေ့ပိုင်း":"East Dagon",
   "northdagon":"North Dagon","dagonmyothitnorth":"North Dagon","မြောက်ဒဂုံ":"North Dagon","ဒဂုံမြို့သစ်မြောက်ပိုင်း":"North Dagon",
   "southdagon":"South Dagon","dagonmyothitsouth":"South Dagon","တောင်ဒဂုံ":"South Dagon","ဒဂုံမြို့သစ်တောင်ပိုင်း":"South Dagon",
-  "dagonseikkan":"Dagon Seikkan","dagonmyothitseikkan":"Dagon Seikkan","ဒဂုံဆိပ်ကမ်း":"Dagon Seikkan","ဒဂုံမြို့သစ်ဆိပ်ကမ်း":"Dagon Seikkan",
+  "ဒဂုံဆိပ်ကမ်းမြို့သစ်":"Dagon Seikkan","dagonseikkan":"Dagon Seikkan","dagonmyothitseikkan":"Dagon Seikkan","ဒဂုံဆိပ်ကမ်း":"Dagon Seikkan","ဒဂုံမြို့သစ်ဆိပ်ကမ်း":"Dagon Seikkan",
   "thingangyun":"Thingangyun","သင်္ဃန်းကျွန်း":"Thingangyun",
   "southokkalapa":"South Okkalapa","တောင်ဥက္ကလာပ":"South Okkalapa",
   "northokkalapa":"North Okkalapa","မြောက်ဥက္ကလာပ":"North Okkalapa",
@@ -57,12 +57,13 @@ const ALIASES = new Map(Object.entries({
   "mayangone":"Mayangone","မရမ်းကုန်း":"Mayangone",
   "insein":"Insein","အင်းစိန်":"Insein",
   "mingaladon":"Mingaladon","မင်္ဂလာဒုံ":"Mingaladon",
-  "shwepyitha":"Shwepyitha","ရွှေပြည်သာ":"Shwepyitha",
-  "hlaingthaya":"Hlaingthaya","hlaingthayar":"Hlaingthaya","hlaingtharya":"Hlaingthaya","hlaingtharyar":"Hlaingthaya","hlaingtharyaeast":"Hlaingthaya","hlaingtharyawest":"Hlaingthaya","hlaingtharyareast":"Hlaingthaya","hlaingtharyarwest":"Hlaingthaya","လှိုင်သာယာ":"Hlaingthaya","လှိုင်သာယာအရှေ့":"Hlaingthaya","လှိုင်သာယာအနောက်":"Hlaingthaya",
+  "shwepyithar":"Shwepyitha","shwepyitha":"Shwepyitha","ရွှေပြည်သာ":"Shwepyitha",
+  "hlaingthayaeast":"Hlaingthaya","hlaingthayawest":"Hlaingthaya","hlaingthayareast":"Hlaingthaya","hlaingthayarwest":"Hlaingthaya","hlaingthaya":"Hlaingthaya","hlaingthayar":"Hlaingthaya","hlaingtharya":"Hlaingthaya","hlaingtharyar":"Hlaingthaya","hlaingtharyaeast":"Hlaingthaya","hlaingtharyawest":"Hlaingthaya","hlaingtharyareast":"Hlaingthaya","hlaingtharyarwest":"Hlaingthaya","လှိုင်သာယာ":"Hlaingthaya","လှိုင်သာယာအရှေ့":"Hlaingthaya","လှိုင်သာယာအနောက်":"Hlaingthaya",
   "mingalataungnyunt":"Mingala Taungnyunt","mingalartaungnyunt":"Mingala Taungnyunt","minglartaungnyunt":"Mingala Taungnyunt","မင်္ဂလာတောင်ညွန့်":"Mingala Taungnyunt",
   "dala":"Dala","ဒလ":"Dala",
   "seikkyikanaungto":"Seikkyi Kanaungto","seikgyikanaungto":"Seikkyi Kanaungto","ဆိပ်ကြီးခနောင်တို":"Seikkyi Kanaungto",
-  "thanlyin":"Thanlyin","syriam":"Thanlyin","သန်လျင်":"Thanlyin"
+  "thanlyin":"Thanlyin","syriam":"Thanlyin","သန်လျင်":"Thanlyin",
+  "thongwa":"Thongwa","thonegwa":"Thongwa","သုံးခွ":"Thongwa"
 }).map(([alias, township]) => [compact(alias), township]));
 
 function compact(value) {
@@ -70,7 +71,11 @@ function compact(value) {
     .replace(/(?:township|မြို့နယ်|city|မြို့)\s*$/g, "")
     .replace(/[^a-z0-9\u1000-\u109f]+/g, "");
 }
-function canonicalTownship(value) { return ALIASES.get(compact(value)) || ""; }
+function canonicalTownship(value) {
+  const names = String(value || "").split(/\s+\/\s+/).map(name => ALIASES.get(compact(name)));
+  const recognized = new Set(names.filter(Boolean));
+  return recognized.size === 1 ? [...recognized][0] : "";
+}
 function normalizeStops(stops) {
   if (!Array.isArray(stops) || !stops.length) throw new Error("At least one delivery stop is required.");
   if (stops.length > MAX_STOPS) throw new Error(`Yangon master planning is limited to ${MAX_STOPS} ready parcels per request.`);
@@ -89,14 +94,13 @@ function normalizeStops(stops) {
 const ZONES = [
   { id: "Z1", name: "Downtown (CBD)", townships: ["Kyauktada","Pabedan","Lanmadaw","Latha","Botahtaung","Pazundaung"], vehicle: "Compact Van / Micro-Van", departure: "YCDC LEGAL ENTRY WINDOW" },
   { id: "Z2", name: "Inner City (West & Central)", townships: ["Dagon","Ahlone","Kyimyindaing","Sanchaung","Kamayut","Bahan"], vehicle: "Compact / 1-Ton Delivery Van", departure: "08:00" },
-  { id: "Z3", name: "Inner East & South-East", townships: ["Mingala Taungnyunt","Tamwe","Dawbon","Thaketa","Thingangyun","Yankin","South Okkalapa"], vehicle: "1-Ton Delivery Van", departure: "08:30" },
+  { id: "Z3", name: "Inner East & South-East", townships: ["Mingala Taungnyunt","Tamwe","Dawbon","Thaketa","Thingangyun","Yankin","South Okkalapa","Thanlyin","Thongwa"], vehicle: "1-Ton Delivery Van", departure: "08:30" },
   { id: "Z4", name: "The Dagons (East Suburbs)", townships: ["North Dagon","South Dagon","East Dagon","Dagon Seikkan"], vehicle: "1.5-Ton Box / Delivery Van", departure: "08:30" },
   { id: "Z5", name: "Northern Corridor", townships: ["Mayangone","Hlaing","Insein","Mingaladon","North Okkalapa"], vehicle: "1.5-Ton Delivery Van", departure: "08:30" },
   { id: "Z6", name: "Trans-River West (Industrial)", townships: ["Hlaingthaya","Shwepyitha"], vehicle: "High-Capacity Cargo Van", departure: "FULL-SHIFT BRIDGE CROSSING" },
 ];
 const ZONE_BY_TOWNSHIP = new Map(ZONES.flatMap((zone) => zone.townships.map((township) => [township, zone])));
 const ROYAL_OUTSOURCED = new Set(["Dala","Seikkyi Kanaungto"]);
-const OTHER_OUT_OF_SCOPE = new Set(["Thanlyin"]);
 const MAINLAND_ZONE_ORDER = ["Z1", "Z2", "Z5", "Z3", "Z4"];
 const EXPANSION_GROUPS = [
   ["Lanmadaw","Latha","Pabedan"],
@@ -290,13 +294,12 @@ function routeFromBalancedChunk(chunk, index) {
 }
 function assignPlan(stops) {
   const royal = stops.filter((s) => ROYAL_OUTSOURCED.has(s.township));
-  const otherExcluded = stops.filter((s) => OTHER_OUT_OF_SCOPE.has(s.township));
   const unmapped = stops.filter((s) => !s.township);
-  const unsupported = stops.filter((s) => s.township && !ROYAL_OUTSOURCED.has(s.township) && !OTHER_OUT_OF_SCOPE.has(s.township) && !ZONE_BY_TOWNSHIP.has(s.township));
+  const unsupported = stops.filter((s) => s.township && !ROYAL_OUTSOURCED.has(s.township) && !ZONE_BY_TOWNSHIP.has(s.township));
   const eligible = stops.filter((s) => ZONE_BY_TOWNSHIP.has(s.township));
   const balanced = balanceYangonRouteRows(eligible);
   const routes = balanced.map(routeFromBalancedChunk);
-  return { royal, otherExcluded, unmapped, unsupported, eligible, routes };
+  return { royal, unmapped, unsupported, eligible, routes };
 }
 
 function townshipMappingMessage(rows) {
@@ -354,7 +357,6 @@ export default {
         outsourced_to_royal_express: assigned.royal.map((s) => ({ delivery_way_id: s.delivery_way_id, township: s.township, service_provider: "ROYAL", reason: "OUT_OF_SCOPE_FOR_BRITIUM_YANGON_DELIVERY" })),
         excluded_from_yangon_plan: [
           ...assigned.royal.map((s) => ({ delivery_way_id: s.delivery_way_id, township: s.township, reason: "OUTSOURCED_TO_ROYAL_EXPRESS" })),
-          ...assigned.otherExcluded.map((s) => ({ delivery_way_id: s.delivery_way_id, township: s.township, reason: "OUTSIDE_YANGON_VAN_MASTER_SCOPE" })),
         ],
         hard_fences: HARD_FENCES,
         sequencing_policy: "SELECTED_BATCH_UP_TO_75_STAYS_ONE_VAN; ABOVE_75_BALANCE_TO_50_75_THEN_ROAD_OPTIMIZE",

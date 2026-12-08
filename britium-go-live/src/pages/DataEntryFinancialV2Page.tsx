@@ -5,7 +5,7 @@ import { HANDOFF_FIELDS, handoffOptionLabel, loadRegistrationHandoffOptions, typ
 import { hasRegistrationCollectionInputs, readRegistrationPricingAudit, registrationCollectionPricing, writeRegistrationPricingAudit, type RegistrationCollectionInputs } from "@/lib/registrationCollectionPricing";
 import { registrationMerchantCode, registrationOfficialWayId } from "@/lib/dataEntryRegistrationIdentity";
 import RegistrationLocationCombobox from "@/components/workflow/RegistrationLocationCombobox";
-import { findLocationChoice, regionChoices, townshipChoices, wardsForTownship } from "@/lib/dataEntryLocationChoices";
+import { findLocationChoice, HLAING_THAR_YAR, isHlaingTharYar, regionChoices, registrationTownshipId, townshipChoices, wardsForTownship } from "@/lib/dataEntryLocationChoices";
 import { lookupRegistrationRecipient, joinRegistrationPhones, parseRegistrationPhones, primaryRegistrationPhone } from "@/lib/dataEntryRecipientHistory";
 import {
   alignedRegistrationSheet,
@@ -708,7 +708,7 @@ function RegistrationLocationFields({row,index,updateRow,tariffOptions}:{
   const towns=region?townshipChoices.filter(option=>option.regionId===region.id):townshipChoices;
   const town=row.township==="Unknown"?undefined:row.masterTownshipId==null
     ?findLocationChoice(towns,postal?.townshipMm||row.township)||findLocationChoice(towns,postal?.township||"")
-    :towns.find(option=>option.id===row.masterTownshipId);
+    :towns.find(option=>option.id===registrationTownshipId(row.masterTownshipId));
   const selectedRegion=region||(town?regionChoices[town.regionId]:undefined);
   const wards=wardsForTownship(town?.id);
   const ward=findLocationChoice(wards,row.sourceWard||postal?.quarterMm||postal?.quarter||"",row.sourcePostalCode||postal?.postalCode)
@@ -728,12 +728,16 @@ function RegistrationLocationFields({row,index,updateRow,tariffOptions}:{
     <RegistrationLocationCombobox key={key+":township"} label="မြို့နယ် / Township" placeholder="မြို့နယ်အမည် ရိုက်ပါ / Search township" inputClass={inputClass}
       value={town} options={towns} disabled={disabled} onSelect={choice=>{
         const nextTown=towns.find(option=>option.id===choice.id);
-        if(!nextTown||nextTown.id===town?.id)return;
+        if(!nextTown)return;
         const township=nextTown.myanmar||nextTown.english;
-        const next={...row,township,masterRegionId:nextTown.regionId,masterTownshipId:nextTown.id,sourceWard:"",sourcePostalCode:"",service_provider_code:""};
+        if(nextTown.id===town?.id&&row.township===township)return;
+        const sameTownship=nextTown.id===town?.id;
+        const sourceWard=sameTownship?row.sourceWard:"";
+        const sourcePostalCode=sameTownship?row.sourcePostalCode:"";
+        const next={...row,township,masterRegionId:nextTown.regionId,masterTownshipId:nextTown.id,sourceWard,sourcePostalCode,service_provider_code:""};
         const route=routeForRow(next,tariffOptions);
         updateRow(index,{...routingPatch(route,next),township,masterRegionId:nextTown.regionId,masterTownshipId:nextTown.id,
-          sourceWard:"",sourcePostalCode:"",message:providerRoutingMessage(route)});
+          sourceWard,sourcePostalCode,message:providerRoutingMessage(route)});
       }}/>
     <RegistrationLocationCombobox key={key+":ward:"+(town?.id??"")} label="ရပ်ကွက် / ကျေးရွာအုပ်စု" placeholder={town?"ရပ်ကွက်အမည် ရိုက်ပါ / Search ward":"မြို့နယ်ကို အရင်ရွေးပါ / Select township first"}
       inputClass={inputClass} value={ward} options={wards} disabled={disabled||!town} onSelect={choice=>{
@@ -774,6 +778,8 @@ function TownshipTariffField({ row, index, updateRow, tariffOptions, providerOpt
   };
   const matches = useMemo(()=>(tariffOptions as TariffOption[])
     .filter((option) => providerFilter === "ALL" || option.provider_code === providerFilter)
+    .filter((option) => !isHlaingTharYar(option.destination_name)
+      || [HLAING_THAR_YAR.english, HLAING_THAR_YAR.myanmar].includes(option.destination_name.trim()))
     .filter((option) => !debouncedTownshipQuery || option.destination_name.toLowerCase().includes(debouncedTownshipQuery) || option.provider_name.toLowerCase().includes(debouncedTownshipQuery)
       || (option.provider_code === "ROYAL EXPRESS" && Boolean(royalTariffDestinationKey(debouncedTownshipQuery))
         && royalTariffDestinationKey(option.destination_name).includes(royalTariffDestinationKey(debouncedTownshipQuery))))

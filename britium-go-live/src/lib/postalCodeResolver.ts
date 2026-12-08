@@ -1,3 +1,4 @@
+import { HLAING_THAR_YAR, isHlaingTharYar } from "@/lib/dataEntryLocationChoices";
 import { distinctDagonTownship } from "@/lib/distinctDagonTownship";
 import { POSTAL_CODE_REGIONS, POSTAL_CODE_ROWS, POSTAL_CODE_TOWNSHIPS } from "@/lib/postalCodeData";
 
@@ -93,7 +94,10 @@ function regionKeys(region: string, regionMm: string) {
 const rows: PostalRow[] = POSTAL_CODE_ROWS.filter(([townshipIndex]) =>
   Boolean(key(POSTAL_CODE_TOWNSHIPS[townshipIndex][0])),
 ).map(([townshipIndex, quarter, postalCode, quarterMm]) => {
-  const [township, townshipMm, regionIndex] = POSTAL_CODE_TOWNSHIPS[townshipIndex];
+  const [english, myanmar, regionIndex] = POSTAL_CODE_TOWNSHIPS[townshipIndex];
+  const isMerged = isHlaingTharYar(english);
+  const township = isMerged ? HLAING_THAR_YAR.english : english;
+  const townshipMm = isMerged ? HLAING_THAR_YAR.myanmar : myanmar;
   const [region, regionMm] = POSTAL_CODE_REGIONS[regionIndex];
   const quarterKeys = [...new Set([key(quarter), key(quarterMm)])]
     .filter((candidate) => candidate.length >= 2 && !/^\d+$/.test(candidate));
@@ -106,7 +110,7 @@ const rows: PostalRow[] = POSTAL_CODE_ROWS.filter(([townshipIndex]) =>
     postalCode: postalCode.padStart(7, "0"),
     region,
     regionMm,
-    townshipKeys: [...new Set([key(township), key(townshipMm)].filter(Boolean))],
+    townshipKeys: [...new Set([key(township), key(townshipMm), key(english), key(myanmar)].filter(Boolean))],
     regionKeys: regionKeys(region, regionMm),
     typedQuarterKeys: [...new Set([typedKey(quarter), typedKey(quarterMm)].filter(Boolean))],
     quarterKeys,
@@ -132,10 +136,6 @@ const townshipAliases = new Map<string, string[]>([
   [key("တောင်ဒဂုံ"), [key("ဒဂုံမြို့သစ် (တောင်ပိုင်း)")]],
   [key("အရှေ့ဒဂုံ"), [key("ဒဂုံမြို့သစ် (အရှေ့ပိုင်း)")]],
   [key("ဒဂုံဆိပ်ကမ်း"), [key("ဒဂုံမြို့သစ် (ဆိပ်ကမ်း)")]],
-  [key("Hlaing Tharyar"), [key("Hlaingtharya (East)"), key("Hlaingtharya (West)")]],
-  [key("Hlaing Thayar"), [key("Hlaingtharya (East)"), key("Hlaingtharya (West)")]],
-  [key("Hlaing Thaya"), [key("Hlaingtharya (East)"), key("Hlaingtharya (West)")]],
-  [key("လှိုင်သာယာ"), [key("လှိုင်သာယာ (အရှေ့)"), key("လှိုင်သာယာ (အနောက်)")]],
   [key("Shwepyitha"), [key("Shwepyithar")]],
   [key("Mayangon"), [key("Mayangone")]],
   [key("Botataung"), [key("Botahtaung")]],
@@ -235,7 +235,7 @@ const masterTownships: MasterLocationOption[] = [...new Map(rows.map(row => {
 
 /** Only invoked by an open search field; never render the full national directory. */
 export function searchMasterLocations(query: string, limit = 20): MasterLocationOption[] {
-  const q = key(query);
+  const q = key(isHlaingTharYar(query) ? HLAING_THAR_YAR.english : query);
   const cap = Math.min(50, Math.max(1, limit));
   const found: MasterLocationOption[] = [];
   for (const town of masterTownships) {
@@ -273,7 +273,10 @@ export function resolvePostalCode(address: unknown, township: unknown, evidence:
   const regionKey = key(evidence.region) || addressKey;
   township = distinctDagonTownship(township, address) || township;
   const townshipKey = key(township);
-  const directRows = rowsForTownshipKey(townshipKey);
+  const exactTownshipRows = rowsForTownshipKey(townshipKey);
+  const directRows = !exactTownshipRows.length && isHlaingTharYar(String(township ?? ""))
+    ? rowsForTownshipKey(key(HLAING_THAR_YAR.english))
+    : exactTownshipRows;
   // With no township, require a complete destination segment or an explicit
   // township suffix. This avoids region and street-name substring guesses.
   const addressRows = townshipKey ? rowsMentionedInAddress(addressKey) : rowsExplicitlyMentionedInAddress(address);

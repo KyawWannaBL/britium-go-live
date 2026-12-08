@@ -40,7 +40,8 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { POSTAL_CODE_REGIONS, POSTAL_CODE_ROWS, POSTAL_CODE_TOWNSHIPS } from "@/lib/postalCodeData";
+import { POSTAL_CODE_REGIONS } from "@/lib/postalCodeData";
+import { HLAING_THAR_YAR, isHlaingTharYar, townshipChoices, wardsForTownship } from "@/lib/dataEntryLocationChoices";
 import { resolvePostalCode } from "@/lib/postalCodeResolver";
 import { DATA_ENTRY_HANDOFF_STATIONS, resolveDataEntryServiceProvider } from "@/lib/dataEntryServiceProviderRouting";
 import { isConsolidatedBulkPickup, OS_BULK_REASON_FIELD_STYLE } from "@/lib/consolidatedBulkV115";
@@ -299,21 +300,22 @@ function canonicalLocationPair(cityValue: unknown, townshipValue: unknown) {
   const inferredTownship = inferred.matchLevel !== "UNRESOLVED" ? inferred.township : "";
   const inferredRegion = inferred.matchLevel !== "UNRESOLVED" ? inferred.region : "";
   const cityIndex = POSTAL_CODE_REGIONS.findIndex(([en, mm]) => routingKey(en) === routingKey(city) || routingKey(mm) === routingKey(clean(cityValue)));
-  const townshipMatches = POSTAL_CODE_TOWNSHIPS.filter(([en, mm]) =>
+  const townshipMatches = townshipChoices.filter(({ english: en, myanmar: mm }) =>
     en !== "-" && mm !== "-" && (
       routingKey(en) === routingKey(township)
       || routingKey(mm) === routingKey(clean(townshipValue))
       || routingKey(en) === routingKey(inferredTownship)
+      || (en === HLAING_THAR_YAR.english && isHlaingTharYar(township))
     )
   );
   const resolvedCityIndex = cityIndex >= 0
     ? cityIndex
     : POSTAL_CODE_REGIONS.findIndex(([en]) => routingKey(en) === routingKey(inferredRegion));
-  const townshipMatch = townshipMatches.find(([, , regionIndex])=>regionIndex===resolvedCityIndex) || townshipMatches[0];
+  const townshipMatch = townshipMatches.find(town=>town.regionId===resolvedCityIndex) || townshipMatches[0];
   return {
     city: resolvedCityIndex >= 0 ? POSTAL_CODE_REGIONS[resolvedCityIndex][0] : city,
-    township: townshipMatch?.[0] || inferredTownship || township,
-    pairMatches: resolvedCityIndex >= 0 && Boolean(townshipMatch) && townshipMatch?.[2] === resolvedCityIndex,
+    township: townshipMatch?.english || inferredTownship || township,
+    pairMatches: resolvedCityIndex >= 0 && Boolean(townshipMatch) && townshipMatch?.regionId === resolvedCityIndex,
     recognizedCity: resolvedCityIndex >= 0,
     recognizedTownship: Boolean(townshipMatch),
   };
@@ -331,21 +333,18 @@ function canonicalWardPostal(cityValue: unknown, townshipValue: unknown, wardVal
   const selected = wardSelection(wardValue);
   const postalCode = clean(postalValue) || selected.postalCode;
   const cityIndex = POSTAL_CODE_REGIONS.findIndex(([en]) => routingKey(en) === routingKey(location.city));
-  const townshipIndexes = POSTAL_CODE_TOWNSHIPS
-    .map(([en, , regionIndex], index) => ({ en, regionIndex, index }))
-    .filter((item) => item.regionIndex === cityIndex && routingKey(item.en) === routingKey(location.township))
-    .map((item) => item.index);
-  const matches = POSTAL_CODE_ROWS.filter(([townshipIndex, wardEn, code, wardMm]) =>
-    townshipIndexes.includes(townshipIndex)
-    && (!postalCode || code === postalCode)
-    && ([wardEn,wardMm,[wardEn,wardMm].filter(Boolean).join(" / ")].some(name=>routingKey(name)===routingKey(selected.ward)))
+  const town = townshipChoices.find(choice => choice.regionId === cityIndex && routingKey(choice.english) === routingKey(location.township));
+  const wards = wardsForTownship(town?.id);
+  const matches = wards.filter(({ english, myanmar, postalCode: code }) =>
+    (!postalCode || code === postalCode)
+    && [english, myanmar, [english, myanmar].filter(Boolean).join(" / ")].some(name => routingKey(name) === routingKey(selected.ward))
   );
-  const match = new Set(matches.map(([, , code])=>code)).size===1?matches[0]:undefined;
+  const match = new Set(matches.map(ward => ward.postalCode)).size === 1 ? matches[0] : undefined;
   return {
-    ward: match ? (/[\u1000-\u109f]/.test(selected.ward) ? match[3] : match[1]) : selected.ward,
-    postalCode: match?.[2] || postalCode,
-    recognized: Boolean(match) || (!postalCode && matches.length>0) || (!selected.ward && Boolean(postalCode) &&
-      POSTAL_CODE_ROWS.some(([townshipIndex,,code])=>townshipIndexes.includes(townshipIndex)&&code===postalCode)),
+    ward: match ? (/[\u1000-\u109f]/.test(selected.ward) ? match.myanmar : match.english) : selected.ward,
+    postalCode: match?.postalCode || postalCode,
+    recognized: Boolean(match) || (!postalCode && matches.length > 0)
+      || (!selected.ward && Boolean(postalCode) && wards.some(ward => ward.postalCode === postalCode)),
     coreRegion: ["Yangon Region", "Mandalay Region", "Naypyitaw Union Territory"].includes(location.city),
   };
 }
@@ -355,9 +354,8 @@ function bilingualRegion(region: string, regionMm: string) {
 }
 
 function normalizedHlaingtharyaTownship(township: string, townshipMm: string) {
-  const combined = `${township} ${townshipMm}`;
-  if (/hlaing\s*thar(?:ya|yar)|hlaingtharya|လှိုင်သာယာ/i.test(combined)) {
-    return { township: "Hlaingtharya Township", townshipMm: "လှိုင်သာယာ မြို့နယ်" };
+  if (isHlaingTharYar(township) || isHlaingTharYar(townshipMm)) {
+    return { township: HLAING_THAR_YAR.english, townshipMm: HLAING_THAR_YAR.myanmar };
   }
   return {
     township: !township ? "" : /\btownship\b/i.test(township) ? township : `${township} Township`.trim(),

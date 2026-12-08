@@ -63,6 +63,21 @@ try {
   assert.equal(filterLocationChoices(yangonTowns,"အင်းစိန်")[0].id,insein.id);
   assert.equal(findLocationChoice(yangonTowns,insein.myanmar).id,insein.id);
   assert.equal(filterLocationChoices(yangonTowns,"Amarapura").length,0);
+  const { POSTAL_CODE_TOWNSHIPS, POSTAL_CODE_ROWS } = await server.ssrLoadModule("/src/lib/postalCodeData.ts");
+  const { resolvePostalCode, searchMasterLocations } = await server.ssrLoadModule("/src/lib/postalCodeResolver.ts");
+  const hlaingOptions = filterLocationChoices(yangonTowns, "Hlaing Thar Yar");
+  assert.deepEqual(hlaingOptions.map(town => town.english), ["Hlaing Thar Yar"]);
+  const hlaing = hlaingOptions[0];
+  const legacyTownships = POSTAL_CODE_TOWNSHIPS.flatMap(([name], id) => /^Hlaingtharya/i.test(name) ? [id] : []);
+  assert.equal(legacyTownships.length, 2);
+  for (const legacyId of legacyTownships) {
+    const [oldName] = POSTAL_CODE_TOWNSHIPS[legacyId];
+    const [,ward,postcode] = POSTAL_CODE_ROWS.find(([id,english,code]) => id === legacyId && english !== "-" && code);
+    assert.equal(findLocationChoice(yangonTowns, oldName).id, hlaing.id);
+    assert.ok(wardsForTownship(hlaing.id).some(choice => choice.postalCode === postcode));
+    assert.equal(resolvePostalCode("", hlaing.english, {ward, postalCode:postcode}).township, hlaing.english);
+    assert.equal(searchMasterLocations(oldName)[0].township, hlaing.english);
+  }
   const wards=wardsForTownship(insein.id);
   assert.ok(wards.length>0);
   assert.equal(filterLocationChoices(wards,wards[0].postalCode)[0].postalCode,wards[0].postalCode);
