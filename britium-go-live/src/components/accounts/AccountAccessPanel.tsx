@@ -43,6 +43,7 @@ export default function AccountAccessPanel({merchantCode,employeeCode,workforceT
  const [search,setSearch]=useState('');
  const [filter,setFilter]=useState<AccountFilter>('all');
  const [page,setPage]=useState(0);
+ const [selectedAccountId,setSelectedAccountId]=useState<string>();
  const workspace=defaultOpen&&!merchantCode&&!employeeCode&&!workforceCode;
  const [merchants,setMerchants]=useState<MerchantOption[]>([]);
  const [merchantLoad,setMerchantLoad]=useState<'loading'|'ready'|'error'>('loading');
@@ -120,6 +121,8 @@ export default function AccountAccessPanel({merchantCode,employeeCode,workforceT
  const lastPage=Math.max(0,Math.ceil(matchingRows.length/pageSize)-1);
  const shownPage=Math.min(page,lastPage);
  const shownRows=workspace?matchingRows.slice(shownPage*pageSize,(shownPage+1)*pageSize):matchingRows;
+ const accountKey=(account: Account)=>account.auth_user_id||account.user_id||account.email;
+ const selectedAccount=shownRows.find(account=>accountKey(account)===selectedAccountId)||shownRows[0];
 
  function openAccount(account: Account){
   setEditing(account);
@@ -129,7 +132,7 @@ export default function AccountAccessPanel({merchantCode,employeeCode,workforceT
  }
 
  return <>
-  {workspace&&<header className="flex flex-wrap items-center justify-between gap-5 rounded-2xl border border-[#1d405b] bg-[#0d283d] px-5 py-6 sm:px-7">
+  {workspace&&<header className="flex flex-wrap items-center justify-between gap-5 rounded-2xl border border-[#244568] bg-gradient-to-br from-[#0a1628] to-[#183a61] px-5 py-6 sm:px-7">
    <div>
     <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">{heading}</h1>
     <p className="mt-2 text-sm text-[#a2bacd]">Manage linked sign-in accounts, passwords and login access.</p>
@@ -203,14 +206,18 @@ export default function AccountAccessPanel({merchantCode,employeeCode,workforceT
     <div className="flex flex-wrap gap-2">{creating?<button type="button" className={buttonClass+' bg-[#f2bf59] text-[#071725]'} disabled={busy||!form.full_name.trim()||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())||form.password.length<12||(!merchantCode&&!employeeCode&&!workforceCode&&!form.link_code.trim())} onClick={createLogin}>Create linked login</button>:<><button type="button" className={buttonClass} disabled={busy||!form.full_name.trim()} onClick={()=>void mutate({action:'update_account',user_id:editing!.auth_user_id,full_name:form.full_name.trim(),phone:form.phone})}>Save login</button><button type="button" className={buttonClass} disabled={busy||form.password.length<12} onClick={()=>void mutate({action:'reset_password',user_id:editing!.auth_user_id,password:form.password})}>Set temporary password</button></>}
      <button type="button" className={buttonClass} disabled={busy} onClick={()=>{setCreating(false);setEditing(null);setForm(f=>({...f,password:''}));}}>Cancel</button></div>
    </div>}
+    <div className={workspace?"grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_260px]":undefined}>
+    <div>
     <ul className="divide-y divide-[#18384d]">
      {shownRows.map(account=>{
       const status=accountStatus(account);
       const initials=(account.full_name||account.email||'?').split(/\s+/).slice(0,2).map(word=>word[0]).join('').toUpperCase();
-      return <li key={account.auth_user_id||account.user_id||account.email} className="grid items-center gap-x-4 gap-y-3 px-1 py-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+      return <li key={accountKey(account)} className="grid items-center gap-x-4 gap-y-3 px-1 py-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
        <div className="flex min-w-0 items-center gap-3">
         <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-xl border border-[#2a5c77] bg-[#13384e] text-xs font-bold text-[#c4e8fe]">{initials}</span>
-        <div className="min-w-0"><div className="break-words text-sm font-semibold">{account.full_name||'Unnamed account'}</div><div className="break-all text-xs text-[#9bb3c7]">{account.email}</div></div>
+        <div className="min-w-0">{workspace
+         ? <button type="button" aria-pressed={selectedAccount===account} onClick={()=>setSelectedAccountId(accountKey(account))} className="break-words text-left text-sm font-semibold text-white hover:underline">{account.full_name||'Unnamed account'}</button>
+         : <div className="break-words text-sm font-semibold">{account.full_name||'Unnamed account'}</div>}<div className="break-all text-xs text-[#9bb3c7]">{account.email}</div></div>
        </div>
        <div><div className="text-xs text-[#9bb3c7]">Role &amp; ID</div><div className="break-words text-sm">{account.role_code||account.role||'Unassigned'}{account.worker_code&&` · ${account.worker_code}`}</div></div>
        <div><div className="text-xs text-[#9bb3c7]">Login status</div><span className={statusColors[status]+' inline-flex items-center gap-1.5 text-sm font-medium'}><span aria-hidden="true" className="size-1.5 rounded-full bg-current"/>{statusLabels[status]}</span></div>
@@ -233,6 +240,18 @@ export default function AccountAccessPanel({merchantCode,employeeCode,workforceT
      <span className="text-xs text-[#a2bacd]">Page {shownPage+1} of {lastPage+1}</span>
      <button type="button" className={buttonClass} disabled={shownPage===lastPage} onClick={()=>setPage(shownPage+1)}>Next</button>
     </nav>}
+    </div>
+    {workspace&&selectedAccount&&<aside aria-label="Selected account profile" className="overflow-hidden rounded-2xl border border-[#dce6f1] bg-white text-[#152238]">
+     <div className="bg-gradient-to-br from-[#0a1628] to-[#183a61] p-4 text-white">
+      <h3 className="break-words font-bold">{selectedAccount.full_name||'Unnamed account'}</h3>
+      <p className="mt-1 text-xs text-[#dae7fb]">Account profile</p>
+     </div>
+     <dl className="grid gap-3 p-4 text-sm">
+      {([['Role',selectedAccount.role_code||selectedAccount.role],['Login status',statusLabels[accountStatus(selectedAccount)]],['Workforce ID',selectedAccount.worker_code]] as const)
+       .filter(([,value])=>Boolean(value)).map(([label,value])=><div key={label} className="rounded-lg bg-[#eef4fb] p-2.5"><dt className="text-xs text-[#526279]">{label}</dt><dd className="break-words font-semibold">{value}</dd></div>)}
+     </dl>
+    </aside>}
+    </div>
    </div>}
   </section>
  </>;

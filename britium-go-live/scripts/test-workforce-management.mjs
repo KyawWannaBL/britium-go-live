@@ -19,11 +19,30 @@ async function mount(page,type='RIDER'){
     if(name==='be_hr_document_snapshot_v1')return {data:{ok:true,rows:[]},error:null};
     let resolve;const promise=new Promise(r=>resolve=r);mutations.push({name,args,resolve});return promise;
   };
-  const source=readFileSync(new URL(`../src/pages/${page}.tsx`,import.meta.url),'utf8');
-  const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
-  const module={exports:{}};
-  vm.runInNewContext(compiled,{module,exports:module.exports,window:{confirm:()=>true},require:id=>id==='@/integrations/supabase/client'?{supabase:{rpc,auth:{getUser:async()=>({data:{user:{email:'admin@example.test'}}})}}}:id==='@/components/accounts/AccountAccessPanel'?{__esModule:true,default:()=>null}:id==='@/components/hr/HrReportExportPanel'?{__esModule:true,default:()=>null}:id==='@/contexts/LanguageContext'?{useLanguage:()=>({t:x=>x})}:id==='lucide-react'?new Proxy({},{get:(_,k)=>k}):require(id)});
-  let view;await act(async()=>{view=Renderer.create(React.createElement(module.exports.default));});
+  const client={rpc,auth:{getUser:async()=>({data:{user:{email:'admin@example.test'}}})},
+    storage:{from:()=>({createSignedUrl:async() => ({data:null})})}};
+  const mocks={
+    '@/integrations/supabase/client': {supabase:client},
+    '@/components/accounts/AccountAccessPanel': {__esModule:true,default:()=>null},
+    '@/components/hr/HrReportExportPanel': {__esModule:true,default:()=>null},
+    '@/contexts/LanguageContext': {useLanguage:()=>({t:value=>value})},
+    'lucide-react': new Proxy({},{get:(_,key)=>key}),
+  };
+  const modules={
+    '@/components/hr/EmployeeDirectory': '../src/components/hr/EmployeeDirectory.tsx',
+    './WorkAvatar': '../src/components/hr/WorkAvatar.tsx',
+    '@/lib/employeeDirectoryTemplate': '../src/lib/employeeDirectoryTemplate.ts',
+  };
+  function loadComponent(path){
+    const source=readFileSync(new URL(path,import.meta.url),'utf8');
+    const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
+    const module={exports:{}};
+    vm.runInNewContext(compiled,{module,exports:module.exports,Blob,TextDecoder,DecompressionStream,window:{confirm:()=>true},
+      require:id=>mocks[id]??(modules[id]?loadComponent(modules[id]):require(id))});
+    return module.exports;
+  }
+  const Page=loadComponent(`../src/pages/${page}.tsx`).default;
+  let view;await act(async()=>{view=Renderer.create(React.createElement(Page));});
   const button=label=>view.root.findAllByType('button').find(n=>text(n)===label);
   return {view,mutations,button,text:()=>text(view.toJSON()),edit:(placeholder,value)=>act(()=>view.root.findAllByType('input').find(n=>n.props.placeholder===placeholder).props.onChange({target:{value}})),click:label=>act(async()=>button(label).props.onClick()),settle:(data={ok:true,workforce_code:row.workforce_code},error=null)=>act(async()=>mutations.at(-1).resolve({data,error})),offline:()=>{nextRead={error:{message:'refresh offline'}}},close:()=>act(()=>view.unmount())};
 }
@@ -59,8 +78,8 @@ for(const [page,type,codePlaceholder,namePlaceholder] of [['RiderPage','RIDER','
 test('HR: Add Employee creates normalized record with phone and active status',async()=>{
   const ui=await mount('AdminHRPage');await ui.click('Add Employee');
   const field=label=>ui.view.root.findAllByType('label').find(n=>text(n).startsWith(label)).findByType('input');
-  for(const [label,value]of [['Employee Code',' OPS-01 '],['Employee Name',' Operator '],['Phone','09123']])await act(()=>field(label).props.onChange({target:{value}}));
-  await ui.click('Save Employee');assert.equal(ui.mutations[0].args.p_record.employee_id,'OPS-01');assert.equal(ui.mutations[0].args.p_record.display_name,'Operator');assert.equal(ui.mutations[0].args.p_record.phone_e164,'09123');assert.equal(ui.mutations[0].args.p_record.is_active,true);
+  for(const [label,value]of [['Employee Code',' OPS-01 '],['Employee Name',' Operator '],['Phone','09123'],['Position','Operations Lead']])await act(()=>field(label).props.onChange({target:{value}}));
+  await ui.click('Save Employee');assert.equal(ui.mutations[0].args.p_record.employee_id,'OPS-01');assert.equal(ui.mutations[0].args.p_record.display_name,'Operator');assert.equal(ui.mutations[0].args.p_record.designation,'Operations Lead');assert.equal(ui.mutations[0].args.p_record.phone_e164,'09123');assert.equal(ui.mutations[0].args.p_record.is_active,true);
   await ui.settle();assert.match(ui.text(),/saved/);ui.close();
 });
 test('HR: existing employee ID is retained; inactive status changes is_active and phone mapping',async()=>{
@@ -72,4 +91,42 @@ test('HR: existing employee ID is retained; inactive status changes is_active an
 });
 test('HR: deactivation uses employee_id rather than display code; zero affected is failure',async()=>{
   const ui=await mount('AdminHRPage');await ui.click('Deactivate');assert.equal(ui.mutations[0].args.p_employee_id,'INTERNAL-01');await ui.settle({ok:true,deleted_rows:0});assert.match(ui.text(),/not found/i);ui.close();
+});
+
+test('HR: directory search hides the selected profile and restores work details when cleared',async()=>{
+  const ui=await mount('AdminHRPage');
+  const search=ui.view.root.findAllByType('input').find(input=>input.props.type==='search');
+  assert.match(ui.text(),/STAFF-01/);
+  assert.doesNotMatch(text(ui.view.root.findByProps({'aria-label':'Selected employee profile'}).children),/0999/);
+  await act(()=>search.props.onChange({target:{value:'unmatched'}}));
+  assert.match(ui.text(),/No employees match these filters/);
+  assert.equal(ui.view.root.findAllByProps({'aria-label':'Selected employee profile'}).length,0);
+  await act(()=>search.props.onChange({target:{value:'STAFF-01'}}));
+  assert.equal(ui.view.root.findAllByProps({'aria-label':'Selected employee profile'}).length,1);
+  await ui.close();
+});
+
+test('HR: template copies matched work fields into the editor without writing until Save',async()=>{
+  const ui=await mount('AdminHRPage');
+  const html=Buffer.from('<script>var employees = [["STAFF-01","Sample Employee","Fleet Lead","Operations"]]; var photos = {"STAFF-01":"https://not-used.invalid/one.png"};</script>');
+  const name=Buffer.from('roster.html');
+  const header=Buffer.alloc(30);
+  header.writeUInt32LE(0x04034b50);
+  header.writeUInt32LE(html.length,18);
+  header.writeUInt32LE(html.length,22);
+  header.writeUInt16LE(name.length,26);
+  const file=new File([header,name,html],'directory.zip');
+  const upload=ui.view.root.findByProps({accept:'.zip,application/zip'});
+  await act(async()=>upload.props.onChange({target:{files:[file],value:'directory.zip'}}));
+  assert.match(ui.text(),/1 of 1 template profiles match/);
+  assert.match(ui.text(),/Sample Employee · Fleet Lead · Operations/);
+  assert.doesNotMatch(ui.text(),/not-used.invalid/);
+  await ui.click('Copy to employee editor');
+  assert.equal(ui.mutations.length,0);
+  await ui.click('Save Employee');
+  assert.equal(ui.mutations[0].args.p_record.employee_id,'INTERNAL-01');
+  assert.equal(ui.mutations[0].args.p_record.employee_name,'Sample Employee');
+  assert.equal(ui.mutations[0].args.p_record.designation,'Fleet Lead');
+  await ui.settle();
+  await ui.close();
 });
