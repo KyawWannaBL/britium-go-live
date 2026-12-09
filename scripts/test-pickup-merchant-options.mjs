@@ -14,8 +14,23 @@ function text(n){return typeof n==='string'?n:(n?.children||[]).map(text).join('
 async function harness(options=fixtureOptions){
  const calls=[],alerts=[];let available=options,loadError=null;
  const client={rpc:async(name,args)=>{calls.push({name,args});if(name==='be_get_merchants_dropdown'&&loadError){const error=loadError;loadError=null;return {error,data:null};}return {error:null,data:name==='be_get_merchants_dropdown'?{options:available}:{ok:true,pickup_id:'P1031-HMS-001'}};}};
- const compiled=ts.transpileModule(fs.readFileSync(new URL('britium-go-live/src/pages/PickupFormPage.tsx',base),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;
- const exports={};Function('require','exports','alert','setTimeout',compiled)(n=>n==='@/integrations/supabase/client'?{supabase:client}:require(n),exports,s=>alerts.push(s),fn=>{fn();return 1;});
+ const loadTypeScript = (path, resolveImport) => {
+  const source = fs.readFileSync(new URL(path, base), 'utf8');
+  const compiled = ts.transpileModule(source, {
+   compilerOptions: {module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true}
+  }).outputText;
+  const exports = {};
+  Function('require', 'exports', 'alert', 'setTimeout', compiled)(
+   resolveImport, exports, message => alerts.push(message), callback => { callback(); return 1; }
+  );
+  return exports;
+ };
+ const revisedFeePolicy = loadTypeScript('britium-go-live/src/lib/revisedFeePolicy.ts', require);
+ const exports = loadTypeScript('britium-go-live/src/pages/PickupFormPage.tsx', name => {
+  if (name === '@/integrations/supabase/client') return {supabase: client};
+  if (name === '@/lib/revisedFeePolicy') return revisedFeePolicy;
+  return require(name);
+ });
  let tree;await act(async()=>{tree=create(React.createElement(exports.default));});
  return {tree,calls,alerts,setOptions:v=>{available=v;},failOptions:()=>{loadError={message:"Merchant list network error"};},change:async(name,value)=>act(async()=>tree.root.findByProps({name}).props.onChange({target:{name,value}})),click:async(label)=>act(async()=>{const b=tree.root.findAllByType('button').find(n=>text(n).trim()===label);assert.ok(b,`button ${label} exists`);await b.props.onClick();}),close:async()=>act(async()=>tree.unmount())};
 }
