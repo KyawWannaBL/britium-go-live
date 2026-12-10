@@ -12,6 +12,7 @@ import { calculateParcelVolume, resolveMerchantQuoteTownship } from "./merchantR
 import { MerchantPendingSettlement } from "@/components/MerchantFinanceWorkspace";
 import { loadMerchantDashboard, loadMerchantJourney, type MerchantDashboard, type ParcelMilestone } from "@/lib/merchantFinanceWorkspace";
 import ParcelPhotoGallery from "@/components/parcel/ParcelPhotoGallery";
+import { ProfilePanel, ProfilePortrait } from "@/components/hr/PersonnelProfileCard";
 import SettlementReceiptLink from "@/components/SettlementReceiptLink";
 
 const tabs = [
@@ -24,6 +25,7 @@ const tabs = [
   { key: "statements", title: "COD & statements", icon: Wallet },
   { key: "rates", title: "Rate calculator", icon: Calculator },
   { key: "support", title: "Support", icon: CircleHelp },
+  { key: "profile", title: "Profile", icon: LayoutDashboard },
 ] as const;
 
 type Tab = typeof tabs[number]["key"];
@@ -129,7 +131,7 @@ async function exportStatement(snapshot: Snapshot) {
 
 export default function MerchantPortalPage() {
   const { lang, setLang } = useLanguage();
-  const { signOut } = useAuth();
+  const { signOut, user } = useAuth();
   const label = (value: string) => merchantLabel(value, lang);
   const importField = useRef<HTMLInputElement>(null);
   const focusImport = useRef(false);
@@ -330,6 +332,19 @@ export default function MerchantPortalPage() {
         <p className="hidden text-sm font-semibold print:block">Britium Express · {snapshot.merchant_name} ({snapshot.merchant_code})</p>
         {(loadError || actionError) && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">{label(actionError || loadError)}</p>}
         {notice && <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-900">{notice}</p>}
+
+        {active === "profile" && <section aria-labelledby="merchant-profile-title" className="grid gap-4">
+          <div className="grid items-center gap-5 rounded-2xl bg-gradient-to-br from-[#10243d] to-[#254869] p-5 text-white sm:grid-cols-[100px_1fr]">
+            <ProfilePortrait name={snapshot.merchant_name} className="h-24 w-24" />
+            <div><p className="text-sm font-semibold text-amber-200">{lang === "my" ? "ကုန်သည် အကောင့်" : "Merchant account"} · {snapshot.merchant_code}</p>
+              <h1 id="merchant-profile-title" className="mt-1 break-words text-2xl font-bold">{snapshot.merchant_name}</h1></div>
+          </div>
+          <ProfilePanel title={lang === "my" ? "လုပ်ငန်း အချက်အလက်" : "Business profile"} fields={[
+            [lang === "my" ? "ကုန်သည်ကုဒ်" : "Merchant code", snapshot.merchant_code],
+            [lang === "my" ? "လုပ်ငန်းအမည်" : "Business name", snapshot.merchant_name],
+            [lang === "my" ? "အကောင့် အီးမေးလ်" : "Account email", user?.email],
+          ]} />
+        </section>}
 
         {active === "overview" && <>
           <section className="flex flex-wrap items-end justify-between gap-4">

@@ -24,6 +24,8 @@ async function mount(page,type='RIDER'){
   const mocks={
     '@/integrations/supabase/client': {supabase:client},
     '@/components/accounts/AccountAccessPanel': {__esModule:true,default:()=>null},
+    '@/components/hr/PersonnelRoster': {__esModule:true,default:()=>null},
+    '@/contexts/AuthContext': {useAuth:()=>({user:{id:'test-admin'}})},
     '@/components/hr/HrReportExportPanel': {__esModule:true,default:()=>null},
     '@/contexts/LanguageContext': {useLanguage:()=>({t:value=>value})},
     'lucide-react': new Proxy({},{get:(_,key)=>key}),

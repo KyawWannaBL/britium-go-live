@@ -1,6 +1,8 @@
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
-import WorkAvatar from '@/components/hr/WorkAvatar';
+import { ProfilePortrait } from '@/components/hr/PersonnelProfileCard';
+import { usePersonnelPortrait } from '@/components/hr/usePersonnelPortrait';
+import { supabase } from '@/integrations/supabase/client';
 import { normalizeRole } from '@/lib/portalRegistry';
 
 function roleLabel(role?: string) {
@@ -12,6 +14,7 @@ function roleLabel(role?: string) {
 export default function ProfilePage() {
   const { t } = useLanguage();
   const { user, profile } = useAuth();
+  const portrait = usePersonnelPortrait(supabase, user?.id || "");
 
   const email = profile?.email || user?.email || '-';
   const fallbackName = email.includes('@') ? email.split('@')[0] : email;
@@ -35,7 +38,7 @@ export default function ProfilePage() {
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="self-start rounded-2xl bg-gradient-to-br from-[#0a1628] to-[#183a61] p-6 text-white">
-          <WorkAvatar name={displayName} className="mb-4 h-24 w-20 text-2xl" />
+          <ProfilePortrait name={displayName} portrait={portrait} className="mb-4 h-56 w-full" />
           <h2 className="mb-1 text-lg font-bold text-white">{displayName}</h2>
           <p className="mb-4 break-all text-[13px] text-[#dae7fb]">{email}</p>
           <span className="rounded-full bg-[#1a3a5c] px-4 py-1.5 text-[11px] uppercase tracking-widest text-[#dae7fb]">

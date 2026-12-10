@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { Download, FileText, RefreshCw, UploadCloud, X } from "lucide-react";
 import AccountAccessPanel from "@/components/accounts/AccountAccessPanel";
 import EmployeeDirectory, { PORTRAIT_TYPE } from "@/components/hr/EmployeeDirectory";
+import PersonnelRoster from "@/components/hr/PersonnelRoster";
+import { useAuth } from "@/contexts/AuthContext";
 import HrReportExportPanel from "@/components/hr/HrReportExportPanel";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -21,6 +23,7 @@ const DOC_TYPES=[
 ];
 
 export default function AdminHRPage(){
+  const { user } = useAuth();
   const [employees,setEmployees]=useState<any[]>([]);
   const [summary,setSummary]=useState<any>({});
   const [docs,setDocs]=useState<any[]>([]);
@@ -128,6 +131,8 @@ export default function AdminHRPage(){
     <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
       {[["Employees",summary.total_employees||employees.length],["Active",summary.active_employees||0],["Departments",summary.departments||0],["Branches",summary.branches||0],["Field Team",(summary.riders||0)+(summary.drivers||0)+(summary.helpers||0)],["HR Documents",docs.length]].map(([l,v])=><div key={l} className="rounded-2xl border border-[#1a3a5c] bg-[#0b2236] p-4"><div className="text-[10px] font-black uppercase text-[#8fb2c9]">{l}</div><div className="mt-2 text-xl font-black text-[#f6b84b]">{Number(v||0).toLocaleString()}</div></div>)}
     </section>
+
+    {user?.id && <PersonnelRoster key={user.id} />}
 
     <EmployeeDirectory employees={employees} portraits={portraitDocs} loading={loading} busy={employeeBusy}
       onAdd={()=>setEmployeeEdit({employee_code:"",employee_name:"",display_name:"",department:"Operations",role_id:"",branch_code:"YGN",email:"",phone_primary:"",status:"active"})}
