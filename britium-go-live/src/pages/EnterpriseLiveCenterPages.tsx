@@ -479,13 +479,13 @@ export function FinancePortalLivePage({section="overview"}:{section?:"overview"|
   const [settlementResult,setSettlementResult] = useState<{ date: string; rows: any[]; error?: string } | null>(null);
   const settlementRequest = useRef(0);
   const [settlementDate,setSettlementDate] = useState(() => new Date(Date.now()+23400000).toISOString().slice(0,10));
-  const [settlementBusy,setSettlementBusy] = useState("");
-  const [settlementMessage,setSettlementMessage] = useState("");
+  const [settlementBusy,setSettlementBusy] = useState<{ wayplan: string; action: "sign" | "clear" } | null>(null);
+  const settlementAction = useRef(false);
+  const [settlementMessage,setSettlementMessage] = useState<{ wayplan: string; date: string; text: string; error?: boolean } | null>(null);
   const [signedNames,setSignedNames] = useState<Record<string,string>>({});
 
   async function loadSettlements() {
     const request = ++settlementRequest.current;
-    setSettlementResult(null);
     if (!settlementDate) return;
     try {
       const { data, error } = await (supabase as any).rpc("be_finance_field_settlement_center_v1", { p_work_date: settlementDate });
@@ -509,38 +509,54 @@ export function FinancePortalLivePage({section="overview"}:{section?:"overview"|
   const currentSettlement = settlementResult?.date === settlementDate ? settlementResult : null;
   const settlements = currentSettlement?.rows ?? [];
 
-  async function signFinance(row:any) {
-    setSettlementBusy(row.wayplan_id);
-    setSettlementMessage("");
-    const signedName = (signedNames[row.wayplan_id] || "").trim();
-    const { data, error } = await (supabase as any).rpc("be_finance_field_settlement_sign_v1", {
-      p_work_date: settlementDate,
-      p_wayplan_id: row.wayplan_id,
-      p_signed_name: signedName,
-      p_note: "Finance electronic signature",
-    });
-    if (error || data?.ok === false) setSettlementMessage(error?.message || data?.code || "Signature failed.");
-    else {
-      setSettlementMessage(`${row.wayplan_id}: Finance signature recorded.`);
-      await loadSettlements();
+  function clearBlockers(row: any) {
+    const missingSignatures = ["finance", "rider", "driver", "helper"]
+      .filter(role => row.signature_status?.[role] === false);
+    const messages: string[] = [];
+    if (Number(row.remaining_ways) > 0) messages.push(`${row.remaining_ways} active ways remain.`);
+    if (Math.abs(Number(row.variance_amount)) > 0.01) {
+      messages.push(`Reconcile the collection difference of ${money(row.variance_amount)}.`);
     }
-    setSettlementBusy("");
+    if (missingSignatures.length) messages.push(`Missing signatures: ${missingSignatures.join(", ")}.`);
+    return messages;
   }
 
-  async function clearSettlement(row:any) {
-    setSettlementBusy(row.wayplan_id);
-    setSettlementMessage("");
-    const { data, error } = await (supabase as any).rpc("be_finance_field_settlement_clear_v1", {
-      p_work_date: settlementDate,
-      p_wayplan_id: row.wayplan_id,
-      p_note: "End-of-day personal field settlement cleared",
-    });
-    if (error || data?.ok === false) setSettlementMessage(error?.message || data?.code || "Settlement clear failed.");
-    else {
-      setSettlementMessage(`${row.wayplan_id}: CLEARED. COD, workforce commission and merchant settlement synchronized.`);
-      await Promise.all([loadSettlements(),state.load()]);
+  async function updateSettlement(row: any, action: "sign" | "clear") {
+    const wayplan = row.wayplan_id;
+    const signedName = (signedNames[wayplan] || "").trim();
+    if (settlementAction.current || row.status === "CLEARED") return;
+    if (action === "sign" ? !signedName : clearBlockers(row).length > 0) return;
+
+    settlementAction.current = true;
+    setSettlementBusy({ wayplan, action });
+    setSettlementMessage(null);
+
+    try {
+      const args = { p_work_date: settlementDate, p_wayplan_id: wayplan };
+      const { data, error } = await (supabase as any).rpc(
+        action === "sign" ? "be_finance_field_settlement_sign_v1" : "be_finance_field_settlement_clear_v1",
+        action === "sign"
+          ? { ...args, p_signed_name: signedName, p_note: "Finance electronic signature" }
+          : { ...args, p_note: "End-of-day personal field settlement cleared" }
+      );
+      if (error || data?.ok !== true) {
+        const reason = error?.message || data?.error || data?.code || "The settlement request could not be completed.";
+        throw new Error(reason);
+      }
+      setSettlementMessage({
+        wayplan, date: settlementDate,
+        text: data.status === "CLEARED" ? "Settlement cleared." : "Finance signature recorded.",
+      });
+      await loadSettlements();
+    } catch (error) {
+      setSettlementMessage({
+        wayplan, date: settlementDate, error: true,
+        text: error instanceof Error ? error.message : "The settlement request failed. Refresh the row before retrying.",
+      });
+    } finally {
+      settlementAction.current = false;
+      setSettlementBusy(null);
     }
-    setSettlementBusy("");
   }
 
   const s = state.data || {};
@@ -570,7 +586,6 @@ export function FinancePortalLivePage({section="overview"}:{section?:"overview"|
         {state.data?.partial_error && <div role="alert" style={{ color: C.gold, padding: 12 }}>{state.data.partial_error}</div>}
         {section==="wayplans"&&<div style={{display:"flex",gap:12,flexWrap:"wrap"}}><button type="button" style={btn("gold")} onClick={()=>document.getElementById("financial-settlement")?.scrollIntoView({behavior:"smooth"})}>Financial Settlement — Sign &amp; Clear</button><Link to="/rider-settlement" style={{color:C.gold,padding:10}}>Rider / Driver / Helper signatures</Link></div>}
         {section==="overview"&&<FinanceCollectionTotals refreshKey={collectionRefresh}/>}
-        {section==="wayplans"&&settlementMessage && <div style={{ border: `1px solid ${C.green}`, color: C.green, borderRadius: 14, padding: 12 }}>{settlementMessage}</div>}
 
         {section==="overview"&&<SummaryCards cards={[
           { label: "Today Revenue", value: money(s.today_revenue), color: C.green },
@@ -633,8 +648,14 @@ export function FinancePortalLivePage({section="overview"}:{section?:"overview"|
             {currentSettlement && !currentSettlement.error && settlements.length === 0 && (
               <div style={{padding:24,textAlign:"center",color:C.sub}}>No settlement rows for this date.</div>
             )}
-            {settlements.map((r:any)=>(
-              <div key={r.id} style={{ border:`1px solid ${C.border}`, borderRadius:16, padding:14, background:"#081b2e" }}>
+            {settlements.map((r:any)=>{
+              const cleared = r.status === "CLEARED";
+              const signed = r.signature_status?.finance === true;
+              const blockers = cleared ? [] : clearBlockers(r);
+              const activeAction = settlementBusy?.wayplan === r.wayplan_id ? settlementBusy.action : null;
+              const feedback = settlementMessage?.wayplan === r.wayplan_id && settlementMessage.date === settlementDate
+                ? settlementMessage : null;
+              return <div key={r.id} style={{ border:`1px solid ${C.border}`, borderRadius:16, padding:14, background:"#081b2e" }}>
                 <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:10}}>
                   <div><div style={{fontSize:10,color:C.sub}}>WAYPLAN</div><div style={{fontWeight:900,overflowWrap:"anywhere"}}>{r.wayplan_id}</div><div style={{fontSize:11,color:C.gold}}>{text(r.vehicle_code || r.vehicle_name)}</div></div>
                   <div><div style={{fontSize:10,color:C.sub}}>TEAM</div><div>{text(r.driver_name)} / {text(r.rider_name)}</div><div style={{fontSize:11,color:C.sub}}>Helper: {text(r.helper_name)}</div></div>
@@ -643,15 +664,17 @@ export function FinancePortalLivePage({section="overview"}:{section?:"overview"|
                 </div>
                 <FieldSettlementAmounts row={r}/>
                 <div style={{display:"flex",flexWrap:"wrap",gap:8,marginTop:12}}>
-                  <input value={signedNames[r.wayplan_id]||""} onChange={(e)=>setSignedNames({...signedNames,[r.wayplan_id]:e.target.value})} placeholder="Finance signer full name" style={{...input(),flex:"1 1 180px",width:"auto",minWidth:0,boxSizing:"border-box"}} />
-                  <button disabled={settlementBusy===r.wayplan_id || r.status==="CLEARED"} onClick={()=>signFinance(r)} style={btn("blue")}>Finance Sign</button>
-                  <button disabled={settlementBusy===r.wayplan_id || r.status==="CLEARED"} onClick={()=>clearSettlement(r)} style={btn(r.status==="CLEARED"?"green":"gold")}>{r.status==="CLEARED"?"Cleared":"Clear Settlement"}</button>
+                  {!signed && !cleared && <input aria-label="Finance signer full name" disabled={!!settlementBusy} value={signedNames[r.wayplan_id]||""} onChange={(e)=>setSignedNames({...signedNames,[r.wayplan_id]:e.target.value})} placeholder="Finance signer full name" style={{...input(),flex:"1 1 180px",width:"auto",minWidth:0,boxSizing:"border-box"}} />}
+                  {!cleared && <button type="button" disabled={!!settlementBusy || signed || !signedNames[r.wayplan_id]?.trim()} onClick={()=>void updateSettlement(r,"sign")} style={btn("blue")}>{activeAction === "sign" ? "Signing…" : signed ? "Finance signed" : "Finance Sign"}</button>}
+                  <button type="button" disabled={!!settlementBusy || cleared || blockers.length > 0} onClick={()=>void updateSettlement(r,"clear")} style={btn(cleared?"green":"gold")}>{activeAction === "clear" ? "Clearing…" : cleared ? "Cleared" : "Clear Settlement"}</button>
                 </div>
+                {blockers.length > 0 && <p style={{margin:"8px 0 0",color:C.gold,fontSize:12}}>{blockers.join(" ")}</p>}
+                {feedback && <p role={feedback.error ? "alert" : "status"} style={{margin:"8px 0 0",color:feedback.error ? C.red : C.green}}>{feedback.text}</p>}
                 <div style={{marginTop:10,fontSize:11,color:C.sub}}>
                   Signatures: Finance {r.signature_status?.finance?"✓":"—"} · Rider {r.signature_status?.rider?"✓":"—"} · Driver {r.signature_status?.driver?"✓":"—"} · Helper {r.signature_status?.helper?"✓":"—"}
                 </div>
-              </div>
-            ))}
+              </div>;
+            })}
           </div>
           <UnmatchedCashierReceipts key={settlementDate} workDate={settlementDate} />
         </Card>}
