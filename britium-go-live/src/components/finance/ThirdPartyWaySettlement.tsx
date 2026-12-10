@@ -15,6 +15,8 @@ type Way = {
   ready_for_finance?: boolean;
   previously_posted?: boolean;
   expected_cod_mmk: number | null;
+  registered_cod_mmk?: number | null;
+  additional_customer_delivery_fee_mmk?: number | null;
   received_cod_mmk?: number;
   cod_deduction_mmk?: number;
   income_basis?: IncomeBasis;
@@ -147,7 +149,13 @@ export default function ThirdPartyWaySettlement({
           </tr></thead>
           <tbody>{page.rows.map(way => <tr key={way.delivery_way_id} className="border-t border-white/15">
             <td className={cells}>{way.delivery_way_id}</td><td className={cells}>{way.provider_code || "—"}</td>
-            <td className={cells}>{way.merchant_code || "—"}</td><td className={cells}>{money(way.expected_cod_mmk)}</td>
+            <td className={cells}>{way.merchant_code || "—"}</td>
+            <td className={cells}>
+              {money(way.expected_cod_mmk)}
+              {Number(way.additional_customer_delivery_fee_mmk) > 0 && <div className="text-xs text-slate-300">
+                {money(way.registered_cod_mmk)} + {money(way.additional_customer_delivery_fee_mmk)} {t("delivery fee", "ပို့ဆောင်ခ")}
+              </div>}
+            </td>
             {mode === "PENDING" ? <>
               <td className={cells}>{way.outcome?.replaceAll("_", " ")}</td>
               <td className={cells}>{money(way.pending_cost_mmk)} {way.cost_ledger_provider && <span className="text-xs text-slate-400">({way.cost_ledger_provider})</span>}</td>
@@ -214,7 +222,12 @@ function ReviewForm({ way, providers, onCancel, onSave }: {
 
   return <form className="space-y-3 rounded-lg border border-sky-400/40 bg-[#102f49] p-4" onSubmit={submit} aria-label={"Finance settlement for " + way.delivery_way_id}>
     <h3 ref={heading} tabIndex={-1} className="font-semibold">Confirm {way.delivery_way_id}</h3>
-    <p className="text-sm">Expected COD {money(way.expected_cod_mmk)} MMK. Use the posted receipt or statement amount.</p>
+    <p className="text-sm">
+      Expected customer collection {money(way.expected_cod_mmk)} MMK
+      {Number(way.additional_customer_delivery_fee_mmk) > 0 && <>
+        {" "}({money(way.registered_cod_mmk)} MMK registered COD + {money(way.additional_customer_delivery_fee_mmk)} MMK delivery fee)
+      </>}. Use the posted receipt or statement amount.
+    </p>
     {way.handover_manifest_ref && <p className="text-sm">Warehouse manifest {way.handover_manifest_ref}</p>}
     {providerMismatch && <p className="text-sm text-amber-200">Provider ledger lists {way.cost_ledger_provider}. Check this against the delivery evidence and settlement statement.</p>}
     <div className="grid gap-3 md:grid-cols-3">
