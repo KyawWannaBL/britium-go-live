@@ -1,6 +1,7 @@
 // @ts-nocheck
 // BRITIUM_PRIMARY_FIELD_VERIFICATION_GUARD_V10_1
 import PaymentAllocationEditor from '@/components/finance/PaymentAllocationEditor';
+import FieldSettlementPanel from '@/components/finance/FieldSettlementPanel';
 import DailyCashierSettlementPanel from '@/components/finance/DailyCashierSettlementPanel';
 import {validatePaymentAllocations,allocationPayload} from '@/lib/paymentAllocations';
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -52,6 +53,7 @@ type View =
   | "delivery"
   | "route"
   | "cod"
+  | "settlement"
   | "notifications"
   | "profile"
   | "support";
@@ -927,7 +929,8 @@ function viewFromHash(): View {
   if (hash.includes("pickup")) return "pickup";
   if (hash.includes("delivery")) return "delivery";
   if (hash.includes("route") || hash.includes("map")) return "route";
-  if (hash.includes("cod") || hash.includes("wallet") || hash.includes("settlement")) return "cod";
+  if (hash.includes("settlement")) return "settlement";
+  if (hash.includes("cod") || hash.includes("wallet")) return "cod";
   if (hash.includes("support")) return "support";
   if (hash.includes("job")) return "jobs";
   return "wall";
@@ -3285,6 +3288,7 @@ function FieldPortal() {
     { id: "delivery", label: "Delivery", icon: Truck },
     { id: "route", label: "Route", icon: Route },
     { id: "cod", label: "COD", icon: Wallet },
+    { id: "settlement", label: "Financial Settlement", icon: Wallet },
     { id: "notifications", label: `Alerts ${unread.length ? `(${unread.length})` : ""}`, icon: Bell },
     { id: "profile", label: "Profile", icon: User },
   ] as { id: View; label: string; icon: any }[];
@@ -3375,6 +3379,7 @@ function FieldPortal() {
               <h1 style={{ margin: "8px 0 6px", fontSize: 28 }}>Welcome, {me.name}</h1>
               <p style={{ margin: 0, color: C.sub }}>Backend assignments, notifications, pickup, delivery, COD, route, and exception workflow.</p>
               <div style={{marginTop:6,fontSize:10,color:C.dim}}>Rider UI build: V161</div>
+              {view === "wall" && <button type="button" onClick={() => navigate("settlement")} style={{...buttonStyle("gold"),marginTop:12}}><Wallet size={16} /> Sign Financial Settlement</button>}
             </div>
             <div style={{ display: "grid", gap: 7, minWidth: 260 }}>
               <div style={{ color: C.sub, fontSize: 12 }}>Source</div>
@@ -3532,6 +3537,12 @@ function FieldPortal() {
             }) : <EmptyState title="No route stops" body="Route stays empty until real backend assignments exist." />}
           </div>
         )}
+
+        {view === "settlement" && <FieldSettlementPanel
+          key={session.normalizedLogin}
+          client={supabase}
+          role={inferWorkforceRole(session.worker_code || session.normalizedLogin, identity || session)}
+        />}
 
         {view === "cod" && (
           <div style={{ display: "grid", gap: 12 }}>
