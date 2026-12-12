@@ -371,6 +371,17 @@ try {
   assert.equal(sent[0].collectionPricing.usePublishedBase,true);
   assert.equal(savedAutoCharge.delivery_charges,6000);
   assert.equal(readRegistrationPricingAudit(savedAutoCharge.remarks).original.delivery,"");
+  const reviewedQuote = {cod_amount:"6500", delivery_charges:6000, weight_surcharge:500, other:"ignored"};
+  const savedReviewed = await saveQuote({...blankCharge,remarks:"",weight_kg:4,
+    registrationExists:true,registrationVersion:"2026-12-12T00:00:00Z",calculation:reviewedQuote},{});
+  assert.deepEqual(savedReviewed.expected_registration_quote,{cod_amount:6500,delivery_charges:6000,weight_surcharge:500});
+  assert.equal(savedReviewed.expected_registration_updated_at,"2026-12-12T00:00:00Z");
+  const automaticChargeCode=financeSource.slice(financeSource.indexOf("function automaticDeliveryCharge("),financeSource.indexOf("function rowWithAutomaticCharge("));
+  const charge=new Function("routeForRow","isExact","tariffRate",ts.transpile(automaticChargeCode)+";return automaticDeliveryCharge;")(
+    ()=>({reason:"EXPLICIT_ROYAL_DAGON",option:{}}),()=>false,()=>5000);
+  assert.equal(charge({delivery_charges:6200},[]),null,"calculation preserves the entered delivery charge");
+  assert.equal(charge({delivery_charges:""},[]),5000,"a blank amount still uses the tariff");
+
 
 
 

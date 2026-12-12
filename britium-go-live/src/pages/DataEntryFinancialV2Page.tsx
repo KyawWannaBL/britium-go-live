@@ -317,7 +317,6 @@ function automaticDeliveryCharge(row: ParcelRow, options: TariffOption[]): numbe
   if (isExact(row.amount_entry_type) || !route.option || (row.collectionPricing?.usePublishedBase && row.delivery_charges==="")) return null;
   const rate = tariffRate(route.option as TariffOption, row.customer_tier);
   if (!Number.isFinite(rate) || rate < 0) return null;
-  if (route.reason === "EXPLICIT_ROYAL_DAGON" && Number(row.delivery_charges) !== rate) return rate;
   return row.delivery_charges === "" ? rate : null;
 }
 function rowWithAutomaticCharge(row:ParcelRow,options:TariffOption[]):ParcelRow {
@@ -796,7 +795,7 @@ function TownshipTariffField({ row, index, updateRow, tariffOptions, providerOpt
     const dagonRate = (["တောင်ဒဂုံ","အရှေ့ဒဂုံ","မြောက်ဒဂုံ","ဒဂုံဆိပ်ကမ်း"].includes(nextRoute.township) || nextRoute.reason === "EXPLICIT_ROYAL_DAGON") && nextRoute.option && ["BRITIUM","ROYAL EXPRESS"].includes(nextRoute.providerCode) ? tariffRate(nextRoute.option as TariffOption,row.customer_tier) : null;
     updateRow(index, {
       ...routingPatch(nextRoute,{...row,township:option.destination_name}),
-      ...(dagonRate != null && !row.registrationEditLocked && row.amount_entry_type !== "EXACT_COLLECTION_AMOUNT" ? {delivery_charges:dagonRate,calculation:{}} : {}),
+      ...(dagonRate != null && row.delivery_charges === "" && !row.registrationEditLocked && row.amount_entry_type !== "EXACT_COLLECTION_AMOUNT" ? {delivery_charges:dagonRate,calculation:{}} : {}),
       message: `${providerRoutingMessage(nextRoute)} Approved tariff ${serviceProviderOfficeLabel(option.provider_code, option.provider_name)} · Rack ${option.rack_code || "—"} was applied.`,
     });
     setOpen(false);
@@ -1012,7 +1011,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
   const writeFeeChoice = (choice:string, reason:string) => {
     const clean=text(row.remarks).replace(/\s*\[COD_FEE_ELECTION:(?:COLLECT|WAIVE)\]/g,"").replace(/\s*\[COD_FEE_REASON:[^\]\r\n]*\]/g,"").trim();
     const entries=choice==="UNSELECTED"?"":` [COD_FEE_ELECTION:${choice}]${choice==="WAIVE"&&reason.trim()?` [COD_FEE_REASON:${reason.trim().replace(/[\]\r\n]/g," ")}]`:""}`;
-    updateRow(index,{remarks:(clean+entries).trim(),message:"COD fee instruction recorded in remarks. Finance must approve and post any fee separately."});
+    updateRow(index,{remarks:(clean+entries).trim(),message:"COD fee instruction saved in remarks. Finance reviews the fee separately from parcel registration."});
   };
   const pickupPaymentType = selectedPaymentType || "COD";
   const feePreview = codFeePreview(c.cod_amount, pickupPaymentType);
@@ -2711,7 +2710,16 @@ export default function DataEntryFinancialV2Page() {
     const inputs=pricingRow.collectionPricing;
     if(row.registrationExists&&!row.registrationVersion) throw new Error("Refresh the registration before saving changes.");
     const registrationVersion=row.registrationExists?{expected_registration_updated_at:row.registrationVersion}:{};
-    if(!inputs||!hasRegistrationCollectionInputs(inputs)) return {...payload(pricingRow,pickup),...registrationVersion};
+    const quoteFields = [
+      "cod_amount", "delivery_charges", "backend_calculated_delivery_surcharges",
+      "weight_surcharge", "net_system_delivery_charge", "merchant_final_settlement_amount",
+    ];
+    const reviewedQuote = Object.fromEntries(quoteFields.flatMap(field => {
+      const value = row.calculation?.[field];
+      return value == null || value === "" || !Number.isFinite(Number(value)) ? [] : [[field, Number(value)]];
+    }));
+    const quoteCheck = Object.keys(reviewedQuote).length ? {expected_registration_quote:reviewedQuote} : {};
+    if(!inputs||!hasRegistrationCollectionInputs(inputs)) return {...payload(pricingRow,pickup),...registrationVersion,...quoteCheck};
     const {input,result,validationRow,details}=await resolveRegistrationQuote(pricingRow,pickup);
     if(!result.ok) throw new Error(envelopeMessage(result)||"The collection calculation failed.");
     const mismatch=receiverQuoteMismatch(validationRow,result.data);
@@ -2721,7 +2729,7 @@ export default function DataEntryFinancialV2Page() {
     const confirmedBase = inputs.usePublishedBase && input.delivery_charges == null
       && !isExact(validationRow.amount_entry_type) && validationRow.delivery_charges !== ""
       ? {delivery_charges:validationRow.delivery_charges} : {};
-    return {...input,...confirmedBase,...registrationVersion,remarks:writeRegistrationPricingAudit(row.remarks,{
+    return {...input,...confirmedBase,...registrationVersion,...quoteCheck,remarks:writeRegistrationPricingAudit(row.remarks,{
       inputs,amountType:row.amount_entry_type,item:row.item_price,delivery:row.delivery_charges,
       exact:row.merchant_stated_total_amount,legacyCbm:row.cbm_surcharge,details,
     })};
@@ -2972,7 +2980,9 @@ export default function DataEntryFinancialV2Page() {
       void refreshDailyGrid();
       return true;
     }catch(error:any){
-      updateRow(index,{checking:false,message:error?.message||"Save failed."});
+      const message=error?.message||"Save failed.";
+      updateRow(index,{checking:false,message,
+        ...(/Calculated charges changed/i.test(message)?{calculationFailed:true}:{})});
       return false;
     }
   }
