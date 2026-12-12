@@ -1,0 +1,104 @@
+@media screen {
+  html, [data-be-main] {
+    scroll-padding-top: calc(var(--be-scroll-cover, 0px) + 8px);
+  }
+
+  [data-scroll-screen-title] {
+    position: sticky;
+    top: 0;
+    left: 0;
+    width: var(--be-main-viewport-width, 100%);
+    z-index: 24;
+    height: 0;
+    pointer-events: none;
+  }
+
+  [data-scroll-screen-title] > span {
+    display: block;
+    padding: 8px clamp(12px, 3vw, 24px);
+    color: #f8fafc;
+    background: #10243d;
+    box-shadow: 0 1px 0 #395474;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 20px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    visibility: hidden;
+  }
+
+  [data-scroll-screen-title][data-visible] > span { visibility: visible; }
+
+  thead[data-scroll-table-head] {
+    position: relative;
+    top: auto !important;
+    z-index: 4;
+    transform: translateY(var(--be-table-offset, 0px));
+    background: var(--be-table-heading-bg, hsl(var(--muted, 214 32% 96%)));
+    box-shadow: 0 1px 0 hsl(var(--border, 214 25% 80%));
+  }
+
+  thead[data-scroll-table-head] > tr > :is(th, td) {
+    top: auto !important;
+    scroll-margin-top: 8px;
+  }
+
+  [data-merchant-workspace] {
+    --be-table-heading-bg: #142b47;
+  }
+
+  [data-scroll-table-region]:focus-visible {
+    outline: 2px solid #537fb6;
+    outline-offset: 2px;
+  }
+
+  [data-rider-route-header] {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    padding: max(8px, env(safe-area-inset-top, 0px)) 0 8px;
+    border-bottom: 1px solid #294561;
+    background: #061524;
+  }
+
+  [data-rider-active-title] {
+    display: block;
+    color: #f6b84b;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+
+  [data-rider-sticky-header] {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  @media (max-width: 600px) {
+    [data-rider-sticky-header] > div {
+      flex-wrap: wrap;
+      padding: 6px 12px !important;
+      gap: 6px !important;
+    }
+    [data-rider-header-actions] {
+      flex: 1 1 auto;
+      flex-wrap: nowrap !important;
+      justify-content: flex-start !important;
+      min-width: 0;
+      overflow-x: auto;
+      scrollbar-width: thin;
+    }
+    [data-rider-header-actions] > button {
+      min-height: 44px;
+      flex: 0 0 auto;
+      white-space: nowrap;
+    }
+    [data-merchant-workspace] .merchant-header { padding-block: 6px; }
+  }
+}
+
+@media print {
+  [data-scroll-screen-title] { display: none !important; }
+  thead[data-scroll-table-head] { position: static !important; transform: none !important; }
+}

@@ -4,6 +4,7 @@ import { AuthProvider } from "@/contexts/AuthContext";
 import { LanguageProvider } from "@/contexts/LanguageContext";
 import MerchantApp from "@/pages/MerchantApp";
 import "./index.css";
+import "./scrollingWorkspace";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

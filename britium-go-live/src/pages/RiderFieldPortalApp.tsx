@@ -3324,6 +3324,7 @@ function FieldPortal() {
     <main style={{ minHeight: "100vh", background: C.bg, color: C.text, fontFamily: "Poppins, Inter, system-ui, sans-serif" }}>
       <style>{globalStyle}</style>
       <header
+        data-rider-sticky-header
         style={{
           position: "sticky",
           top: 0,
@@ -3338,11 +3339,11 @@ function FieldPortal() {
             <div style={{ width: 38, height: 38, borderRadius: 14, background: C.gold, color: C.bg, display: "grid", placeItems: "center", fontWeight: 900 }}>B</div>
             <div style={{ textAlign: "left" }}>
               <div style={{ fontSize: 14, fontWeight: 900 }}>BRITIUM RIDER</div>
-              <div style={{ color: C.sub, fontSize: 12 }}>{me.code} / {me.branch}</div>
+              <span data-rider-active-title>{nav.find(item => item.id === view)?.label}</span>
             </div>
           </button>
-          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
-                      <AssignmentNotificationSound
+          <div data-rider-header-actions style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
+            <AssignmentNotificationSound
             workerCode={session.worker_code || session.normalizedLogin}
             email={session.email}
             role={session.role}
@@ -3384,6 +3385,7 @@ function FieldPortal() {
             <div style={{ display: "grid", gap: 7, minWidth: 260 }}>
               <div style={{ color: C.sub, fontSize: 12 }}>Source</div>
               <Badge color={error ? C.red : C.green}>{error ? "sync error" : source}</Badge>
+              <div style={{ color: C.sub, fontSize: 12 }}>{me.code} / {me.branch}</div>
               <div style={{ color: C.sub, fontSize: 12 }}>Login: {session.normalizedLogin}</div>
             </div>
           </div>
@@ -3392,12 +3394,12 @@ function FieldPortal() {
         {error && <div style={{ border: `1px solid ${C.red}`, background: "rgba(248,113,113,0.12)", color: C.red, borderRadius: 16, padding: 12 }}>{error}</div>}
         {message && <div style={{ border: `1px solid ${C.green}`, background: "rgba(52,211,153,0.12)", color: C.green, borderRadius: 16, padding: 12 }}>{message}</div>}
 
-        <nav style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 4 }} className="be-scroll-x">
+        <nav data-rider-workflows aria-label="Rider workflows" style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 4 }} className="be-scroll-x">
           {nav.map((item) => {
             const Icon = item.icon;
             const active = view === item.id;
             return (
-              <button key={item.id} onClick={() => navigate(item.id)} style={buttonStyle(active ? "gold" : "ghost")}>
+              <button key={item.id} onClick={() => navigate(item.id)} aria-current={active ? "page" : undefined} style={buttonStyle(active ? "gold" : "ghost")}>
                 <Icon size={16} /> {item.label}
               </button>
             );

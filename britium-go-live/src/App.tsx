@@ -214,6 +214,7 @@ function AppShell({ children }: { children: ReactNode }) {
         </header>
         <WarehousePendingGlobalAlert />
         <main data-be-main="true" className="custom-scrollbar relative flex-1 overflow-auto">
+          <div data-scroll-screen-title aria-hidden="true"><span /></div>
           <div data-be-content="true" className="h-full min-w-0 p-4 md:p-6">
             {children}
           </div>

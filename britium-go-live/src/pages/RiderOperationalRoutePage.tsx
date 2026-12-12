@@ -121,7 +121,7 @@ export default function RiderOperationalRoutePage(){
  if(loading)return <main style={{minHeight:"100vh",background:C.bg,color:C.text,display:"grid",placeItems:"center",fontFamily:"Poppins,Inter,system-ui,sans-serif"}}><div><RefreshCw className="be-spin"/> Loading operational route…</div></main>;
  return <main style={{minHeight:"100vh",background:C.bg,color:C.text,fontFamily:"Poppins,Inter,system-ui,sans-serif",padding:16}}>
   <div style={{maxWidth:1080,margin:"0 auto",display:"grid",gap:14}}>
-   <header style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}>
+   <header data-rider-route-header style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}>
     <div><div style={{color:C.gold,fontWeight:900,letterSpacing:2}}>BRITIUM RIDER · ACTIVE WAYPLAN</div><h1 style={{margin:"6px 0"}}>Current Stop → Finish → Guided Next Stop</h1><div style={{color:C.sub}}>Complete each drop, press Finish, and the system advances to the next planned location automatically.</div></div>
     <div style={{display:"flex",gap:8}}><button style={btn()} onClick={()=>{window.location.hash="#/wall"}}><ArrowLeft size={16}/> Wall</button><button style={btn()} disabled={busy} onClick={()=>void load()}><RefreshCw size={16}/> Sync</button></div>
    </header>
