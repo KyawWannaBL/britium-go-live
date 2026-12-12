@@ -54,7 +54,14 @@ class AccountAccessDeniedError extends Error {
 
 async function loadProfile(user: User | null): Promise<UserProfile | null> {
   if (!user) return null;
-  const { data, error } = await supabase.rpc('be_login_access_profile');
+  let { data, error } = await supabase.rpc('be_login_access_profile');
+  const merchantApp = typeof document !== 'undefined' && document.documentElement.hasAttribute('data-britium-merchant-app');
+  if (!error && data?.reason === 'ACCOUNT_NOT_REGISTERED' && merchantApp &&
+      (user.app_metadata?.provider === 'google' || user.identities?.some(identity => identity.provider === 'google'))) {
+    const activation = await supabase.rpc('be_activate_google_merchant');
+    if (activation.error) throw activation.error;
+    if (activation.data === true) ({ data, error } = await supabase.rpc('be_login_access_profile'));
+  }
 
   if (error) {
     throw new Error(`Unable to verify account access: ${getErrorMessage(error)}`);

@@ -129,6 +129,31 @@ export async function requestSessionRpc<T>(
   }
 }
 
+export async function merchantGoogleAvailable(signal?: AbortSignal): Promise<boolean> {
+  if (!supabaseUrl || !supabaseAnonKey) return false;
+  const result = await fetch(`${supabaseUrl}/auth/v1/settings`, {
+    headers: { apikey: supabaseAnonKey },
+    signal,
+  });
+  if (!result.ok) return false;
+  const settings = await result.json();
+  return settings?.external?.google === true;
+}
+
+export async function createMerchantTemporaryLogin(
+  token: string, merchantCode: string, email: string, password: string
+): Promise<void> {
+  if (!token || !supabaseUrl || !supabaseAnonKey) throw new Error("Sign in again to manage merchant accounts.");
+  const result = await fetch(`${supabaseUrl}/functions/v1/be-merchant-password-activation`, {
+    method: "POST",
+    headers: { apikey: supabaseAnonKey, Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ merchant_code: merchantCode, email, password }),
+    signal: AbortSignal.timeout(20000),
+  });
+  const response = await result.json().catch(() => null);
+  if (!result.ok) throw new Error(response?.message || "Activation could not be confirmed. Refresh the account list before retrying.");
+}
+
 export default supabase;
 
 // Resolves Vite build error for connection status checks
