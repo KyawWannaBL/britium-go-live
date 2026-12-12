@@ -17,8 +17,8 @@ export default function MerchantSignupForm() {
     if (busy) return;
     const name = businessName.trim();
     const address = email.trim().toLowerCase();
-    if (name.length < 2 || !/^[a-z0-9._+%-]+@gmail[.]com$/.test(address)) {
-      setError("Enter your business name and a Gmail address.");
+    if (name.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
+      setError("Enter your business name and your registered email address.");
       return;
     }
     if (!isSupabaseConfigured) {
@@ -58,18 +58,18 @@ export default function MerchantSignupForm() {
     <h1 id="account-access-heading" className="text-2xl font-bold">Request Britium Merchant access</h1>
     {submitted ? (
       <p role="status" className="mt-4 leading-7 text-[#C7D7EE]">
-        Check your Gmail inbox and spam folder for a verification link. After you verify, Britium will review your request. If you already have an approved account, you can sign in below.
+        Check your email inbox and spam folder for a verification link. After you verify, Britium will review your request. If you already have an approved account, you can sign in below.
       </p>
     ) : (
       <>
         <p className="mt-4 leading-7 text-[#C7D7EE]">
-          Verify your Gmail address, then wait for Britium to approve access to your merchant account.
+          Verify your email address, then wait for Britium to approve access to your merchant account.
         </p>
         <form onSubmit={submit} className="mt-5 grid gap-4">
           <label className="grid gap-1 text-sm">Business name
             <input className={inputClass} autoComplete="organization" value={businessName} onChange={event => setBusinessName(event.target.value)} minLength={2} maxLength={120} required />
           </label>
-          <label className="grid gap-1 text-sm">Gmail address
+          <label className="grid gap-1 text-sm">Email address
             <input className={inputClass} type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} maxLength={254} required />
           </label>
           <label className="grid gap-1 text-sm">Create a Britium password

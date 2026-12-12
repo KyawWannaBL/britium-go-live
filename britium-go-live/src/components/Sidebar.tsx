@@ -182,6 +182,7 @@ const NAV_GROUPS: NavGroup[] = [
     links: [
       { name: "Admin / HR", path: "/admin-hr", icon: Users },
       { name: "Accounts", path: "/accounts", icon: Users },
+      { name: "Merchant Accounts", path: "/merchant-accounts", icon: Store },
       { name: "Profile", path: "/profile", icon: User },
       { name: "Audit Logs", path: "/audit-logs", icon: ClipboardList },
       { name: "Templates", path: "/templates", icon: FileSpreadsheet },

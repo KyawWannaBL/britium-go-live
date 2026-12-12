@@ -479,7 +479,7 @@ export function FinancePortalLivePage({section="overview"}:{section?:"overview"|
   const [settlementResult,setSettlementResult] = useState<{ date: string; rows: any[]; error?: string } | null>(null);
   const settlementRequest = useRef(0);
   const [settlementDate,setSettlementDate] = useState(() => new Date(Date.now()+23400000).toISOString().slice(0,10));
-  const [settlementBusy,setSettlementBusy] = useState<{ wayplan: string; action: "sign" | "clear" } | null>(null);
+  const [settlementBusy,setSettlementBusy] = useState<{ wayplan: string; action: "sign" | "clear" | "sign_and_clear" } | null>(null);
   const settlementAction = useRef(false);
   const [settlementMessage,setSettlementMessage] = useState<{ wayplan: string; date: string; text: string; error?: boolean } | null>(null);
   const [signedNames,setSignedNames] = useState<Record<string,string>>({});
@@ -509,9 +509,9 @@ export function FinancePortalLivePage({section="overview"}:{section?:"overview"|
   const currentSettlement = settlementResult?.date === settlementDate ? settlementResult : null;
   const settlements = currentSettlement?.rows ?? [];
 
-  function clearBlockers(row: any) {
+  function clearBlockers(row: any, signingFinance = false) {
     const missingSignatures = ["finance", "rider", "driver", "helper"]
-      .filter(role => row.signature_status?.[role] === false);
+      .filter(role => row.signature_status?.[role] === false && (!signingFinance || role !== "finance"));
     const messages: string[] = [];
     if (Number(row.remaining_ways) > 0) messages.push(`${row.remaining_ways} active ways remain.`);
     if (Math.abs(Number(row.variance_amount)) > 0.01) {
@@ -521,11 +521,12 @@ export function FinancePortalLivePage({section="overview"}:{section?:"overview"|
     return messages;
   }
 
-  async function updateSettlement(row: any, action: "sign" | "clear") {
+  async function updateSettlement(row: any, action: "sign" | "clear" | "sign_and_clear") {
     const wayplan = row.wayplan_id;
     const signedName = (signedNames[wayplan] || "").trim();
     if (settlementAction.current || row.status === "CLEARED") return;
-    if (action === "sign" ? !signedName : clearBlockers(row).length > 0) return;
+    if (action !== "clear" && !signedName) return;
+    if (action !== "sign" && clearBlockers(row, action === "sign_and_clear").length) return;
 
     settlementAction.current = true;
     setSettlementBusy({ wayplan, action });
@@ -533,22 +534,31 @@ export function FinancePortalLivePage({section="overview"}:{section?:"overview"|
 
     try {
       const args = { p_work_date: settlementDate, p_wayplan_id: wayplan };
-      const { data, error } = await (supabase as any).rpc(
-        action === "sign" ? "be_finance_field_settlement_sign_v1" : "be_finance_field_settlement_clear_v1",
-        action === "sign"
-          ? { ...args, p_signed_name: signedName, p_note: "Finance electronic signature" }
-          : { ...args, p_note: "End-of-day personal field settlement cleared" }
-      );
-      if (error || data?.ok !== true) {
-        const reason = error?.message || data?.error || data?.code || "The settlement request could not be completed.";
-        throw new Error(reason);
+      const settle = async (rpc: string, params: Record<string, unknown>) => {
+        const { data, error } = await (supabase as any).rpc(rpc, { ...args, ...params });
+        if (error || data?.ok !== true) {
+          throw new Error(error?.message || data?.error || data?.code || "The settlement request could not be completed.");
+        }
+        return data;
+      };
+      let data;
+      if (action !== "clear") {
+        data = await settle("be_finance_field_settlement_sign_v1", {
+          p_signed_name: signedName, p_note: "Finance electronic signature",
+        });
+      }
+      if (action !== "sign") {
+        data = await settle("be_finance_field_settlement_clear_v1", {
+          p_note: "End-of-day personal field settlement cleared",
+        });
       }
       setSettlementMessage({
         wayplan, date: settlementDate,
-        text: data.status === "CLEARED" ? "Settlement cleared." : "Finance signature recorded.",
+        text: data?.status === "CLEARED" ? "Settlement cleared." : "Finance signature recorded.",
       });
       await loadSettlements();
     } catch (error) {
+      if (action === "sign_and_clear") await loadSettlements();
       setSettlementMessage({
         wayplan, date: settlementDate, error: true,
         text: error instanceof Error ? error.message : "The settlement request failed. Refresh the row before retrying.",
@@ -666,6 +676,7 @@ export function FinancePortalLivePage({section="overview"}:{section?:"overview"|
                 <div style={{display:"flex",flexWrap:"wrap",gap:8,marginTop:12}}>
                   {!signed && !cleared && <input aria-label="Finance signer full name" disabled={!!settlementBusy} value={signedNames[r.wayplan_id]||""} onChange={(e)=>setSignedNames({...signedNames,[r.wayplan_id]:e.target.value})} placeholder="Finance signer full name" style={{...input(),flex:"1 1 180px",width:"auto",minWidth:0,boxSizing:"border-box"}} />}
                   {!cleared && <button type="button" disabled={!!settlementBusy || signed || !signedNames[r.wayplan_id]?.trim()} onClick={()=>void updateSettlement(r,"sign")} style={btn("blue")}>{activeAction === "sign" ? "Signing…" : signed ? "Finance signed" : "Finance Sign"}</button>}
+                  {!signed && !cleared && <button type="button" disabled={!!settlementBusy || !signedNames[r.wayplan_id]?.trim() || clearBlockers(r,true).length>0} onClick={()=>void updateSettlement(r,"sign_and_clear")} style={btn("gold")}>{activeAction === "sign_and_clear" ? "Signing and clearing…" : "Sign & Clear"}</button>}
                   <button type="button" disabled={!!settlementBusy || cleared || blockers.length > 0} onClick={()=>void updateSettlement(r,"clear")} style={btn(cleared?"green":"gold")}>{activeAction === "clear" ? "Clearing…" : cleared ? "Cleared" : "Clear Settlement"}</button>
                 </div>
                 {blockers.length > 0 && <p style={{margin:"8px 0 0",color:C.gold,fontSize:12}}>{blockers.join(" ")}</p>}

@@ -110,6 +110,7 @@ const safeLazy = (importPage: () => Promise<{ default: React.ComponentType }>) =
 
 const LoginPage = lazy(() => import("@/pages/Login"));
 const DashboardPage = safeLazy(() => import("@/pages/DashboardPage"));
+const MerchantAccountsPage = safeLazy(() => import("@/pages/MerchantAccountsPage"));
 const AccountsPage = safeLazy(() => import("@/pages/AccountsPage"));
 const AdminHRPage = safeLazy(() => import("@/pages/AdminHRPage"));
 const AnalyticsPage = safeLazy(() => import("@/pages/AnalyticsPage"));
@@ -279,6 +280,7 @@ function AppRoutes() {
             <Route path="/finance/merchant-settlement" element={<MerchantSettlementPage />} />
             <Route path="/finance/accounting" element={<AccountingPortalPage />} />
             <Route path="/finance/accounting-master" element={<AccountingMasterWorkspacePage />} />
+            <Route path="/merchant-accounts" element={<MerchantAccountsPage />} />
             <Route path="/accounts" element={<AccountsPage />} />
             <Route path="/admin-hr" element={<BranchDepartmentRoute module="hr"><AdminHRPage /></BranchDepartmentRoute>} />
             <Route path="/analytics" element={<AnalyticsPage />} />

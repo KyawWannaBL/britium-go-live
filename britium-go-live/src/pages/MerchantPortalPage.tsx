@@ -34,6 +34,7 @@ type ShipmentDraft = Pick<Record<string, string>, typeof shipmentFields[number][
 type Snapshot = {
   merchant_code: string;
   merchant_name: string;
+  account_name?: string;
   pickups: RecordRow[];
   shipments: RecordRow[];
   settlements: RecordRow[];
@@ -309,7 +310,7 @@ export default function MerchantPortalPage() {
         <div className="flex min-w-0 items-center gap-3">
           <img src="/merchant-portal/logo.webp" alt="" width="40" height="40" className="shrink-0 rounded-lg bg-white" />
           <div className="min-w-0"><p className="merchant-brand"><span>BRITIUM</span> EXPRESS</p>
-            <p className="merchant-subline">{label("Merchant Portal")} · {snapshot.merchant_name} ({snapshot.merchant_code})</p></div>
+            <p className="merchant-subline">{label("Merchant Portal")} · {snapshot.account_name || snapshot.merchant_name}</p></div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex gap-1" role="group" aria-label={label("Language")}>
@@ -342,6 +343,7 @@ export default function MerchantPortalPage() {
           <ProfilePanel title={lang === "my" ? "လုပ်ငန်း အချက်အလက်" : "Business profile"} fields={[
             [lang === "my" ? "ကုန်သည်ကုဒ်" : "Merchant code", snapshot.merchant_code],
             [lang === "my" ? "လုပ်ငန်းအမည်" : "Business name", snapshot.merchant_name],
+            [lang === "my" ? "အကောင့်အမည်" : "Account name", snapshot.account_name || snapshot.merchant_name],
             [lang === "my" ? "အကောင့် အီးမေးလ်" : "Account email", user?.email],
           ]} />
         </section>}

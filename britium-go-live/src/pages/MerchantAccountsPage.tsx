@@ -1,0 +1,190 @@
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import MerchantCodPolicy from "@/components/accounts/MerchantCodPolicy";
+import { supabase } from "@/lib/supabase";
+import { useLanguage } from "@/contexts/LanguageContext";
+
+type Access = { allowed: boolean; superadmin: boolean };
+type Login = { merchant_code: string; display_label: string; email: string | null; state: string | null };
+type Audit = { actor_email: string; action: string; resource_id: string; created_at: string; details: Record<string, string> };
+type Permission = { subject_type: string; subject: string; allowed: boolean };
+type Staff = { auth_user_id: string; full_name: string; email: string };
+
+const field = "min-h-10 rounded-lg border border-slate-500 bg-slate-950 px-3 py-2 text-slate-100";
+const button = "rounded-lg border border-slate-500 px-3 py-2 text-sm font-semibold hover:bg-slate-700 disabled:opacity-50";
+const section = "rounded-xl border border-slate-700 bg-slate-900 p-4";
+const primary = "rounded-lg bg-amber-400 px-3 py-2 font-bold text-slate-950 disabled:opacity-50";
+
+async function call<T>(action: string, payload: Record<string, string> = {}): Promise<T> {
+  const { data, error } = await supabase.rpc("be_manage_merchant_logins", { p_action: action, p_payload: payload });
+  if (error) throw new Error(error.message);
+  return data as T;
+}
+
+export default function MerchantAccountsPage() {
+  const { t } = useLanguage();
+  const [access, setAccess] = useState<Access>();
+  const [rows, setRows] = useState<Login[]>([]);
+  const [audit, setAudit] = useState<Audit[]>([]);
+  const [permissions, setPermissions] = useState<Permission[]>([]);
+  const [staff, setStaff] = useState<Staff[]>([]);
+  const [staffSearch, setStaffSearch] = useState("");
+  const [search, setSearch] = useState("");
+  const [code, setCode] = useState(() => new URLSearchParams(window.location.search).get("merchant") || "");
+  const [email, setEmail] = useState("");
+  const [scope, setScope] = useState("role");
+  const [subject, setSubject] = useState("operations-manager");
+  const [setting, setSetting] = useState("REVOKE");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const refresh = useCallback(async () => {
+    const current = await call<Access>("access");
+    setAccess(current);
+    if (!current.allowed) {
+      setRows([]);
+      return;
+    }
+    const [logins, history, overrides] = await Promise.all([
+      call<Login[]>("list"),
+      current.superadmin ? call<Audit[]>("audit") : Promise.resolve([]),
+      current.superadmin ? call<Permission[]>("permissions") : Promise.resolve([]),
+    ]);
+    setRows(logins);
+    setAudit(history);
+    setPermissions(overrides);
+  }, []);
+
+  useEffect(() => { void refresh().catch(problem => setError(problem.message)); }, [refresh]);
+  useEffect(() => {
+    if (!access?.superadmin || scope !== "person") return;
+    let current = true;
+    const timer = window.setTimeout(() => {
+      void call<Staff[]>("staff", { search: staffSearch }).then(next => {
+        if (current) setStaff(next);
+      }).catch(problem => { if (current) setError(problem.message); });
+    }, 250);
+    return () => { current = false; window.clearTimeout(timer); };
+  }, [access?.superadmin, scope, staffSearch]);
+
+  async function mutate(action: string, payload: Record<string, string>) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await call(action, payload);
+      if (action === "authorize") setEmail("");
+      setNotice(t("Saved.", "သိမ်းပြီးပါပြီ။"));
+      await refresh();
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : String(problem));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const merchants = [...new Map(rows.map(row => [row.merchant_code, row])).values()];
+  const filtered = rows.filter(row => row.email &&
+    [row.merchant_code, row.display_label, row.email].join(" ").toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+
+  function submitEmail(event: FormEvent) {
+    event.preventDefault();
+    void mutate("authorize", { merchant_code: code, email });
+  }
+
+  return <main className="mx-auto max-w-6xl space-y-5 px-2 pb-10 text-slate-100">
+    <h1 className="text-2xl font-bold">{t("Merchant Accounts", "ကုန်သည်အကောင့်များ")}</h1>
+    {error && <p role="alert" className="text-rose-300">{error}</p>}
+    {notice && <p role="status" className="text-emerald-300">{notice}</p>}
+    {access && !access.allowed && <p>{t("You don’t have permission to manage merchant accounts.", "ကုန်သည်အကောင့် စီမံခန့်ခွဲခွင့် မရှိပါ။")}</p>}
+    {!access && !error && <p role="status">{t("Checking account permissions…", "စီမံခန့်ခွဲခွင့် စစ်ဆေးနေပါသည်။")}</p>}
+    {access?.allowed && <>
+      <form className={section + " space-y-3"} onSubmit={submitEmail}>
+        <h2 className="font-semibold">{t("Authorize a login email", "ဝင်ရောက်မည့် အီးမေးလ် ခွင့်ပြုရန်")}</h2>
+        <p className="text-sm text-slate-300">{t("Choose the registered merchant and enter the email they supplied. Approve the signup after they verify their inbox. To change an email, approve the replacement and remove the old email.", "မှတ်ပုံတင်ထားသော ကုန်သည်နှင့် ပေးထားသည့် အီးမေးလ်ကို ရွေးပါ။ အီးမေးလ်အတည်ပြုပြီးမှ ဝင်ရောက်ခွင့် ပေးပါ။ လိပ်စာပြောင်းရန် အသစ်ကို ခွင့်ပြုပြီး အဟောင်းကို ပယ်ဖျက်ပါ။")}</p>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="grid gap-1 text-sm">{t("Registered merchant", "မှတ်ပုံတင် ကုန်သည်")}
+            <select className={field} value={code} onChange={event => setCode(event.target.value)} required>
+              <option value="">{t("Select…", "ရွေးချယ်ပါ")}</option>
+              {merchants.map(row => <option key={row.merchant_code} value={row.merchant_code}>{row.display_label} ({row.merchant_code})</option>)}
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm">{t("Login email", "ဝင်ရောက်မည့် အီးမေးလ်")}
+            <input className={field} type="email" value={email} onChange={event => setEmail(event.target.value)} maxLength={254} required />
+          </label>
+          <button className={primary} disabled={busy}>{t("Authorize email", "အီးမေးလ် ခွင့်ပြုရန်")}</button>
+        </div>
+      </form>
+      {merchants.some(merchant => merchant.merchant_code === code) && <MerchantCodPolicy key={code} merchantCode={code} />}
+      <section className={section + " space-y-3"}>
+        <label className="grid max-w-sm gap-1 text-sm">{t("Search merchant or email", "ကုန်သည် သို့မဟုတ် အီးမေးလ် ရှာရန်")}
+          <input className={field} value={search} onChange={event => setSearch(event.target.value)} />
+        </label>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead><tr>{[t("Account name", "အကောင့်အမည်"), t("Email", "အီးမေးလ်"), t("Status", "အခြေအနေ"), t("Action", "လုပ်ဆောင်ချက်")].map(label => <th key={label} className="p-2">{label}</th>)}</tr></thead>
+            <tbody>{filtered.map(row => <tr className="border-t border-slate-700" key={row.merchant_code + row.email}>
+              <td className="p-2">{row.display_label}</td><td className="p-2">{row.email}</td><td className="p-2">{row.state}</td>
+              <td className="flex flex-wrap gap-2 p-2">
+                {row.state === "VERIFIED" && <button disabled={busy} className={primary} onClick={() => void mutate("approve", { merchant_code: row.merchant_code, email: row.email! })}>{t("Approve", "အတည်ပြုရန်")}</button>}
+                {row.state === "REMOVED"
+                  ? <button disabled={busy} className={button} onClick={() => void mutate("restore", { merchant_code: row.merchant_code, email: row.email! })}>{t("Restore", "ပြန်လည်ခွင့်ပြုရန်")}</button>
+                  : <button disabled={busy} className={button} onClick={() => {
+                    if (window.confirm(t("Remove sign-in access for this email?", "ဤအီးမေးလ်ဖြင့် ဝင်ရောက်ခွင့်ကို ပယ်ဖျက်မည်လား။"))) void mutate("remove", { merchant_code: row.merchant_code, email: row.email! });
+                  }}>{t("Remove access", "ဝင်ရောက်ခွင့် ပယ်ဖျက်ရန်")}</button>}
+              </td>
+            </tr>)}</tbody>
+          </table>
+          {!filtered.length && <p className="p-2 text-slate-300">{t("No matching logins.", "ကိုက်ညီသော အကောင့် မတွေ့ပါ။")}</p>}
+        </div>
+      </section>
+      {access.superadmin && <>
+        <form className={section + " space-y-3"} onSubmit={event => {
+          event.preventDefault();
+          void mutate("permission", { scope, subject, setting });
+        }}>
+          <h2 className="font-semibold">{t("Management permissions", "စီမံခန့်ခွဲခွင့်များ")}</h2>
+          <p className="text-sm text-slate-300">{t("A person’s setting takes priority over their role. Default removes the override.", "လူတစ်ဦးချင်း သတ်မှတ်ချက်က ရာထူးသတ်မှတ်ချက်ထက် အရင်သက်ရောက်ပါသည်။ Default ဖြင့် မူလသတ်မှတ်ချက် ပြန်သုံးနိုင်ပါသည်။")}</p>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="grid gap-1 text-sm">{t("Apply to", "သက်ရောက်မည့်အုပ်စု")}
+              <select className={field} value={scope} onChange={event => {
+                setScope(event.target.value);
+                setSubject(event.target.value === "role" ? "operations-manager" : "");
+              }}><option value="role">{t("Role", "ရာထူး")}</option><option value="person">{t("Person", "လူတစ်ဦး")}</option></select>
+            </label>
+            {scope === "role" ? <label className="grid gap-1 text-sm">{t("Staff role", "ဝန်ထမ်းရာထူး")}
+              <input className={field} list="merchant-management-roles" value={subject} onChange={event => setSubject(event.target.value)} required />
+              <datalist id="merchant-management-roles">{["operations-manager", "marketing", "customer-service", "admin", "business-development-manager", "branch-office-manager"].map(role => <option key={role} value={role} />)}</datalist>
+            </label> : <>
+              <label className="grid gap-1 text-sm">{t("Find staff", "ဝန်ထမ်း ရှာရန်")}
+                <input className={field} value={staffSearch} onChange={event => setStaffSearch(event.target.value)} />
+              </label>
+              <label className="grid gap-1 text-sm">{t("Staff account", "ဝန်ထမ်းအကောင့်")}
+                <select className={field} value={subject} onChange={event => setSubject(event.target.value)} required>
+                  <option value="">{t("Select…", "ရွေးချယ်ပါ")}</option>
+                  {staff.map(person => <option key={person.auth_user_id} value={person.auth_user_id}>{person.full_name} ({person.email})</option>)}
+                </select>
+              </label>
+            </>}
+            <label className="grid gap-1 text-sm">{t("Setting", "သတ်မှတ်ချက်")}
+              <select className={field} value={setting} onChange={event => setSetting(event.target.value)}>
+                <option value="REVOKE">{t("Revoke", "ရုပ်သိမ်းရန်")}</option><option value="ALLOW">{t("Allow", "ခွင့်ပြုရန်")}</option><option value="DEFAULT">{t("Default", "မူလအတိုင်း")}</option>
+              </select>
+            </label>
+            <button className={primary} disabled={busy}>{t("Save permission", "ခွင့်ပြုချက် သိမ်းရန်")}</button>
+          </div>
+          {permissions.length > 0 && <details className="text-sm text-slate-300"><summary>{t("Current overrides", "လက်ရှိ သတ်မှတ်ချက်များ")}</summary>
+            <ul className="space-y-1 break-all pt-2">{permissions.map(item => <li key={item.subject_type + item.subject}>{item.subject_type} · {item.subject} · {item.allowed ? "ALLOW" : "REVOKE"}</li>)}</ul>
+          </details>}
+        </form>
+        <section className={section + " space-y-2"}>
+          <h2 className="font-semibold">{t("Recent audit history", "လတ်တလော လုပ်ဆောင်မှုမှတ်တမ်း")}</h2>
+          <ul className="divide-y divide-slate-700 text-sm">{audit.map(item => <li key={item.created_at + item.resource_id + item.action} className="py-2">
+            <div>{item.action} · {item.details.email || item.resource_id}</div>
+            <div className="text-slate-300">{item.actor_email} · {new Date(item.created_at).toLocaleString("en-GB", { timeZone: "Asia/Yangon" })}</div>
+          </li>)}</ul>
+        </section>
+      </>}
+    </>}
+  </main>;
+}
