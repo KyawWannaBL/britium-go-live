@@ -356,7 +356,8 @@ test('registration grid opens the exact cross-pickup parcel and shares recipient
   await open('WAY-B-2');
   assert.equal(button('WAY-B-2').props['aria-current'],'true');
   assert.equal(formName().props.value,'Recipient B');
-  assert.equal(pickupSelector().props.value,'');
+  assert.equal(pickupSelector().props.value,'B');
+  assert.ok(pickupSelector().findAllByType('option').some(option=>option.props.value==='B'));
   const originalMerchant=()=>form().findAllByType('select').find(node=>
    node.findAllByType('option').some(option=>option.props.value==='GSK'));
   assert.equal(originalMerchant().props.value,'');

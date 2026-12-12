@@ -975,7 +975,7 @@ function OriginalMerchantField({ row, onSelect, disabled }: {
   </div>;
 }
 
-const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup, updateRow, calculate, save, saveAndNext, saveDraft, validateInput, skip, busy, reviewPhoto, togglePhotoWaiver, lookupPhoneHistory, deleteRegistration, tariffOptions, providerOptions, handoffOptions, handoffError, streets, tierAccess, locationReloadToken, photoRequired = true, fullMode = false, selectedPaymentType = "COD", onMapFocusChange }: any) {
+const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup, updateRow, calculate, save, saveAndNext, saveDraft, validateInput, skip, busy, reviewPhoto, togglePhotoWaiver, lookupPhoneHistory, deleteRegistration, discardDraft, tariffOptions, providerOptions, handoffOptions, handoffError, streets, tierAccess, locationReloadToken, photoRequired = true, fullMode = false, selectedPaymentType = "COD", onMapFocusChange }: any) {
   const [deleteOpen,setDeleteOpen]=useState(false);
   const [deleteReason,setDeleteReason]=useState("");
   useEffect(()=>{setDeleteOpen(false);setDeleteReason("")},[row.pickup_id,row.parcel_sequence]);
@@ -1533,11 +1533,11 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
           onSelect={(sourceMerchantCode,sourceMerchantName)=>updateRow(index,{sourceMerchantCode,sourceMerchantName})}/>}
         {fullMode?<div data-operator-workflow-v86="true" className="mb-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
           <button type="button" data-address-action onClick={()=>validateInput(index)} disabled={busy || row.checking || row.calculating} className="rounded-lg border border-[#6b5d3d] bg-[#efe9db] px-3 py-2 text-[10px] font-black text-[#2b2416] disabled:opacity-50">CHECK INPUT</button>
-          <button type="button" data-address-action onClick={()=>void saveDraft(index)} disabled={busy || row.checking || row.calculating || row.saved} className="rounded-lg border border-[#6b5d3d] bg-[#efe9db] px-3 py-2 text-[10px] font-black text-[#2b2416] disabled:opacity-50">SAVE DRAFT</button>
+          <button type="button" data-address-action onClick={()=>void saveDraft(index)} disabled={busy || row.checking || row.calculating || row.registrationExists} className="rounded-lg border border-[#6b5d3d] bg-[#efe9db] px-3 py-2 text-[10px] font-black text-[#2b2416] disabled:opacity-50">SAVE DRAFT</button>
           <button type="button" onClick={()=>void lookupPhoneHistory(index,row.recipient_phone)} disabled={busy || text(row.recipient_phone).replace(/\D/g,"").length<6 || row.historyLookupStatus==="CHECKING"} className="rounded-lg border border-[#6b5d3d] bg-[#efe9db] px-3 py-2 text-[10px] font-black text-[#2b2416] disabled:opacity-50">CHECK MOBILE HISTORY</button>
         </div>:null}
         <div className={`grid grid-cols-1 gap-2 ${fullMode?"sm:grid-cols-4":"sm:grid-cols-[auto_1fr_1.2fr]"}`}>
-          <button type="button" onClick={() => skip(index)} disabled={busy || row.checking || row.calculating || row.saved} className={`rounded-lg border px-3 py-2.5 text-[10px] font-black disabled:opacity-50 ${fullMode?"border-amber-600/50 bg-amber-100 text-amber-900":"border-amber-300/40 text-amber-200"}`}>{row.skipped ? "RESUME" : "PENDING / SKIP"}</button>
+          <button type="button" onClick={() => skip(index)} disabled={busy || row.checking || row.calculating || row.registrationExists} className={`rounded-lg border px-3 py-2.5 text-[10px] font-black disabled:opacity-50 ${fullMode?"border-amber-600/50 bg-amber-100 text-amber-900":"border-amber-300/40 text-amber-200"}`}>{row.skipped ? "RESUME" : "PENDING / SKIP"}</button>
           <button type="button" data-address-action onClick={() => calculate(index)} disabled={busy || row.calculating || row.skipped} className={`inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-[11px] font-black disabled:opacity-50 ${fullMode?"border-sky-500 bg-sky-100 text-sky-900":"border-[#3aa7de]/50 bg-[#12314a] text-[#8fd3ff]"}`}>
             {row.calculating ? <Loader2 size={14} className="animate-spin" /> : <Calculator size={14}/>} CALCULATE
           </button>
@@ -1554,7 +1554,10 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
             <label className="block text-xs text-white">Deletion reason<input value={deleteReason} onChange={event=>setDeleteReason(event.target.value)} placeholder="Why is this registration being deleted?" className="mt-1 min-h-11 w-full rounded-lg border border-rose-400 bg-white px-3 text-black"/></label>
             <div className="flex flex-wrap gap-2"><button type="button" disabled={busy||row.checking||deleteReason.trim().length<3} onClick={()=>void deleteRegistration(index,deleteReason)} className="min-h-11 rounded-lg bg-rose-600 px-4 text-xs font-bold text-white disabled:opacity-40">Confirm deletion</button><button type="button" disabled={row.checking} onClick={()=>setDeleteOpen(false)} className="min-h-11 rounded-lg border border-[#31506a] px-4 text-xs text-white">Cancel deletion</button></div>
           </div>}
-        </div>:null}
+        </div>:discardDraft&&(row.skipped||row.importedFromOs||row.recipient_name||row.recipient_phone||row.delivery_address)?(
+          <button type="button" disabled={busy||row.checking||row.calculating} onClick={()=>void discardDraft(index)}
+            className="mt-3 min-h-11 rounded-lg border border-rose-400 px-3 text-xs font-bold text-rose-100 disabled:opacity-40">Discard draft</button>
+        ):null}
         {!photoReady || !locationReady ? <div className={`mt-2 text-[9px] ${fullMode?"text-amber-900":"text-amber-200"}`}>
           {!photoReady?"Photo verification is still required. ":""}{!locationReady?"Location review is still required before Wayplan / dispatch; Data Entry save and waybill creation can proceed.":""}
         </div>:null}
@@ -2057,7 +2060,7 @@ export default function DataEntryFinancialV2Page() {
     try{
       if(!pickups.some(pickup=>pickup.pickup_id===row.pickup_id)){
         const result=await (supabase as any).from("be_portal_pickup_requests")
-          .select("pickup_id,merchant_id,merchant_code,merchant_name,pickup_township,pickup_city,expected_parcels,parcel_count,pickup_date,created_at,pickup_status,workflow_stage,payment_method")
+          .select("pickup_id,merchant_id,merchant_code,merchant_name,pickup_township,pickup_city,expected_parcels,parcel_count,verified_parcels,registered_parcel_count,pickup_date,created_at,pickup_status,workflow_stage,payment_method")
           .eq("pickup_id",row.pickup_id).maybeSingle();
         if(result.error)throw result.error;
         const pickup=normalizePickup(result.data&&{...result.data,township:result.data.pickup_township,city:result.data.pickup_city});
@@ -2199,9 +2202,10 @@ export default function DataEntryFinancialV2Page() {
     }
   },[lookupRecipient,rows,selectedPickup?.township,tariffOptions]);
 
-  const rowActionsRef=useRef({calculateRow,saveRow,saveAndNextRow,saveDraftRow,validateInputRow,reviewPhoto,togglePhotoWaiver,toggleSkip,deleteRegistration});
-  useLayoutEffect(()=>{rowActionsRef.current={calculateRow,saveRow,saveAndNextRow,saveDraftRow,validateInputRow,reviewPhoto,togglePhotoWaiver,toggleSkip,deleteRegistration};});
+  const rowActionsRef=useRef({calculateRow,saveRow,saveAndNextRow,saveDraftRow,validateInputRow,reviewPhoto,togglePhotoWaiver,toggleSkip,deleteRegistration,discardDraft});
+  useLayoutEffect(()=>{rowActionsRef.current={calculateRow,saveRow,saveAndNextRow,saveDraftRow,validateInputRow,reviewPhoto,togglePhotoWaiver,toggleSkip,deleteRegistration,discardDraft};});
   const deleteEditorRegistration=useCallback((...args:any[])=>rowActionsRef.current.deleteRegistration(...args),[]);
+  const discardEditorDraft=useCallback((index:number)=>rowActionsRef.current.discardDraft(index),[]);
   const calculateEditorRow=useCallback((...args:any[])=>rowActionsRef.current.calculateRow(...args),[]);
   const skipEditorRow=useCallback((index:number)=>rowActionsRef.current.toggleSkip(index),[]);
   const saveEditorRow=useCallback((...args:any[])=>rowActionsRef.current.saveRow(...args),[]);
@@ -2527,9 +2531,40 @@ export default function DataEntryFinancialV2Page() {
     finally{registrationMutations.current.delete(key);}
   }
 
+  async function discardDraft(index:number){
+    const row=rows[index];
+    if(!row||!selectedPickup||row.pickup_id!==selectedPickup.pickup_id||row.registrationExists||row.checking)return;
+    if(!window.confirm(`Discard the draft for parcel ${row.parcel_sequence} from ${selectedPickup.merchant_name||selectedPickup.merchant_id}? Pickup evidence will be retained.`))return;
+    updateRow(index,{checking:true,message:""});
+    const replaceDraft=(candidate:ParcelRow,replacement:Partial<ParcelRow>)=>
+      candidate.pickup_id===row.pickup_id&&candidate.parcel_sequence===row.parcel_sequence
+        ? {...candidate,...replacement} : candidate;
+    try{
+      const {error}=await supabase.rpc("be_data_entry_discard_draft",{p_pickup_id:row.pickup_id,p_sequence:row.parcel_sequence});
+      if(error)throw error;
+      workspaceLoadRevision.current++;
+      setLoadingRows(false);
+      const reset=parcelRowFromProof(selectedPickup,tierAccess,{},row.parcel_sequence);
+      setRows(current=>current.map(candidate=>replaceDraft(candidate,{
+        ...reset,
+        proof_ref:candidate.proof_ref,proof_url:candidate.proof_url,photo_status:candidate.photo_status,
+        photoReviewed:candidate.photoReviewed,photoReviewStatus:candidate.photoReviewStatus,
+        photoRejectionNote:candidate.photoRejectionNote,photoRejectionReason:candidate.photoRejectionReason,
+        photoTemporaryWaiver:candidate.photoTemporaryWaiver,photoTemporaryWaiverReason:candidate.photoTemporaryWaiverReason,
+        weight_kg:candidate.evidenceWeightKg??"",evidenceWeightKg:candidate.evidenceWeightKg,skipped:false,
+        sourceWayId:"",collectionPricing:undefined,locationCandidate:null,addressParts:undefined,
+        historyAutoFilled:undefined,historyLookupStatus:"IDLE",calculationFailed:false,
+        message:"Draft discarded. The pickup slot is available for re-entry.",
+      })));
+      void loadStaffProgress(progressDate);
+    }catch(error:any){
+      setRows(current=>current.map(candidate=>replaceDraft(candidate,{checking:false,message:error?.message||"Unable to discard the draft."})));
+    }
+  }
+
   async function toggleSkip(index:number){
     const row=rows[index];
-    if(!row || row.saved || row.checking || bulkSaving || bulkCalculating) return;
+    if(!row || row.registrationExists || row.checking || bulkSaving || bulkCalculating) return;
     const skipped=!row.skipped;
     updateRow(index,{checking:true});
     try{
@@ -2672,7 +2707,9 @@ export default function DataEntryFinancialV2Page() {
   async function registrationSavePayload(row:ParcelRow,pickup:Pickup) {
     const pricingRow=rowWithAutomaticCharge(row,tariffOptions);
     const inputs=pricingRow.collectionPricing;
-    if(!inputs||!hasRegistrationCollectionInputs(inputs)) return payload(pricingRow,pickup);
+    if(row.registrationExists&&!row.registrationVersion) throw new Error("Refresh the registration before saving changes.");
+    const registrationVersion=row.registrationExists?{expected_registration_updated_at:row.registrationVersion}:{};
+    if(!inputs||!hasRegistrationCollectionInputs(inputs)) return {...payload(pricingRow,pickup),...registrationVersion};
     const {input,result,validationRow,details}=await resolveRegistrationQuote(pricingRow,pickup);
     if(!result.ok) throw new Error(envelopeMessage(result)||"The collection calculation failed.");
     const mismatch=receiverQuoteMismatch(validationRow,result.data);
@@ -2682,7 +2719,7 @@ export default function DataEntryFinancialV2Page() {
     const confirmedBase = inputs.usePublishedBase && input.delivery_charges == null
       && !isExact(validationRow.amount_entry_type) && validationRow.delivery_charges !== ""
       ? {delivery_charges:validationRow.delivery_charges} : {};
-    return {...input,...confirmedBase,remarks:writeRegistrationPricingAudit(row.remarks,{
+    return {...input,...confirmedBase,...registrationVersion,remarks:writeRegistrationPricingAudit(row.remarks,{
       inputs,amountType:row.amount_entry_type,item:row.item_price,delivery:row.delivery_charges,
       exact:row.merchant_stated_total_amount,legacyCbm:row.cbm_surcharge,details,
     })};
@@ -2837,7 +2874,7 @@ export default function DataEntryFinancialV2Page() {
 
   async function saveDraftRow(index:number){
     const row=rows[index];
-    if(!row || row.saved || row.checking) return false;
+    if(!row || row.registrationExists || row.checking) return false;
     updateRow(index,{checking:true,message:"Saving draft…"});
     try{
       const {data,error}=await supabase.auth.getUser();
@@ -3444,7 +3481,7 @@ export default function DataEntryFinancialV2Page() {
   }
 
   async function addRegistrations(){
-    if(!selectedPickup || addingRegistration) return;
+    if(!selectedPickup || addingRegistration || rowsPickupId!==selectedPickup.pickup_id) return;
     const count=Math.trunc(Number(additionalCount));
     const reason=additionalReason.trim();
     if(!Number.isInteger(count) || count<1 || count>50){
@@ -3471,12 +3508,16 @@ export default function DataEntryFinancialV2Page() {
       const newAuthorized=positiveInt(result.authorized_parcels);
       setPickups((current)=>current.map((pickup)=>pickup.pickup_id===selectedPickup.pickup_id?{...pickup,verified_parcels:newAuthorized}:pickup));
       setRows((current)=>{
+        if(current.some(row=>row.pickup_id!==selectedPickup.pickup_id)) return current;
         const existing=new Set(current.map((row)=>row.parcel_sequence));
         const additions=sequences.filter((sequence:number)=>!existing.has(sequence)).map((sequence:number)=>parcelRowFromProof(
           {...selectedPickup,verified_parcels:newAuthorized},tierAccess,{},sequence
         ));
         return [...current,...additions].sort((a,b)=>a.parcel_sequence-b.parcel_sequence);
       });
+      const firstIndex=rows.filter(row=>row.parcel_sequence<sequences[0]).length;
+      setPageIndex(firstIndex);
+      setToolDrawer(null);
       setAdditionalReason("");
       setAdditionalCount(1);
       setBulkMessage(`Authorized ${sequences.length} merchant-added registration(s): parcel ${sequences.join(", ")}.`);
@@ -4382,6 +4423,7 @@ export default function DataEntryFinancialV2Page() {
             reviewPhoto={reviewEditorPhoto}
             togglePhotoWaiver={toggleEditorPhotoWaiver}
             deleteRegistration={deleteEditorRegistration}
+            discardDraft={discardEditorDraft}
             lookupPhoneHistory={lookupPhoneHistory}
             tariffOptions={tariffOptions}
             providerOptions={providerOptions}
@@ -4409,7 +4451,7 @@ export default function DataEntryFinancialV2Page() {
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-white"><label htmlFor="all-merchant-grid-date">Registration day (Myanmar)</label><input id="all-merchant-grid-date" type="date" className="rounded border border-[#31506a] bg-white px-2 py-1 text-black" value={dailyGridDate} onChange={e=>setDailyGridDate(e.target.value)}/><button type="button" onClick={()=>{void refreshDailyGrid();setEvidenceReloadToken(token=>token+1);}} className="rounded border border-cyan-400/40 px-3 py-1 text-cyan-100">Refresh all merchants</button>{dailyGridBusy?<span>Loading…</span>:null}{dailyGridError?<span className="text-rose-300">{dailyGridError}</span>:null}</div>
             {!fullRegistration?<div className="mt-3 flex flex-wrap items-center gap-2">
-              <input className={`${inputClass} min-w-[220px] flex-1`} value={gridSearch} onChange={(event)=>setGridSearch(event.target.value)} placeholder="Search Way ID, recipient, phone, township, address…"/>
+              <input className={`${inputClass} min-w-[220px] flex-1`} value={gridSearch} onChange={(event)=>setGridSearch(event.target.value)} placeholder="Search merchant, Way ID, recipient, phone or address…"/>
               {(["ALL","REGISTERED","PENDING"] as const).map((filter)=><button key={filter} type="button" onClick={()=>setGridFilter(filter)} className={`rounded-lg border px-3 py-2 text-[10px] font-black ${gridFilter===filter?"border-[#f6b84b] bg-[#f6b84b]/15 text-[#ffd36f]":"border-[#31506a] bg-[#071b2b] text-[#9cc2d9]"}`}>{filter}{filter==="REGISTERED"?` (${registeredRowCount})`:filter==="PENDING"?` (${(activeWorkspace?rows.filter(row=>!row.saved).length:0)})`:""}</button>)}
             </div>:null}
           </div>
@@ -4468,7 +4510,7 @@ export default function DataEntryFinancialV2Page() {
                     <td className="whitespace-nowrap px-3 py-2 text-right">{money(row.item_price)}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right">{money(row.delivery_charges)}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right">{row.weight_kg===""?"—":Number(row.weight_kg).toLocaleString("en-US")}</td>
-                    {!fullRegistration?<><td className="whitespace-nowrap px-3 py-2 text-right">{surcharge?money(surcharge):"—"}</td><td className="whitespace-nowrap px-3 py-2 text-right font-black text-slate-900">{money(finalCod)}</td><td className="px-3 py-2"><span className={`rounded-full border px-2 py-1 text-[9px] font-black ${row.saved?"border-emerald-300 bg-emerald-100 text-emerald-800":row.skipped?"border-amber-300 bg-amber-100 text-amber-800":"border-slate-300 bg-slate-100 text-slate-700"}`}>{status}</span></td><td className="px-3 py-2"><button type="button" onClick={event=>{event.stopPropagation();void openRegistrationRow(row,index);}} disabled={gridSwitchBusy} className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 font-black text-sky-800">{selected?(row.waybillPublished?"VIEWING":"EDITING"):"OPEN IN FORM"}</button></td></>:null}
+                    {!fullRegistration?<><td className="whitespace-nowrap px-3 py-2 text-right">{surcharge?money(surcharge):"—"}</td><td className="whitespace-nowrap px-3 py-2 text-right font-black text-slate-900">{money(finalCod)}</td><td className="px-3 py-2"><span className={`rounded-full border px-2 py-1 text-[9px] font-black ${row.saved?"border-emerald-300 bg-emerald-100 text-emerald-800":row.skipped?"border-amber-300 bg-amber-100 text-amber-800":"border-slate-300 bg-slate-100 text-slate-700"}`}>{status}</span></td><td className="px-3 py-2"><button type="button" onClick={event=>{event.stopPropagation();void openRegistrationRow(row,index);}} disabled={gridSwitchBusy} className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 font-black text-sky-800">{selected?(row.waybillPublished?"VIEWING":"EDITING"):row.saved?"OPEN REGISTRATION":"OPEN DRAFT"}</button></td></>:null}
                   </tr>;
                 })}
                 {!registrationGridRows.length?<tr><td colSpan={fullRegistration?10:14} className="px-4 py-10 text-center text-sm font-semibold text-slate-500">No registration rows match the current search/filter.</td></tr>:null}
@@ -4658,10 +4700,13 @@ export default function DataEntryFinancialV2Page() {
             <div className="min-w-[320px] flex-1">
               <div className={labelClass}>စစ်ဆေးပြီး Pickup ကို ရွေးချယ်ရန်</div>
               <select data-pickup-review-select="true" className={inputClass}
-                value={bulkUploadSelected || recentPickups.some(p=>p.pickup_id===selectedPickupId) ? selectedPickupId : ""}
+                value={bulkUploadSelected || selectedPickup ? selectedPickupId : ""}
+                disabled={gridSwitchBusy}
                 onChange={(e)=>setSelectedPickupId(e.target.value)}>
                 <option value="" disabled hidden>Select a pickup from the last 3 days</option>
                 <option value={BULK_UPLOAD_PICKUP_ID}>Bulk upload · Way ID + Merchant Name</option>
+                {selectedPickup&&!recentPickups.some(p=>p.pickup_id===selectedPickupId)&&
+                  <option value={selectedPickupId}>{selectedPickupId} · {selectedPickup.merchant_name||selectedPickup.merchant_id}</option>}
                 {recentPickups.map(p=>{
                   const authorized=authorizedParcelCount(p);
                   const registered=positiveInt(p.registered_parcels);
@@ -4671,6 +4716,9 @@ export default function DataEntryFinancialV2Page() {
               </select>
             </div>
             <button type="button" onClick={()=>void loadStartup()} className="inline-flex items-center gap-2 rounded-lg border border-[#3aa7de]/40 bg-[#12314a] px-4 py-2.5 text-[11px] font-black text-[#8fd3ff]"><RefreshCw size={14}/>ပြန်ဖတ်ရန်</button>
+            <button type="button" onClick={()=>{setAdditionalReason("");setAdditionalCount(1);setToolDrawer("CONTRACT");}}
+              disabled={!selectedPickup||!activeWorkspace||gridSwitchBusy}
+              className="inline-flex items-center gap-2 rounded-lg bg-cyan-400 px-4 py-2.5 text-[11px] font-black text-[#04111e] disabled:opacity-50"><Plus size={14}/>ADD PARCEL</button>
             <button type="button" data-address-action onClick={()=>void calculateAll()} disabled={!rows.length || bulkCalculating || bulkSaving || waybillBusy} className="inline-flex items-center gap-2 rounded-lg border border-[#34d399]/40 bg-[#0d3b32] px-4 py-2.5 text-[11px] font-black text-[#68e8bd] disabled:opacity-50">{bulkCalculating?<Loader2 size={14} className="animate-spin"/>:<Calculator size={14}/>}CALCULATE ALL</button>
             <button type="button" onClick={downloadUnresolvedRows} disabled={!rows.length||bulkCalculating||bulkSaving} className="rounded-lg border border-amber-300/40 px-3 py-2 text-[11px] font-black text-amber-100 disabled:opacity-50">DOWNLOAD UNRESOLVED ROWS</button>
             <button type="button" onClick={()=>void skipPendingClarificationAll()} disabled={!pendingClarificationRows.length||bulkCalculating||bulkSaving||locationReviewBusy||waybillBusy} className="rounded-lg border border-amber-300/50 bg-amber-400/10 px-3 py-2 text-[11px] font-black text-amber-100 disabled:opacity-40">SKIP PENDING CLARIFICATION FOR ALL ({pendingClarificationRows.length})</button>
@@ -4704,7 +4752,7 @@ export default function DataEntryFinancialV2Page() {
             {toolDrawer==="CONTRACT"?<div className="space-y-3">{selectedPickup?.merchant_id?<CorporateDataEntryBinding key={selectedPickup.pickup_id} merchantCode={selectedPickup.merchant_id}/>:null}          {selectedPickup?<div data-extra-registration-v14="true" className="mt-4 rounded-xl border border-cyan-300/30 bg-cyan-400/5 p-4">
             <div className="flex flex-wrap items-end gap-3">
               <div className="min-w-[260px] flex-1">
-                <div className="text-[10px] font-black uppercase tracking-[0.16em] text-cyan-200">Merchant changed the pickup quantity</div>
+                <div className="text-[10px] font-black uppercase tracking-[0.16em] text-cyan-200">Add parcels to {selectedPickup.merchant_name||selectedPickup.merchant_id}</div>
                 <div className="mt-1 text-[10px] text-[#8db4ce]">Authorize extra registration rows before saving them. The original requested count is preserved; the verified count and audit trail are updated atomically.</div>
               </div>
               <Field label="Additional items">
@@ -4715,7 +4763,7 @@ export default function DataEntryFinancialV2Page() {
                   <input className={inputClass} value={additionalReason} onChange={(e)=>setAdditionalReason(e.target.value)} placeholder="e.g. Merchant handed over 2 additional parcels"/>
                 </Field>
               </div>
-              <button type="button" onClick={()=>void addRegistrations()} disabled={addingRegistration} className="inline-flex items-center gap-2 rounded-lg bg-cyan-400 px-4 py-2.5 text-[11px] font-black text-[#04111d] disabled:opacity-50">
+              <button type="button" onClick={()=>void addRegistrations()} disabled={addingRegistration||!activeWorkspace||!additionalReason.trim()} className="inline-flex items-center gap-2 rounded-lg bg-cyan-400 px-4 py-2.5 text-[11px] font-black text-[#04111d] disabled:opacity-50">
                 {addingRegistration?<Loader2 size={14} className="animate-spin"/>:<Plus size={14}/>}ADD REGISTRATION
               </button>
             </div>

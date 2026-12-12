@@ -66,4 +66,61 @@ await db.exec(wrapper);if(patch)await db.exec(patch);
 await seed();await db.exec("update be_data_entry_parcel_details set is_printed=true");
 const saved=(await db.query('select public.be_data_entry_financial_v2_save($1::jsonb) as r',[JSON.stringify({pickup_id:payload.pickup_id,parcel_sequence:1})])).rows[0].r;
 assert.equal(saved.ok,false,'published registration edits must be blocked before reaching the old save chain');
-console.log('PASS: unpublished removal, recovery snapshot, evidence retention, stage locks, stale edit, reason and permission guards');await db.close();
+console.log('PASS: unpublished removal, recovery snapshot, evidence retention, stage locks, stale edit, reason and permission guards');
+
+await db.exec(`
+  create table be_role_authority_matrix(role_id text, rights jsonb);
+  insert into be_role_authority_matrix values
+    ('data_entry','{"modules":{"data_entry":{"create":true,"update":true}}}'),
+    ('merchant','{"modules":{"data_entry":{"view":true}}}');
+  alter table be_portal_pickup_requests add column branch_code text default 'YGN';
+  alter table be_portal_pickup_requests add column pickup_township text;
+  alter table be_portal_pickup_requests add column delivery_township text;
+  alter table be_data_entry_pending_drafts add column owner_id uuid default auth.uid();
+  create function public.be_current_role() returns text language sql as $$select 'data_entry'::text$$;
+  create function public.be_employee_can_access_territory(uuid,text,text,text) returns boolean language sql
+    as $$select $2 = current_setting('test.branch',true) and $4 in ('create','update')$$;
+  create function public.be_data_entry_manager_assert_pickup_v1(text,text) returns void language plpgsql as $$begin end$$;
+  alter function public.be_data_entry_financial_v2_save(jsonb) rename to be_data_entry_save_before_handoff;
+  create function public.be_data_entry_financial_v2_save(p_payload jsonb) returns jsonb language plpgsql as $$
+  declare v_handoff jsonb := p_payload->'registration_handoff';
+  begin
+  if v_handoff is not null then
+    raise exception 'Fixture does not use optional handoff';
+  end if;
+  return public.be_data_entry_save_before_handoff(p_payload);
+  end $$;
+  create function public.be_data_entry_financial_v2_add_registrations(p_payload jsonb) returns jsonb language plpgsql as $$
+  declare v_pickup_id text := p_payload->>'pickup_id';
+  begin
+  PERFORM public.be_data_entry_manager_assert_pickup_v1(v_pickup_id,'update');
+  return '{"ok":true,"persisted":true}'::jsonb;
+  end $$;
+  select set_config('test.branch','YGN',false);
+`);
+const management=fs.readdirSync('supabase/migrations').find(name=>name.endsWith('_data_entry_merchant_parcel_management.sql'));
+await db.exec(fs.readFileSync('supabase/migrations/'+management,'utf8'));
+const invoke=async (fn,input)=>(await db.query(`select public.${fn}($1::jsonb) as result`,[JSON.stringify(input)])).rows[0].result;
+const edit=input=>invoke('be_data_entry_financial_v2_save',input);
+const add=input=>invoke('be_data_entry_financial_v2_add_registrations',input);
+const discard=(sequence)=>db.query('select public.be_data_entry_discard_draft($1,$2)',[payload.pickup_id,sequence]);
+const stale={...payload,expected_registration_updated_at:'2026-10-22T00:00:00Z'};
+await seed();
+assert.equal((await db.query("select rights #>> '{modules,data_entry,delete}' as allowed from be_role_authority_matrix where role_id='data_entry'")).rows[0].allowed,'true');
+assert.equal((await db.query("select rights #>> '{modules,data_entry,delete}' as allowed from be_role_authority_matrix where role_id='merchant'")).rows[0].allowed,null);
+assert.equal((await edit(stale)).errors[0].code,'REGISTRATION_CHANGED');
+assert.equal((await edit({...payload,expected_registration_updated_at:payload.expected_updated_at})).persisted,true);
+assert.equal((await add(payload)).persisted,true);
+await assert.rejects(()=>discard(1),/now registered/);
+await db.query("insert into be_data_entry_pending_drafts (pickup_id,parcel_sequence,owner_id) values ($1,2,auth.uid()),($1,2,'22222222-2222-4222-8222-222222222222')",[payload.pickup_id]);
+await discard(2);
+assert.equal((await db.query('select count(*)::int n from be_data_entry_pending_drafts where parcel_sequence=2')).rows[0].n,1);
+await db.exec("select set_config('test.branch','MDY',false)");
+for(const action of [()=>edit(payload),()=>add(payload),()=>remove(payload),()=>discard(2)]){
+  await assert.rejects(action,/outside your assigned Data Entry territory/);
+}
+await db.exec("select set_config('test.branch','YGN',false)");
+assert.equal((await remove(payload)).deleted,true,'same-territory unpublished removal remains available');
+assert.equal((await edit({...payload,expected_registration_updated_at:payload.expected_updated_at})).errors[0].code,'REGISTRATION_CHANGED');
+console.log('PASS: Data Entry role, territory boundaries, own draft discard, and stale edits after deletion');
+await db.close();
