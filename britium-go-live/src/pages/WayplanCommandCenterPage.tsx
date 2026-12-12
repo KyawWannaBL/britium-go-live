@@ -1,3 +1,4 @@
+import "@/styles/enterpriseWorkflow.css";
 // @ts-nocheck
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -103,13 +104,16 @@ function input() {
   } as React.CSSProperties;
 }
 
-function Card({ children, style, id }: { children: React.ReactNode; style?: React.CSSProperties; id?: string }) {
+function Card({ children, style, id, className }: { children: React.ReactNode; style?: React.CSSProperties; id?: string; className?: string }) {
   return (
     <section
       id={id}
+      className={className}
+      tabIndex={id ? -1 : undefined}
       style={{
         border: `1px solid ${C.border}`,
         background: C.panel,
+        minWidth: 0,
         borderRadius: 20,
         padding: 16,
         boxShadow: "0 12px 34px rgba(0,0,0,0.18)",
@@ -623,7 +627,7 @@ export default function WayplanCommandCenterPage() {
   }, [selectedRegion]);
 
   return (
-    <main style={{ minHeight: "100vh", background: C.bg, color: C.text, padding: 20 }}>
+    <div className="be-wayplan-workspace" style={{ minHeight: "100vh", background: C.bg, color: C.text }}>
       <style>{`
         @media print {
           body * { visibility: hidden !important; }
@@ -634,13 +638,12 @@ export default function WayplanCommandCenterPage() {
         }
       `}</style>
 
-      <div style={{ display: "grid", gap: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16 }}>
         <Card>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 16, flexWrap: "wrap", alignItems: "center" }}>
             <div>
-              <div style={{ color: C.blue, fontSize: 12, fontWeight: 900, letterSpacing: "0.28em" }}>WAREHOUSE & WAYPLAN</div>
-              <h1 style={{ margin: "8px 0 4px", fontSize: 24 }}>Wayplan Command Center</h1>
-              <p style={{ margin: 0, color: C.sub }}>Generate, revise before dispatch, produce manifest, and dispatch to warehouse / field team.</p>
+              <h1 className="be-workflow-title">Wayplan Command Center</h1>
+              <p className="be-wayplan-intro">Select warehouse-ready parcels, review a route and manage generated Wayplans.</p>
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <button onClick={loadAll} disabled={loading} style={btn("plain")}><RefreshCw size={16} /> Refresh</button>
@@ -648,15 +651,24 @@ export default function WayplanCommandCenterPage() {
               <button onClick={dispatchWayplan} disabled={loading || !activeWayplan || activeWayplan.wayplan_status === "CANCELLED"} style={btn("green")}><Send size={16} /> Dispatch Wayplan</button>
             </div>
           </div>
+          <nav className="be-wayplan-shortcuts" aria-label="Wayplan workflow">
+            {[["wayplan-ready-queue", "Ready queue"], ["wayplan-planning", revisionSource ? "Revise route" : "Plan routes"], ["generated-wayplans", "Generated Wayplans"]].map(([id, label]) =>
+              <button key={id} type="button" aria-controls={id} onClick={() => {
+                const section = document.getElementById(id);
+                section?.focus({ preventScroll: true });
+                section?.scrollIntoView({ block: "start" });
+              }}>{label}</button>
+            )}
+          </nav>
         </Card>
 
-        {error && <div style={{ border: `1px solid ${C.red}`, background: "rgba(248,113,113,0.12)", color: C.red, borderRadius: 14, padding: 12 }}>{error}</div>}
-        {message && <div style={{ border: `1px solid ${C.green}`, background: "rgba(52,211,153,0.12)", color: C.green, borderRadius: 14, padding: 12 }}>{message}</div>}
+        {error && <div role="alert" style={{ border: `1px solid ${C.red}`, background: "rgba(248,113,113,0.12)", color: C.red, borderRadius: 14, padding: 12 }}>{error}</div>}
+        {message && <div role="status" style={{ border: `1px solid ${C.green}`, background: "rgba(52,211,153,0.12)", color: C.green, borderRadius: 14, padding: 12 }}>{message}</div>}
 
         <Card>
           <div style={{ marginBottom: 12 }}>
-            <h2 style={{ margin: 0, fontSize: 16 }}>Wayplan Region Control</h2>
-            <p style={{ margin: "4px 0 0", color: C.sub, fontSize: 12 }}>Active regional queues use the same warehouse, approval and dispatch controls. Branch managers work within their assigned branch.</p>
+            <h2 style={{ margin: 0, fontSize: 16 }}>Region and branch</h2>
+
           </div>
           <div data-wayplan-region-control-v19="true" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 10 }}>
             {regions.map((region) => {
@@ -668,7 +680,7 @@ export default function WayplanCommandCenterPage() {
                     <span style={{ borderRadius: 999, padding: "5px 9px", fontSize: 10, fontWeight: 900, color: region.is_active ? C.green : C.red, border: `1px solid ${region.is_active ? C.green : C.red}` }}>{region.is_active ? "ACTIVE" : "DISABLED"}</span>
                   </div>
                   <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-                    <button type="button" onClick={() => focusRegion(region)} disabled={!region.is_active || loading} style={{ ...btn(focused ? "gold" : "plain"), flex: 1, opacity: region.is_active ? 1 : 0.45 }}>Open queue</button>
+                    <button type="button" onClick={() => focusRegion(region)} disabled={!region.is_active || loading} style={{ ...btn(focused ? "gold" : "plain"), flex: 1, opacity: region.is_active ? 1 : 0.45 }} aria-pressed={focused}>{focused ? "Current queue" : "Open queue"}</button>
                     <button type="button" onClick={() => void toggleRegionActive(region)} disabled={loading || branchManager} style={btn(region.is_active ? "red" : "green")}>{region.is_active ? "Disable" : "Activate"}</button>
                   </div>
                 </div>
@@ -677,6 +689,76 @@ export default function WayplanCommandCenterPage() {
           </div>
         </Card>
 
+        <div className="wayplan-grid be-wayplan-grid">
+          <div className="be-wayplan-queue-column">
+          <Card id="wayplan-ready-queue" className="be-wayplan-target">
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: 16 }}>{selectedRegionOption?.display_name || selectedRegion} ready queue</h2>
+                <p style={{ margin: "4px 0 0", color: C.sub, fontSize: 12 }}>
+                  {filteredReadyRows.length} filtered / {readyRows.length} warehouse-ready · {routeReadyCount} route-ready · {locationPendingCount} location pending · {selectedRows.length} selected
+                </p>
+              </div>
+              <button data-wayplan-select-all-filtered-v52="true" onClick={toggleAllVisible} disabled={!filteredEligibleRows.length} style={btn("gold")}>
+                <CheckCircle2 size={15} /> {allVisibleSelected ? "Clear Filtered (" + filteredEligibleRows.length + ")" : "Select All Filtered (" + filteredEligibleRows.length + ")"}
+              </button>
+            </div>
+
+            <div data-wayplan-queue-filters="true" style={{ border: `1px solid ${C.border}`, background: C.panel2, borderRadius: 14, padding: 12, marginBottom: 12 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                <div style={{ display: "flex", gap: 8, alignItems: "center", color: C.gold, fontSize: 12, fontWeight: 900 }}><SlidersHorizontal size={15} /> FILTER & GROUP WAYS</div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <span style={{ alignSelf: "center", color: C.sub, fontSize: 11 }}>{filteredReadyRows.length} filtered · {filteredRouteReadyRows.length} route-ready · {filteredReadyRows.filter((row) => row.route_block_reason === "LOCATION_PENDING").length} location pending · {filteredReadyRows.length - filteredEligibleRows.length} on hold · {filteredSelectedRows.length} selected</span>
+                  <button type="button" onClick={() => setFiltersExpanded((value) => !value)} aria-expanded={filtersExpanded} aria-controls="wayplan-queue-filter-fields" style={btn("plain")}>{filtersExpanded ? "Hide Filters" : "Show Filters"}</button>
+                </div>
+              </div>
+              {filtersExpanded ? <div id="wayplan-queue-filter-fields">
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 155px), 1fr))", gap: 8, marginTop: 10 }}>
+                  <MultiSelectQueueFilter label="Township" allLabel="All Townships" options={queueFilterOptions.townships} values={townshipFilters} onChange={setTownshipFilters} filterKey="township" />
+                  <MultiSelectQueueFilter label="Merchant" allLabel="All Merchants" options={queueFilterOptions.merchants} values={merchantFilters} onChange={setMerchantFilters} filterKey="merchant" />
+                  <MultiSelectQueueFilter label="Service Provider" allLabel="All Providers" options={queueFilterOptions.providers} values={providerFilters} onChange={setProviderFilters} filterKey="provider" />
+                  <MultiSelectQueueFilter label="Status" allLabel="All Statuses" options={queueFilterOptions.statuses} values={statusFilters} onChange={setStatusFilters} filterKey="status" />
+                  <label style={{ color: C.sub, fontSize: 11 }}>Group By<select value={groupBy} onChange={(e) => setGroupBy(e.target.value as WayplanQueueGroupBy)} style={input()}><option value="NONE">None</option><option value="TOWNSHIP">Township</option><option value="MERCHANT">Merchant</option><option value="PROVIDER">Service Provider</option></select></label>
+                  <label style={{ color: C.sub, fontSize: 11 }}>Search<div style={{ position: "relative" }}><Search size={15} style={{ position: "absolute", left: 11, top: 13, color: C.sub }} /><input value={queueSearch} onChange={(e) => setQueueSearch(e.target.value)} placeholder="Waybill, recipient, address..." style={{ ...input(), paddingLeft: 34 }} /></div></label>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+                  <div style={{ color: C.sub, fontSize: 11, alignSelf: "center" }}>Choose the filters, then use Select All Filtered. The filter panel collapses automatically so it does not cover the operation table.</div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button onClick={toggleAllVisible} disabled={!filteredEligibleRows.length} style={btn("gold")}><CheckCircle2 size={14} /> {allVisibleSelected ? "Clear Filtered (" + filteredEligibleRows.length + ")" : "Select All Filtered (" + filteredEligibleRows.length + ")"}</button>
+                    <button onClick={resetQueueFilters} style={btn("plain")}><RotateCcw size={14} /> Reset Filters</button>
+                  </div>
+                </div>
+              </div> : <div data-wayplan-filter-summary-v52="true" style={{ marginTop: 8, display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                <div style={{ color: C.sub, fontSize: 11 }}>
+                  Filters minimized · Townships {townshipFilters.length || "All"} · Merchants {merchantFilters.length || "All"} · Providers {providerFilters.length || "All"} · Statuses {statusFilters.length || "All"} · {filteredReadyRows.length} matching ways.
+                </div>
+                <button type="button" onClick={() => setFiltersExpanded(true)} style={btn("blue")}>Edit Filters</button>
+              </div>}
+            </div>
+
+            <div className="be-wayplan-ready-table" tabIndex={0} role="region" aria-label="Ready parcels" style={{ border: `1px solid ${C.border}`, borderRadius: 12 }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1050 }}>
+                <thead><tr style={{ background: C.gold, color: C.bg, textTransform: "uppercase", fontSize: 11 }}><th style={{ padding: 10, textAlign: "left" }}>Select</th><th style={{ padding: 10, textAlign: "left" }}>Waybill / Stage</th><th style={{ padding: 10, textAlign: "left" }}>Customer / Address</th><th style={{ padding: 10, textAlign: "left" }}>Township</th><th style={{ padding: 10, textAlign: "left" }}>Provider / Route</th><th style={{ padding: 10, textAlign: "right" }}>COD</th><th style={{ padding: 10, textAlign: "right" }}>Weight</th></tr></thead>
+                <tbody>
+                  {filteredReadyRows.length ? groupedReadyRows.map((group) => (
+                    <React.Fragment key={group.label}>
+                      {groupBy !== "NONE" && <tr><td colSpan={7} style={{ padding: "9px 12px", background: "rgba(78,168,222,0.12)", color: C.blue, fontWeight: 900, borderTop: `1px solid ${C.border}` }}>{group.label} <span style={{ color: C.sub, fontWeight: 600 }}>· {group.rows.length} ways</span></td></tr>}
+                      {group.rows.map((row) => {
+                        const id = text(row.delivery_way_id || row.waybill_no);
+                        const held = row.wayplan_eligible === false;
+                        const locationPending = row.route_block_reason === "LOCATION_PENDING";
+                        const selectionHint = held ? "Check the scheduled date and physical Return Scan in Warehouse." :
+                          locationPending ? "Wayplan assignment is available. Road optimization needs a verified pin." :
+                          row.route_ready ? "Road-route ready" : "Road pin is optional for this route";
+                        return <tr key={id} style={{ borderTop: `1px solid ${C.border}` }}><td style={{ padding: 10 }}><input type="checkbox" checked={!held && Boolean(selected[id])} disabled={held} onChange={() => toggleOne(row)} title={selectionHint} aria-label={selectionHint} /></td><td style={{ padding: 10 }}><div style={{ color: C.gold, fontWeight: 900 }}>{text(row.waybill_no, id)}</div><div style={{ color: C.sub, fontSize: 11 }}>{text(row.dispatch_status)} / {text(row.warehouse_status)}</div>{held && <div style={{ color: C.gold, fontSize: 10, marginTop: 3 }}>WAREHOUSE HOLD · {selectionHint}</div>}{locationPending && <div style={{ color: C.red, fontSize: 10, marginTop: 3 }}>LOCATION PENDING · Road optimization needs a verified pin</div>}</td><td style={{ padding: 10 }}><div style={{ fontWeight: 800 }}>{text(row.recipient_name || row.merchant_name, "Customer")}</div><div style={{ color: C.sub, fontSize: 11, maxWidth: 520, whiteSpace: "normal" }}>{text(row.address, "No address")}</div><div style={{ color: C.blue, fontSize: 10, marginTop: 3 }}>{text(row.merchant_name, "Unknown Merchant")}</div></td><td style={{ padding: 10 }}>{text(row.township, "-")}</td><td style={{ padding: 10 }}><div style={{ fontWeight: 800 }}>{text(row.service_provider_code, "-")}</div><div style={{ color: C.sub, fontSize: 11 }}>{text(row.delivery_route_mode, "DOORSTEP_MAP")}</div></td><td style={{ padding: 10, textAlign: "right", color: C.green, fontWeight: 900 }}>{money(row.cod_amount)}</td><td style={{ padding: 10, textAlign: "right", color: C.gold, fontWeight: 900 }}>{Number(row.parcel_weight_kg || 0).toLocaleString()} kg</td></tr>;
+                      })}
+                    </React.Fragment>
+                  )) : <tr><td colSpan={7} style={{ padding: 32, textAlign: "center", color: C.sub }}>{readyRows.length ? "No ways match the current filters. Reset or change the filters to continue." : selectedRegionOption?.is_active ? "No parcels are ready for this regional wayplan. In Warehouse, mark received parcels ready for Wayplan, then click Open queue again." : "This regional Wayplan queue is disabled."}</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+          <section id="wayplan-planning" tabIndex={-1} className="be-wayplan-target be-wayplan-queue-column">
         {revisionSource ? <>
           <Card style={{ borderColor: "#8f5a2a" }}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
@@ -705,7 +787,7 @@ export default function WayplanCommandCenterPage() {
           <CreatedWayplanRevisionPlanner sourceWayplan={revisionSource} rows={revisionPlannerRows} region={selectedRegion} onSaved={handleRevisionSaved} />
         </> : <>
           <Card style={{ padding: 12 }}>
-            <div style={{ fontWeight: 900, color: C.gold }}>Filtered Wayplan Task</div>
+            <h2 className="be-workflow-subtitle">Plan routes <span>{selectedRows.length} ways selected</span></h2>
             <div style={{ marginTop: 4, color: C.sub, fontSize: 12 }}>
               Select the filtered ways below, then optimize only those selected ways from <strong style={{ color: C.text }}>Britium Ventures Head Office</strong>. The route planner uses the configured Yangon Head Office origin and automatically assigns the available <strong style={{ color: C.text }}>Driver / Rider / Helper</strong> roster before Google road optimization and operator review.
             </div>
@@ -713,83 +795,19 @@ export default function WayplanCommandCenterPage() {
           <MultiVanPlanner rows={plannerRows} region={selectedRegion} onSaved={handleMultiVanSaved} />
         </>}
 
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 360px", gap: 16 }} className="wayplan-grid">
-          <Card>
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
-              <div>
-                <h2 style={{ margin: 0, fontSize: 16 }}>{selectedRegionOption?.display_name || selectedRegion} Ready for Wayplan Queue</h2>
-                <p style={{ margin: "4px 0 0", color: C.sub, fontSize: 12 }}>
-                  {filteredReadyRows.length} filtered / {readyRows.length} warehouse-ready · {routeReadyCount} route-ready · {locationPendingCount} location pending · {selectedRows.length} selected
-                </p>
-              </div>
-              <button data-wayplan-select-all-filtered-v52="true" onClick={toggleAllVisible} disabled={!filteredEligibleRows.length} style={btn("gold")}>
-                <CheckCircle2 size={15} /> {allVisibleSelected ? "Clear Filtered (" + filteredEligibleRows.length + ")" : "Select All Filtered (" + filteredEligibleRows.length + ")"}
-              </button>
-            </div>
+          </section>
+          </div>
 
-            <div data-wayplan-queue-filters="true" style={{ border: `1px solid ${C.border}`, background: C.panel2, borderRadius: 14, padding: 12, marginBottom: 12 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                <div style={{ display: "flex", gap: 8, alignItems: "center", color: C.gold, fontSize: 12, fontWeight: 900 }}><SlidersHorizontal size={15} /> FILTER & GROUP WAYS</div>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <span style={{ alignSelf: "center", color: C.sub, fontSize: 11 }}>{filteredReadyRows.length} filtered · {filteredRouteReadyRows.length} route-ready · {filteredReadyRows.filter((row) => row.route_block_reason === "LOCATION_PENDING").length} location pending · {filteredReadyRows.length - filteredEligibleRows.length} on hold · {filteredSelectedRows.length} selected</span>
-                  <button type="button" onClick={() => setFiltersExpanded((value) => !value)} style={btn("plain")}>{filtersExpanded ? "Hide Filters" : "Show Filters"}</button>
-                </div>
-              </div>
-              {filtersExpanded ? <>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(155px, 1fr))", gap: 8, marginTop: 10 }}>
-                  <MultiSelectQueueFilter label="Township" allLabel="All Townships" options={queueFilterOptions.townships} values={townshipFilters} onChange={setTownshipFilters} filterKey="township" />
-                  <MultiSelectQueueFilter label="Merchant" allLabel="All Merchants" options={queueFilterOptions.merchants} values={merchantFilters} onChange={setMerchantFilters} filterKey="merchant" />
-                  <MultiSelectQueueFilter label="Service Provider" allLabel="All Providers" options={queueFilterOptions.providers} values={providerFilters} onChange={setProviderFilters} filterKey="provider" />
-                  <MultiSelectQueueFilter label="Status" allLabel="All Statuses" options={queueFilterOptions.statuses} values={statusFilters} onChange={setStatusFilters} filterKey="status" />
-                  <label style={{ color: C.sub, fontSize: 11 }}>Group By<select value={groupBy} onChange={(e) => setGroupBy(e.target.value as WayplanQueueGroupBy)} style={input()}><option value="NONE">None</option><option value="TOWNSHIP">Township</option><option value="MERCHANT">Merchant</option><option value="PROVIDER">Service Provider</option></select></label>
-                  <label style={{ color: C.sub, fontSize: 11 }}>Search<div style={{ position: "relative" }}><Search size={15} style={{ position: "absolute", left: 11, top: 13, color: C.sub }} /><input value={queueSearch} onChange={(e) => setQueueSearch(e.target.value)} placeholder="Waybill, recipient, address..." style={{ ...input(), paddingLeft: 34 }} /></div></label>
-                </div>
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
-                  <div style={{ color: C.sub, fontSize: 11, alignSelf: "center" }}>Choose the filters, then use Select All Filtered. The filter panel collapses automatically so it does not cover the operation table.</div>
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <button onClick={toggleAllVisible} disabled={!filteredEligibleRows.length} style={btn("gold")}><CheckCircle2 size={14} /> {allVisibleSelected ? "Clear Filtered (" + filteredEligibleRows.length + ")" : "Select All Filtered (" + filteredEligibleRows.length + ")"}</button>
-                    <button onClick={resetQueueFilters} style={btn("plain")}><RotateCcw size={14} /> Reset Filters</button>
-                  </div>
-                </div>
-              </> : <div data-wayplan-filter-summary-v52="true" style={{ marginTop: 8, display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                <div style={{ color: C.sub, fontSize: 11 }}>
-                  Filters minimized · Townships {townshipFilters.length || "All"} · Merchants {merchantFilters.length || "All"} · Providers {providerFilters.length || "All"} · Statuses {statusFilters.length || "All"} · {filteredReadyRows.length} matching ways.
-                </div>
-                <button type="button" onClick={() => setFiltersExpanded(true)} style={btn("blue")}>Edit Filters</button>
-              </div>}
-            </div>
-
-            <div style={{ overflowX: "auto", border: `1px solid ${C.border}`, borderRadius: 14 }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1050 }}>
-                <thead><tr style={{ background: C.gold, color: C.bg, textTransform: "uppercase", fontSize: 11 }}><th style={{ padding: 10, textAlign: "left" }}>Select</th><th style={{ padding: 10, textAlign: "left" }}>Waybill / Stage</th><th style={{ padding: 10, textAlign: "left" }}>Customer / Address</th><th style={{ padding: 10, textAlign: "left" }}>Township</th><th style={{ padding: 10, textAlign: "left" }}>Provider / Route</th><th style={{ padding: 10, textAlign: "right" }}>COD</th><th style={{ padding: 10, textAlign: "right" }}>Weight</th></tr></thead>
-                <tbody>
-                  {filteredReadyRows.length ? groupedReadyRows.map((group) => (
-                    <React.Fragment key={group.label}>
-                      {groupBy !== "NONE" && <tr><td colSpan={7} style={{ padding: "9px 12px", background: "rgba(78,168,222,0.12)", color: C.blue, fontWeight: 900, borderTop: `1px solid ${C.border}` }}>{group.label} <span style={{ color: C.sub, fontWeight: 600 }}>· {group.rows.length} ways</span></td></tr>}
-                      {group.rows.map((row) => {
-                        const id = text(row.delivery_way_id || row.waybill_no);
-                        const held = row.wayplan_eligible === false;
-                        const locationPending = row.route_block_reason === "LOCATION_PENDING";
-                        const selectionHint = held ? "Check the scheduled date and physical Return Scan in Warehouse." :
-                          locationPending ? "Wayplan assignment is available. Road optimization needs a verified pin." :
-                          row.route_ready ? "Road-route ready" : "Road pin is optional for this route";
-                        return <tr key={id} style={{ borderTop: `1px solid ${C.border}` }}><td style={{ padding: 10 }}><input type="checkbox" checked={!held && Boolean(selected[id])} disabled={held} onChange={() => toggleOne(row)} title={selectionHint} aria-label={selectionHint} /></td><td style={{ padding: 10 }}><div style={{ color: C.gold, fontWeight: 900 }}>{text(row.waybill_no, id)}</div><div style={{ color: C.sub, fontSize: 11 }}>{text(row.dispatch_status)} / {text(row.warehouse_status)}</div>{held && <div style={{ color: C.gold, fontSize: 10, marginTop: 3 }}>WAREHOUSE HOLD · {selectionHint}</div>}{locationPending && <div style={{ color: C.red, fontSize: 10, marginTop: 3 }}>LOCATION PENDING · Road optimization needs a verified pin</div>}</td><td style={{ padding: 10 }}><div style={{ fontWeight: 800 }}>{text(row.recipient_name || row.merchant_name, "Customer")}</div><div style={{ color: C.sub, fontSize: 11, maxWidth: 520, whiteSpace: "normal" }}>{text(row.address, "No address")}</div><div style={{ color: C.blue, fontSize: 10, marginTop: 3 }}>{text(row.merchant_name, "Unknown Merchant")}</div></td><td style={{ padding: 10 }}>{text(row.township, "-")}</td><td style={{ padding: 10 }}><div style={{ fontWeight: 800 }}>{text(row.service_provider_code, "-")}</div><div style={{ color: C.sub, fontSize: 11 }}>{text(row.delivery_route_mode, "DOORSTEP_MAP")}</div></td><td style={{ padding: 10, textAlign: "right", color: C.green, fontWeight: 900 }}>{money(row.cod_amount)}</td><td style={{ padding: 10, textAlign: "right", color: C.gold, fontWeight: 900 }}>{Number(row.parcel_weight_kg || 0).toLocaleString()} kg</td></tr>;
-                      })}
-                    </React.Fragment>
-                  )) : <tr><td colSpan={7} style={{ padding: 32, textAlign: "center", color: C.sub }}>{readyRows.length ? "No ways match the current filters. Reset or change the filters to continue." : selectedRegionOption?.is_active ? "No parcels are ready for this regional wayplan. In Warehouse, mark received parcels ready for Wayplan, then click Open queue again." : "This regional Wayplan queue is disabled."}</td></tr>}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-
-          <div style={{ display: "grid", gap: 16 }}>
-            <Card id="generated-wayplans">
+          <div className="be-wayplan-queue-column">
+            <Card id="generated-wayplans" className="be-wayplan-target">
               <h2 style={{ margin: "0 0 12px", fontSize: 16 }}>Generated Wayplans</h2>
               <div style={{ display: "grid", gap: 10, marginBottom: 12 }}>
                 <label style={{ color: C.sub, fontSize: 12, fontWeight: 800 }}>Select Wayplan<select value={activeWayplan?.wayplan_id || ""} onChange={(e) => { cancelRevision(); setDispatchPreflight(null); setActiveWayplan(wayplans.find((x) => x.wayplan_id === e.target.value) || null); }} style={input()}><option value="">Choose wayplan...</option>{wayplans.map((wp) => <option key={wp.wayplan_id} value={wp.wayplan_id}>{wp.wayplan_id} / {wp.wayplan_status} / {wp.total_stops || 0} stops</option>)}</select></label>
                 <div data-wayplan-guided-workflow-v1="true" style={{ border: `1px solid ${C.blue}`, borderRadius: 12, padding: 12, color: C.text, background: "rgba(78,168,222,0.08)", display: "grid", gap: 8 }}>
-                  <strong style={{ color: C.gold }}>Guided Wayplan workflow · လမ်းကြောင်း လုပ်ငန်းစဉ်</strong>
-                  <div style={{ fontSize: 12, lineHeight: 1.7 }}>1. Select warehouse-ready parcels → 2. Review Google route and assign Rider or Driver → 3. Create Wayplan → 4. Supervisor approves → 5. Warehouse dispatch scans → 6. Publish to Rider / Driver → 7. Deliver and settle.</div>
+                  <details className="be-workflow-disclosure">
+                    <summary>Wayplan approval and dispatch steps</summary>
+                    <div style={{ fontSize: 12, lineHeight: 1.7 }}>1. Select warehouse-ready parcels → 2. Review Google route and assign Rider or Driver → 3. Create Wayplan → 4. Supervisor approves → 5. Warehouse dispatch scans → 6. Publish to Rider / Driver → 7. Deliver and settle.</div>
+                  </details>
                   {activeWayplan && <>
                     <div style={{ fontSize: 12, color: C.sub }}>Current status: <b style={{ color: C.text }}>{activeWayplan.wayplan_status || "CREATED"}</b>. {String(activeWayplan.wayplan_status || "").toUpperCase() === "DISPATCHED" ? "Published: open the assigned Rider/Driver Delivery screen." : "CREATED does not mean published; release requires Supervisor approval and dispatch scans."}</div>
                     <button type="button" onClick={() => void checkDispatchReadiness(activeWayplan.wayplan_id)} disabled={loading || preflightLoading} style={btn("blue")}>
@@ -870,6 +888,6 @@ export default function WayplanCommandCenterPage() {
           <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1050 }}><thead><tr style={{ background: C.gold, color: C.bg, fontSize: 11, textTransform: "uppercase" }}><th style={{ padding: 8, textAlign: "left" }}>Seq</th><th style={{ padding: 8, textAlign: "left" }}>Waybill</th><th style={{ padding: 8, textAlign: "left" }}>Recipient</th><th style={{ padding: 8, textAlign: "left" }}>Phone</th><th style={{ padding: 8, textAlign: "left" }}>Township</th><th style={{ padding: 8, textAlign: "left" }}>Address</th><th style={{ padding: 8, textAlign: "right" }}>COD</th><th style={{ padding: 8, textAlign: "right" }}>Weight</th><th style={{ padding: 8, textAlign: "left" }}>Signature</th></tr></thead><tbody>{manifestStops.length ? manifestStops.map((stop: Row, i: number) => <tr key={stop.id || `${stop.delivery_way_id}-${i}`} style={{ borderTop: `1px solid ${C.border}` }}><td style={{ padding: 8 }}>{stop.stop_sequence || i + 1}</td><td style={{ padding: 8, color: C.gold, fontWeight: 900 }}>{text(stop.waybill_no || stop.delivery_way_id)}</td><td style={{ padding: 8 }}>{text(stop.recipient_name)}</td><td style={{ padding: 8 }}>{text(stop.recipient_phone)}</td><td style={{ padding: 8 }}>{text(stop.township)}</td><td style={{ padding: 8, whiteSpace: "normal" }}><MapPin size={12} /> {text(stop.address)}</td><td style={{ padding: 8, textAlign: "right" }}>{money(stop.cod_amount)}</td><td style={{ padding: 8, textAlign: "right" }}>{Number(stop.parcel_weight_kg || 0).toLocaleString()} kg</td><td style={{ padding: 8 }}>________________</td></tr>) : <tr><td colSpan={9} style={{ padding: 24, textAlign: "center", color: C.sub }}>Select or generate a wayplan to show manifest.</td></tr>}</tbody></table></div>
         </Card>
       </div>
-    </main>
+    </div>
   );
 }

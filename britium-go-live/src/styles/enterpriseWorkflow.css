@@ -1,0 +1,148 @@
+@media screen {
+  .be-workflow-title {
+    margin: 0;
+    font-size: clamp(1.15rem, 2vw, 1.55rem);
+    font-weight: 750;
+    line-height: 1.28;
+    color: #f4f8fc;
+  }
+
+  .be-workflow-subtitle, .be-workflow-section-heading h2 {
+    margin: 0;
+    font-size: .95rem;
+    font-weight: 700;
+    color: #f4f8fc;
+  }
+
+  .be-workflow-subtitle span, .be-workflow-section-heading > span, .be-entry-exceptions summary > span {
+    margin-inline-start: .55rem;
+    color: #b2c8da;
+    font-size: .75rem;
+    font-weight: 500;
+  }
+
+  .be-workflow-section {
+    min-width: 0;
+    padding: clamp(.75rem, 2vw, 1rem);
+    border: 1px solid #2a445d;
+    border-radius: 12px;
+    background: #0b2236;
+  }
+
+  .be-workflow-section-heading, .be-entry-heading-row, .be-workflow-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+  }
+
+  .be-workflow-section-heading, .be-entry-heading-row { justify-content: space-between; }
+  .be-workflow-actions > button { min-height: 36px; }
+  .be-entry-header {
+    position: sticky;
+    top: 0;
+    z-index: 25;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    gap: .5rem;
+    padding: .6rem .75rem;
+    border: 1px solid #2a445d;
+    border-radius: 12px;
+    background: #0a192f;
+  }
+
+  .be-entry-header nav { scrollbar-width: thin; }
+  .be-entry-header nav button[aria-selected="true"] { box-shadow: inset 0 -2px #f6b84b; }
+  .be-entry-header button:disabled, .be-wayplan-workspace button:disabled { cursor: default; opacity: .55; }
+
+  .be-entry-pickup {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: .55rem;
+    align-items: end;
+    margin-top: .7rem;
+  }
+
+  [data-financial-v2-preserved-workflows] { overflow-wrap: anywhere; }
+
+  .be-entry-processing {
+    padding-top: .65rem;
+    margin-top: .65rem;
+    border-top: 1px solid #2a445d;
+  }
+
+  .be-workflow-disclosure {
+    min-width: 0;
+    border: 1px solid #2a445d;
+    border-radius: 10px;
+    background: #0c2034;
+  }
+
+  .be-workflow-disclosure > summary {
+    cursor: pointer;
+    padding: .55rem .75rem;
+    color: #d7e6f3;
+    font-size: .8rem;
+    font-weight: 650;
+  }
+
+  .be-workflow-disclosure > :not(summary) { margin: 0 .75rem .65rem; }
+  .be-entry-exceptions { margin-top: .65rem; }
+
+  .be-wayplan-workspace { padding: clamp(8px, 1.6vw, 18px); overflow-wrap: anywhere; }
+  .be-wayplan-intro { margin: .35rem 0 0; color: #b2c8da; font-size: .85rem; }
+
+  .be-wayplan-shortcuts {
+    display: flex;
+    gap: .5rem;
+    margin-top: .85rem;
+    padding-top: .75rem;
+    border-top: 1px solid #2a445d;
+    overflow-x: auto;
+  }
+
+  .be-wayplan-shortcuts button {
+    flex: 0 0 auto;
+    min-height: 36px;
+    border: 1px solid #35546e;
+    border-radius: 8px;
+    padding: .35rem .65rem;
+    color: #d7e6f3;
+    background: #102b45;
+    font-size: .8rem;
+    font-weight: 650;
+  }
+
+  .be-wayplan-shortcuts button:hover { border-color: #f6b84b; }
+  .be-wayplan-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(240px, 30%);
+    align-items: start;
+    gap: 1rem;
+  }
+
+  .be-wayplan-queue-column { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; }
+  .be-wayplan-target { scroll-margin-top: 42px; }
+  .be-wayplan-target:focus-visible, .be-wayplan-ready-table:focus-visible { outline: 2px solid #79cafa; outline-offset: 2px; }
+  .be-wayplan-ready-table {
+    max-height: 34rem;
+    max-height: clamp(16rem, 54dvh, 34rem);
+    overflow: auto;
+  }
+  .be-wayplan-workspace [data-wayplan-region-control-v19] {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr)) !important;
+  }
+
+  @media (max-width: 1150px) {
+    .be-wayplan-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+
+  @media (max-width: 640px) {
+    .be-entry-pickup { grid-template-columns: max-content minmax(0, 1fr); }
+    .be-entry-pickup > :first-child { grid-column: 1 / -1; }
+    .be-entry-pickup > button { justify-self: start; }
+    .be-workflow-actions > button, .be-workflow-disclosure > summary, .be-wayplan-shortcuts button { min-height: 40px; }
+    .be-entry-exceptions summary > span { display: block; margin-inline-start: 0; }
+  }
+}

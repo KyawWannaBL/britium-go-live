@@ -56,10 +56,10 @@ function scan() {
   main = root.querySelector("[data-be-main]");
   content = main?.querySelector("[data-be-content]") ?? null;
   rail = main?.querySelector("[data-scroll-screen-title]") ?? null;
-  chrome = Array.from(root.querySelectorAll<HTMLElement>(".merchant-top, [data-rider-sticky-header], [data-rider-route-header]"));
+  chrome = Array.from(root.querySelectorAll<HTMLElement>(".merchant-top, [data-rider-sticky-header], [data-rider-route-header], [data-scroll-screen-chrome]"));
   const heading = content?.querySelector<HTMLElement>("h1, [data-screen-heading]")
     ?? content?.querySelector<HTMLElement>("h2") ?? null;
-  title = heading?.closest("[role='dialog'], [aria-modal='true'], [data-merchant-workspace], .print-only") ? null : heading;
+  title = heading?.closest("[role='dialog'], [aria-modal='true'], [data-merchant-workspace], [data-scroll-screen-chrome], .print-only") ? null : heading;
 
   const sizeTargets = new Set<HTMLElement>([root, ...chrome]);
   if (main) sizeTargets.add(main);
@@ -204,7 +204,7 @@ function rescan() {
 }
 
 if (root) {
-  const layoutElements = "table, thead, h1, h2, [data-screen-heading], [data-be-main], .merchant-top, [data-rider-sticky-header], [data-rider-route-header]";
+  const layoutElements = "table, thead, h1, h2, [data-screen-heading], [data-be-main], .merchant-top, [data-rider-sticky-header], [data-rider-route-header], [data-scroll-screen-chrome]";
   new MutationObserver(records => {
     for (const { type, target, addedNodes, removedNodes } of records) {
       if (rail?.contains(target)) continue;

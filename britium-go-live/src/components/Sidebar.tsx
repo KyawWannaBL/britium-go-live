@@ -32,6 +32,7 @@ import {
   Printer,
   QrCode,
   Receipt,
+  Search,
   Settings,
   ShieldCheck,
   Smartphone,
@@ -201,6 +202,7 @@ export default function Sidebar() {
   const navigate = useNavigate();
   const { profile } = useAuth();
   const [collapsed,setCollapsed]=useState(initialSidebarCollapsed);
+  const [screenSearch, setScreenSearch] = useState("");
 
   useEffect(()=>{
     try {
@@ -211,11 +213,16 @@ export default function Sidebar() {
   },[collapsed]);
   useEffect(() => {
     if (window.innerWidth < 1024) setCollapsed(true);
+    setScreenSearch("");
   }, [location.pathname]);
   const role = profile?.role;
+  const searchTerms = collapsed ? [] : screenSearch.trim().toLowerCase().split(/[\s-]+/).filter(Boolean);
   const visibleGroups = NAV_GROUPS.map((group) => ({
     ...group,
-    links: filterAuthorizedPaths(role, group.links),
+    links: filterAuthorizedPaths(role, group.links).filter((link) => {
+      const searchable = `${group.title} ${link.name} ${link.path.replaceAll("-", " ")}`.toLowerCase();
+      return searchTerms.every((term) => searchable.includes(term));
+    }),
   })).filter((group) => group.links.length > 0);
 
   async function signOut() {
@@ -233,7 +240,7 @@ export default function Sidebar() {
         minWidth: collapsed ? "64px" : "256px",
         flexBasis: collapsed ? "64px" : "256px",
       }}
-      className={`flex h-screen shrink-0 flex-col overflow-hidden border-r border-[#1a3a5c] bg-[#0a1628] transition-[width,min-width,flex-basis] duration-200 ease-out ${GLOBAL_FONT}`}
+      className={`flex h-screen shrink-0 flex-col overflow-hidden border-r border-[#1a3a5c] bg-[#0a1628] motion-safe:transition-[width,min-width,flex-basis] duration-200 ease-out ${GLOBAL_FONT}`}
     >
       <div className={`shrink-0 border-b border-[#1a3a5c] ${collapsed?"p-3":"p-4"}`}>
         <div className={`flex items-center gap-2 ${collapsed?"justify-center":"justify-between"}`}>
@@ -274,15 +281,23 @@ export default function Sidebar() {
             <PanelLeftOpen size={17}/>
           </button>
         ) : null}
+        {!collapsed && <label className="mt-3 flex min-h-9 items-center gap-2 rounded-lg border border-[#31506a] bg-[#0f243b] px-2.5 text-slate-300 focus-within:border-amber-300">
+          <Search size={15} aria-hidden="true" />
+          <input type="search" aria-label="Find a screen" placeholder="Find a screen" value={screenSearch}
+            onChange={(event) => setScreenSearch(event.target.value)}
+            onKeyDown={(event) => { if (event.key === "Escape") setScreenSearch(""); }}
+            className="min-w-0 flex-1 bg-transparent py-2 text-[13px] text-white outline-none placeholder:text-slate-400" />
+        </label>}
       </div>
 
-      <nav className={`custom-scrollbar flex-1 overflow-y-auto pb-24 ${collapsed?"space-y-3 p-2":"space-y-6 p-4"}`}>
+      <nav aria-label="Authorized screens" className={`custom-scrollbar flex-1 overflow-y-auto pb-24 ${collapsed?"space-y-3 p-2":"space-y-4 p-3"}`}>
+        {visibleGroups.length === 0 && searchTerms.length > 0 && <p role="status" className="px-2 pt-3 text-xs text-slate-300">No screens match your search.</p>}
         {visibleGroups.map((group) => (
           <section key={group.title} aria-labelledby={`nav-${group.title.replaceAll(" ", "-").toLowerCase()}`}>
             {!collapsed ? (
               <div
                 id={`nav-${group.title.replaceAll(" ", "-").toLowerCase()}`}
-                className="mb-2 px-3 text-[10px] font-black uppercase tracking-widest text-[#4d7a9b]"
+                className="mb-2 px-3 text-[10px] font-black uppercase tracking-widest text-[#89a8c0]"
               >
                 {group.title}
               </div>
@@ -299,6 +314,7 @@ export default function Sidebar() {
                     key={link.path}
                     to={link.path}
                     data-be-nav-path={link.path}
+                    aria-current={active ? "page" : undefined}
                     aria-current={active ? "page" : undefined}
                     aria-label={collapsed?link.name:undefined}
                     title={collapsed?link.name:undefined}

@@ -1,3 +1,4 @@
+import "@/styles/enterpriseWorkflow.css";
 import { loadRegistrationWeightTariffs } from "@/lib/registrationWorkbookTariff";
 import { loadRegistrationStreetMaster } from "@/lib/registrationStreetMaster";
 import { registrationAddress, showRegistrationHighwayOptions, type RegistrationAddressParts, type RegistrationStreet } from "@/lib/registrationAddress";
@@ -4412,13 +4413,13 @@ export default function DataEntryFinancialV2Page() {
 
   const workspace=(
     <div data-data-entry-split-workspace-v82="true" data-data-entry-reference-layout="true" className="min-w-0">
-      <div className={`grid min-w-0 gap-2 ${mapFocusMode ? "grid-cols-1" : fullRegistration?"lg:grid-cols-[minmax(450px,42%)_minmax(0,58%)]":"lg:h-[calc(100vh-220px)] lg:min-h-[610px] lg:grid-cols-[minmax(430px,43%)_minmax(0,57%)]"}`}>
+      <div className={`grid min-w-0 gap-2 ${mapFocusMode ? "grid-cols-1" : fullRegistration?"lg:grid-cols-[minmax(0,42fr)_minmax(0,58fr)]":"lg:h-[calc(100vh-220px)] lg:min-h-[610px] lg:grid-cols-[minmax(0,43fr)_minmax(0,57fr)]"}`}>
         {loadingRows || gridOpening ? <div role="status" className="rounded-2xl border border-[#1a3a5c] bg-[#0b2236] p-10 text-center"><Loader2 className="mr-3 inline animate-spin text-[#f6b84b]"/>Loading pickup proof rows…</div> :
         activeWorkspace && rows.length ? <aside className={mapFocusMode ? "min-w-0" : "min-w-0 lg:min-h-0 lg:overflow-y-auto lg:pr-1"}>
           <div className="mb-3 rounded-2xl border border-[#f6b84b]/35 bg-[#0b2236] p-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <div className="text-[10px] font-black uppercase tracking-[0.18em] text-[#f6b84b]">Process Waybill · Recycled Data Entry</div>
+                <h2 className="be-workflow-subtitle">Edit parcel</h2>
                 <div className="mt-1 text-[11px] text-[#8db4ce]">Use Save to persist changes made in the form or in the selected grid row.</div>
               </div>
               <div className="rounded-lg border border-cyan-300/30 bg-[#061524] px-3 py-2 text-[10px] font-black text-cyan-100">
@@ -4471,7 +4472,7 @@ export default function DataEntryFinancialV2Page() {
             fullMode={fullRegistration}
             onMapFocusChange={setMapFocusMode}
           />)}
-        </aside> : <div className="rounded-2xl border border-dashed border-[#31506a] bg-[#0b2236] p-10 text-center text-sm text-[#8db4ce]">Select a registration, choose a pickup, or upload a batch to start Data Entry.</div>}
+        </aside> : <div className="rounded-2xl border border-dashed border-[#31506a] bg-[#0b2236] p-10 text-center text-sm text-[#8db4ce]">Choose a verified pickup, open a Way ID from the registration grid, or upload an Excel batch.</div>}
 
 {mapFocusMode ? (
         <div className="hidden" aria-hidden="true" />
@@ -4480,7 +4481,7 @@ export default function DataEntryFinancialV2Page() {
           <div className="border-b border-[#1a3a5c] bg-[#102741] p-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="text-[10px] font-black uppercase tracking-[0.18em] text-[#f6b84b]">{fullRegistration?"REGISTERED DATA / စာရင်းသွင်းပြီး":"Registration Grid"}</div>
+                <h2 className="be-workflow-subtitle">{fullRegistration?"Registered data / စာရင်းသွင်းပြီး":"Registration grid"}</h2>
                 <div className="mt-1 text-[11px] text-[#8db4ce]">Day {dailyGridDate} · All merchants registered: {registeredRowCount} · Selected pickup: {rows.filter(row=>row.saved).length}/{rows.length}</div>
               </div>
               <div className="text-[9px] italic text-[#7aa7c6]">Open a Way ID to edit its parcel. Recipient name and phone can also be edited here.</div>
@@ -4600,28 +4601,35 @@ export default function DataEntryFinancialV2Page() {
   return (
     <div data-financial-v2-preserved-workflows="true" onPointerDownCapture={keepAddressActionTarget} className="min-h-[calc(100vh-100px)] bg-[#06101e] px-2 py-2 text-[#eef8ff]">
       <div className="mx-auto max-w-none space-y-2">
-        <header data-financial-v2-command-bar="true" className="sticky top-0 z-30 flex min-h-16 flex-wrap items-center justify-between gap-2 rounded-xl border border-[#1a3a5c] bg-[#0a192f] px-3 py-2 shadow-xl">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#fbbf24] text-xs font-black text-[#06101e]">BE</span>
-            <div className="mr-2 min-w-0"><div className="text-[10px] font-black tracking-wide text-[#fbbf24]">FINANCIAL V2 <span className="ml-1 rounded bg-emerald-500/20 px-1 text-emerald-300">{mutationMode==="ACTIVE"?"ACTIVE":"SHADOW"}</span></div><div className="max-w-44 truncate text-[10px] font-bold">Pickup စာရင်းသွင်းခြင်းနှင့် ငွေရှင်းတမ်း</div></div>
-            <nav role="tablist" aria-label="Data Entry workspace tabs" className="flex max-w-full gap-1 overflow-x-auto rounded-lg border border-slate-700 bg-[#06101e] p-1">
-              {([{key:"ENTRY",label:"Parcel Registration"},{key:"STAFF_PROGRESS",label:"Staff Progress"},{key:"RECONCILIATION",label:"Reconciliation"},{key:"DATA_TOOLS",label:"Data Tools"},{key:"PHOTOS",label:"Parcel Photos"}] as const).map(t=><button key={t.key} type="button" role="tab" aria-selected={dataEntryTab===t.key} className={`shrink-0 rounded-md px-2.5 py-2 text-[11px] font-extrabold ${dataEntryTab===t.key?"bg-[#fbbf24] text-[#06101e]":"text-slate-300 hover:bg-[#112240]"}`} onClick={()=>{setDataEntryTab(t.key);setToolDrawer(null);if(t.key==="STAFF_PROGRESS")void loadStaffProgress(progressDate);}}>{t.label}</button>)}
-            </nav>
+        <header data-financial-v2-command-bar="true" data-scroll-screen-chrome className="be-entry-header">
+          <div className="be-entry-heading-row">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+              <h1 className="be-workflow-title">Data Entry</h1>
+              <span className="rounded-md border border-slate-600 px-2 py-0.5 text-xs font-semibold text-slate-200">
+                {mutationMode === "ACTIVE" ? "Live" : "Preview"}
+              </span>
+            </div>
+            <div aria-label="Batch actions" className="be-workflow-actions">
+            <button type="button" data-address-action className="rounded-lg border border-emerald-500/50 bg-emerald-500/10 px-2.5 py-2 text-[11px] font-black text-emerald-300 disabled:opacity-40" disabled={!activeWorkspace||!rows.length||loadingRows||gridOpening||bulkCalculating||bulkSaving||waybillBusy} onClick={()=>void calculateAll()}><Calculator size={13} className="mr-1 inline"/>Calculate all</button>
+            <button type="button" data-address-action className="rounded-lg bg-emerald-500 px-3 py-2 text-[11px] font-black text-[#06101e] disabled:opacity-40" disabled={!activeWorkspace||!rows.length||loadingRows||gridOpening||bulkSaving||bulkCalculating||waybillBusy} onClick={()=>void saveAll()}><Save size={13} className="mr-1 inline"/>Save all</button>
+            </div>
           </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <nav role="tablist" aria-label="Data Entry workspace tabs" className="flex max-w-full gap-1 overflow-x-auto p-0.5">
+              {([{key:"ENTRY",label:"Parcel Registration"},{key:"STAFF_PROGRESS",label:"Staff Progress"},{key:"RECONCILIATION",label:"Reconciliation"},{key:"DATA_TOOLS",label:"Data Tools"},{key:"PHOTOS",label:"Parcel Photos"}] as const).map(t=><button key={t.key} type="button" role="tab" aria-selected={dataEntryTab===t.key} className={`shrink-0 min-h-9 rounded-md px-3 py-2 text-xs font-extrabold ${dataEntryTab===t.key?"bg-[#fbbf24] text-[#06101e]":"text-slate-300 hover:bg-[#112240]"}`} onClick={()=>{setDataEntryTab(t.key);setToolDrawer(null);if(t.key==="STAFF_PROGRESS")void loadStaffProgress(progressDate);}}>{t.label}</button>)}
+            </nav>
+        </header>
+        <details className="be-workflow-disclosure">
+          <summary>Excel, contracts and photo policy</summary>
+          <div className="be-workflow-actions">
             {registrationTemplateButton}
             <button type="button" onClick={openExcelUpload} className="inline-flex items-center gap-2 rounded-lg bg-[#fbbf24] px-4 py-2.5 text-[11px] font-black text-[#06101e]"><Upload size={14}/>Upload Excel</button>
-            <span className="hidden max-w-52 truncate rounded-lg bg-[#06101e] px-2 py-2 text-[10px] font-bold text-amber-300 lg:block">{selectedPickupId||"No pickup selected"} · {rows.filter(r=>r.saved).length}/{rows.length}</span>
             <button type="button" className="rounded-lg border border-slate-600 bg-[#112240] px-2.5 py-2 text-[11px] font-bold text-amber-300" onClick={()=>setToolDrawer("CONTRACT")}>Contract &amp; Qty</button>
             <button type="button" className="rounded-lg border border-slate-600 bg-[#112240] px-2.5 py-2 text-[11px] font-bold text-sky-300" onClick={()=>setToolDrawer("BATCH")}>Batch &amp; Excel</button>
             <button type="button" data-registration-export-shortcut="true" className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-400 px-3 py-2 text-[11px] font-black text-[#04111d] hover:bg-cyan-300" onClick={()=>setToolDrawer("EXPORT")}><Download size={14}/>Download Registration Excel</button>
-            <button type="button" data-address-action className="rounded-lg border border-emerald-500/50 bg-emerald-500/10 px-2.5 py-2 text-[11px] font-black text-emerald-300 disabled:opacity-40" disabled={!activeWorkspace||!rows.length||loadingRows||gridOpening||bulkCalculating||bulkSaving||waybillBusy} onClick={()=>void calculateAll()}><Calculator size={13} className="mr-1 inline"/>Calc All</button>
-            <button type="button" data-address-action className="rounded-lg bg-emerald-500 px-3 py-2 text-[11px] font-black text-[#06101e] disabled:opacity-40" disabled={!activeWorkspace||!rows.length||loadingRows||gridOpening||bulkSaving||bulkCalculating||waybillBusy} onClick={()=>void saveAll()}><Save size={13} className="mr-1 inline"/>Save All</button>
           </div>
-        </header>
+          <PickupPhotoPolicyControl onRuleChange={setPhotoRequired}/>
+        </details>
         {!fullRegistration && registrationTemplateStatus}
-
-        <PickupPhotoPolicyControl onRuleChange={setPhotoRequired}/>
 
         {message?<div className="rounded-xl border border-[#ff6b6b]/35 bg-[#3a1e28] p-3 text-[12px] text-[#ff9aa2]"><AlertTriangle size={15} className="mr-2 inline"/>{message}</div>:null}
 
@@ -4730,12 +4738,19 @@ export default function DataEntryFinancialV2Page() {
             </div>
           </div>
         </div>:null}
-        <div role="tabpanel" aria-label="Parcel Registration" className={dataEntryTab==="ENTRY"?"space-y-4":"hidden"}>
-        <section className="rounded-2xl border border-[#1a3a5c] bg-[#0b2236] p-4">
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="min-w-[320px] flex-1">
-              <div className={labelClass}>စစ်ဆေးပြီး Pickup ကို ရွေးချယ်ရန်</div>
-              <select data-pickup-review-select="true" className={inputClass}
+        <div role="tabpanel" aria-label="Parcel Registration" className={dataEntryTab==="ENTRY"?"space-y-3":"hidden"}>
+        <section className="be-workflow-section">
+          <div className="be-workflow-section-heading">
+            <div className="min-w-0">
+              <h2>Parcel registration</h2>
+              <p className="m-0 text-xs text-slate-300">{selectedPickupId ? rows.filter(row=>row.saved).length + "/" + rows.length + " registered" : "No pickup selected"}</p>
+            </div>
+            <button type="button" onClick={openExcelUpload} className="inline-flex items-center gap-2 rounded-lg bg-[#fbbf24] px-4 py-2.5 text-[11px] font-black text-[#06101e]"><Upload size={14}/>Upload Excel</button>
+          </div>
+          <div className="be-entry-pickup">
+            <div className="min-w-0">
+              <label htmlFor="data-entry-pickup" className={labelClass}>Verified pickup / စစ်ဆေးပြီး Pickup</label>
+              <select id="data-entry-pickup" data-pickup-review-select="true" className={inputClass}
                 value={bulkUploadSelected || selectedPickup ? selectedPickupId : ""}
                 disabled={gridSwitchBusy}
                 onChange={(e)=>setSelectedPickupId(e.target.value)}>
@@ -4755,10 +4770,9 @@ export default function DataEntryFinancialV2Page() {
             <button type="button" onClick={()=>{setAdditionalReason("");setAdditionalCount(1);setToolDrawer("CONTRACT");}}
               disabled={!selectedPickup||!activeWorkspace||gridSwitchBusy}
               className="inline-flex items-center gap-2 rounded-lg bg-cyan-400 px-4 py-2.5 text-[11px] font-black text-[#04111e] disabled:opacity-50"><Plus size={14}/>ADD PARCEL</button>
+          </div>
+          <div className="be-workflow-actions be-entry-processing" aria-label="Calculate, save and generate waybills">
             <button type="button" data-address-action onClick={()=>void calculateAll()} disabled={!rows.length || bulkCalculating || bulkSaving || waybillBusy} className="inline-flex items-center gap-2 rounded-lg border border-[#34d399]/40 bg-[#0d3b32] px-4 py-2.5 text-[11px] font-black text-[#68e8bd] disabled:opacity-50">{bulkCalculating?<Loader2 size={14} className="animate-spin"/>:<Calculator size={14}/>}CALCULATE ALL</button>
-            <button type="button" onClick={downloadUnresolvedRows} disabled={!rows.length||bulkCalculating||bulkSaving} className="rounded-lg border border-amber-300/40 px-3 py-2 text-[11px] font-black text-amber-100 disabled:opacity-50">DOWNLOAD UNRESOLVED ROWS</button>
-            <button type="button" onClick={()=>void skipPendingClarificationAll()} disabled={!pendingClarificationRows.length||bulkCalculating||bulkSaving||locationReviewBusy||waybillBusy} className="rounded-lg border border-amber-300/50 bg-amber-400/10 px-3 py-2 text-[11px] font-black text-amber-100 disabled:opacity-40">SKIP PENDING CLARIFICATION FOR ALL ({pendingClarificationRows.length})</button>
-            <button type="button" onClick={()=>void skipPhotoReviewAll()} disabled={!pendingPhotoWaiverRows.length||bulkCalculating||bulkSaving||waybillBusy} className="rounded-lg border border-orange-300/50 bg-orange-400/10 px-3 py-2 text-[11px] font-black text-orange-100 disabled:opacity-40">SKIP PHOTO REVIEW WITH REASON FOR ALL ({pendingPhotoWaiverRows.length})</button>
             <button type="button" data-address-action onClick={()=>void saveAll()} disabled={!rows.length || bulkSaving || bulkCalculating || waybillBusy} className="inline-flex items-center gap-2 rounded-lg border border-emerald-300/50 bg-emerald-600 px-4 py-2.5 text-[11px] font-black text-white disabled:opacity-50">{bulkSaving?<Loader2 size={14} className="animate-spin"/>:<Save size={14}/>}SAVE ALL</button>
             <button
               type="button" data-address-action
@@ -4776,6 +4790,14 @@ export default function DataEntryFinancialV2Page() {
             <button type="button" onClick={()=>setFullRegistration(true)} disabled={!rows.length} className="inline-flex items-center gap-2 rounded-lg bg-[#f6b84b] px-4 py-2.5 text-[11px] font-black text-[#061524] disabled:opacity-50"><Maximize2 size={14}/>စာရင်းသွင်းမျက်နှာပြင် အပြည့်</button>
 
           </div>
+          <details className="be-workflow-disclosure be-entry-exceptions">
+            <summary>Registration exceptions <span>{pendingClarificationRows.length} address · {pendingPhotoWaiverRows.length} photo</span></summary>
+            <div className="be-workflow-actions">
+            <button type="button" onClick={downloadUnresolvedRows} disabled={!rows.length||bulkCalculating||bulkSaving} className="rounded-lg border border-amber-300/40 px-3 py-2 text-[11px] font-black text-amber-100 disabled:opacity-50">DOWNLOAD UNRESOLVED ROWS</button>
+            <button type="button" onClick={()=>void skipPendingClarificationAll()} disabled={!pendingClarificationRows.length||bulkCalculating||bulkSaving||locationReviewBusy||waybillBusy} className="rounded-lg border border-amber-300/50 bg-amber-400/10 px-3 py-2 text-[11px] font-black text-amber-100 disabled:opacity-40">SKIP PENDING CLARIFICATION FOR ALL ({pendingClarificationRows.length})</button>
+            <button type="button" onClick={()=>void skipPhotoReviewAll()} disabled={!pendingPhotoWaiverRows.length||bulkCalculating||bulkSaving||waybillBusy} className="rounded-lg border border-orange-300/50 bg-orange-400/10 px-3 py-2 text-[11px] font-black text-orange-100 disabled:opacity-40">SKIP PHOTO REVIEW WITH REASON FOR ALL ({pendingPhotoWaiverRows.length})</button>
+            </div>
+          </details>
         </section>
         {!fullRegistration?workspace:null}
         </div>
