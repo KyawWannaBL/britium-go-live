@@ -23,7 +23,9 @@ function redirectToLogin(path: string) {
 
 export async function checkEnterpriseAuthGate() {
   const path = hashPath();
-  if (isPublic(path)) return;
+  // AuthLayout owns this route and preserves its merchant query when it
+  // needs to send a signed-out user through the login screen.
+  if (isPublic(path) || path === "/merchant-accounts") return;
   if (hasLocalSession()) return;
 
   try {

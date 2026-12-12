@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router-dom";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import MerchantCodPolicy from "@/components/accounts/MerchantCodPolicy";
 import { requestSessionRpc } from "@/integrations/supabase/client";
@@ -32,7 +33,11 @@ export default function MerchantAccountsPage() {
   const [staff, setStaff] = useState<Staff[]>([]);
   const [staffSearch, setStaffSearch] = useState("");
   const [search, setSearch] = useState("");
-  const [code, setCode] = useState(() => new URLSearchParams(window.location.search).get("merchant") || "");
+  const [params] = useSearchParams();
+  const requestedMerchant = params.get("merchant") || "";
+  const [code, setCode] = useState(requestedMerchant);
+
+  useEffect(() => setCode(requestedMerchant), [requestedMerchant]);
   const [email, setEmail] = useState("");
   const [scope, setScope] = useState("role");
   const [subject, setSubject] = useState("operations-manager");
