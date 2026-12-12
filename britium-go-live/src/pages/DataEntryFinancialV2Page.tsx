@@ -329,12 +329,25 @@ function rowWithAutomaticCharge(row:ParcelRow,options:TariffOption[]):ParcelRow 
   return charge===null?row:{...row,delivery_charges:charge};
 }
 function readyForAutomaticQuote(row:ParcelRow,pickup:Pickup,options:TariffOption[]) {
-  if(row.saved||row.skipped||row.registrationEditLocked||!row.recipient_name.trim()||!row.delivery_address.trim()||
-    !row.recipient_phone.trim()||!(Number(row.weight_kg)>0)||!routeReady(row,options)) return false;
+  const phone = parseRegistrationPhones(row.recipient_phone);
+  const weight = Number(row.weight_kg);
+  if(row.pickup_id!==pickup.pickup_id||row.saved||row.skipped||row.registrationEditLocked||
+    !row.recipient_name.trim()||!row.delivery_address.trim()||phone.error||!phone.numbers.length||
+    !Number.isFinite(weight)||weight<=0||!routeReady(row,options)) return false;
   if(isConsolidatedBulkPickup(pickup)&&!consolidatedMerchantInput(pickup,row)) return false;
-  if(row.collectionPricing?.collectionOverride!==undefined&&row.collectionPricing.collectionOverride!=="") return true;
-  if(isExact(row.amount_entry_type)) return row.merchant_stated_total_amount!=="";
-  return (row.delivery_charges!==""||row.collectionPricing?.usePublishedBase===true)&&(row.amount_entry_type==="DELIVERY_CHARGE_ONLY"||row.item_price!=="");
+
+  const validAmount = (value: number | "" | undefined) =>
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+  const override = row.collectionPricing?.collectionOverride;
+  if(override!==undefined&&override!=="") return validAmount(override);
+  if(isExact(row.amount_entry_type)) return validAmount(row.merchant_stated_total_amount);
+  return (validAmount(row.delivery_charges)||(row.delivery_charges===""&&row.collectionPricing?.usePublishedBase===true))
+    && (row.amount_entry_type==="DELIVERY_CHARGE_ONLY"||validAmount(row.item_price));
+}
+
+function hasRegistrationQuote(quote: Record<string, any> | undefined) {
+  const cod = quote?.cod_amount;
+  return quote?.validation_status!=="ERROR" && cod!=null && cod!=="" && Number.isFinite(Number(cod));
 }
 function codFeePreview(codValue: unknown, paymentType: unknown = "COD") {
   const cod = Math.max(0, num(codValue));
@@ -890,13 +903,13 @@ function RecipientAddressFields({ row, inputClass, disabled, onLabel, onFinal }:
   return (
     <div className="space-y-2">
       <Field label="ပါဆယ်ပေါ်ရှိ လိပ်စာ / Address on parcel label">
-        <BufferedDataEntryInput multiline rows={2} className={inputClass} data-recipient-address-input
+        <BufferedDataEntryInput commitDelayMs={500} multiline rows={2} className={inputClass} data-recipient-address-input
           value={row.merchantLabelAddress ?? row.delivery_address} disabled={disabled} onCommit={onLabel} />
       </Field>
       <div className="rounded-lg border-2 border-amber-400 bg-amber-100 p-2.5 text-slate-950">
         <label>
           <span className="mb-1 block text-xs font-bold">စီစဉ်ထားသော လိပ်စာ / Final recipient address</span>
-          <BufferedDataEntryInput multiline rows={2} className={inputClass} data-recipient-address-input
+          <BufferedDataEntryInput commitDelayMs={500} multiline rows={2} className={inputClass} data-recipient-address-input
             value={row.delivery_address} disabled={disabled} onCommit={onFinal} />
         </label>
         {approved && approved !== row.delivery_address && <div className="mt-2 text-xs">
@@ -1028,7 +1041,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
   const photoReady = Boolean(!photoRequired || row.photoReviewed || row.isAdditionalRegistration || row.photoUnavailableAcknowledged || row.photoTemporaryWaiver);
   const locationReady = Boolean(!route.mapRequired || row.locationStatus==="SYNCED");
   const merchantMissing = consolidatedPickup && !originalMerchantReference(row.sourceMerchantCode) && !originalMerchantReference(row.sourceMerchantName);
-  const saveBlocked = row.registrationEditLocked || busy || row.checking || row.skipped || row.calculating || row.calculationFailed || row.calculation?.validation_status === "ERROR" || merchantMissing || !photoReady || !routeReady(row,tariffOptions);
+  const saveBlocked = (!row.saved && !hasRegistrationQuote(row.calculation)) || row.registrationEditLocked || busy || row.checking || row.skipped || row.calculating || row.calculationFailed || row.calculation?.validation_status === "ERROR" || merchantMissing || !photoReady || !routeReady(row,tariffOptions);
   const statusText = row.saved ? "REGISTERED" : row.skipped ? "PENDING" : row.calculating ? "CALCULATING" : "DRAFT";
   const statusClass = row.saved
     ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-200"
@@ -1117,16 +1130,16 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
                                 <span className="text-[9px] font-bold text-[#8db4ce]">{row.historyLookupStatus==="MATCHED"?`MATCHED · ${row.historyMatchCount||1}`:row.historyLookupStatus==="NO_MATCH"?"NO HISTORY MATCH":row.historyLookupStatus==="ERROR"?"HISTORY ERROR":"AUTO CHECK READY"}</span>
                               </div>
                               <Field label="လက်ခံသူအမည် / Recipient Name">
-                                <BufferedDataEntryInput className={inputClass} value={row.recipient_name} onCommit={(value)=>updateRow(index,{recipient_name:value})}/>
+                                <BufferedDataEntryInput commitDelayMs={500} className={inputClass} value={row.recipient_name} onCommit={(value)=>updateRow(index,{recipient_name:value})}/>
                               </Field>
                               <TownshipTariffField row={row} index={index} updateRow={updateRow} tariffOptions={tariffOptions} providerOptions={providerOptions}/>
                               {addressFields}
                               <div className="grid grid-cols-2 gap-3">
-                                <Field label="Weight (kg)"><BufferedDataEntryInput type="number" step="0.01" className={inputClass} value={row.weight_kg} onCommit={(value)=>updateRow(index,{weight_kg:value===""?"":Number(value)})}/></Field>
-                                {!isExact(type)&&type!=="DELIVERY_CHARGE_ONLY"?<Field label="Item Price"><BufferedDataEntryInput type="number" className={inputClass} value={row.item_price} onCommit={(value)=>updateRow(index,{item_price:value===""?"":Number(value)})}/></Field>:<div/>}
+                                <Field label="Weight (kg)"><BufferedDataEntryInput commitDelayMs={500} type="number" step="0.01" className={inputClass} value={row.weight_kg} onCommit={(value)=>updateRow(index,{weight_kg:value===""?"":Number(value)})}/></Field>
+                                {!isExact(type)&&type!=="DELIVERY_CHARGE_ONLY"?<Field label="Item Price"><BufferedDataEntryInput commitDelayMs={500} type="number" className={inputClass} value={row.item_price} onCommit={(value)=>updateRow(index,{item_price:value===""?"":Number(value)})}/></Field>:<div/>}
                               </div>
-                              {!isExact(type)?<Field label="Deli Fee (OS)"><BufferedDataEntryInput type="number" className={inputClass} value={row.delivery_charges} placeholder={String(row.calculation?.registration_published_base_mmk??(route.stationRequired?automaticDeliveryCharge(row,tariffOptions):null)??"Auto from published tariff")} onCommit={(value)=>updateRow(index,{delivery_charges:value===""?"":Number(value)})}/></Field>:null}
-                              {isExact(type)?<Field label="Final COD to Collect"><BufferedDataEntryInput type="number" className={inputClass} value={row.merchant_stated_total_amount} onCommit={(value)=>updateRow(index,{merchant_stated_total_amount:value===""?"":Number(value)})}/></Field>:null}
+                              {!isExact(type)?<Field label="Deli Fee (OS)"><BufferedDataEntryInput commitDelayMs={500} type="number" className={inputClass} value={row.delivery_charges} placeholder={String(row.calculation?.registration_published_base_mmk??(route.stationRequired?automaticDeliveryCharge(row,tariffOptions):null)??"Auto from published tariff")} onCommit={(value)=>updateRow(index,{delivery_charges:value===""?"":Number(value)})}/></Field>:null}
+                              {isExact(type)?<Field label="Final COD to Collect"><BufferedDataEntryInput commitDelayMs={500} type="number" className={inputClass} value={row.merchant_stated_total_amount} onCommit={(value)=>updateRow(index,{merchant_stated_total_amount:value===""?"":Number(value)})}/></Field>:null}
                               <Field label="Remarks"><BufferedDataEntryInput multiline rows={2} className={inputClass} value={row.remarks} onCommit={(value)=>updateRow(index,{remarks:value})}/></Field>
                               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                                 <button type="button" data-address-action onClick={()=>validateInput(index)} disabled={busy||row.checking||row.calculating} className="rounded-lg border border-[#2a5272] px-3 py-2 text-[10px] font-black text-white disabled:opacity-40">CHECK INPUT</button>
@@ -1222,7 +1235,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
               </div>
 
               <Field label="လက်ခံသူအမည် / Recipient Name">
-                <BufferedDataEntryInput className={inputClass} value={row.recipient_name} onCommit={(value) => updateRow(index,{recipient_name:value})}/>
+                <BufferedDataEntryInput commitDelayMs={500} className={inputClass} value={row.recipient_name} onCommit={(value) => updateRow(index,{recipient_name:value})}/>
               </Field>
 
               <TownshipTariffField row={row} index={index} updateRow={updateRow} tariffOptions={tariffOptions} providerOptions={providerOptions} />
@@ -1236,7 +1249,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
                   ["houseNumber","အိမ်/တိုက်ခန်း အမှတ် / House / Apartment No."],
                   ["addressRemarks","လိပ်စာအနီးရှိ အထင်ကရနေရာ / Address Remarks"],
                 ] as const).map(([key,label])=><Field key={key} label={label}>
-                  <BufferedDataEntryInput className={inputClass} list={key==="streetName"?"registration-streets":undefined}
+                  <BufferedDataEntryInput commitDelayMs={500} className={inputClass} list={key==="streetName"?"registration-streets":undefined}
                     value={row.addressParts?.[key]??""} onCommit={value=>{
                       const parts={...row.addressParts,[key]:value};
                       applyRecipientAddress({addressParts:parts,delivery_address:structuredAddress(parts),addressNeedsReview:false});
@@ -1255,7 +1268,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
               <div className="sm:col-span-2">{addressFields}</div>
 
               <Field label="အလေးချိန် / Weight (kg)">
-                <BufferedDataEntryInput type="number" step="0.01" className={inputClass} value={row.weight_kg} onCommit={(value)=>updateRow(index,{weight_kg:value===""?"":Number(value)})}/>
+                <BufferedDataEntryInput commitDelayMs={500} type="number" step="0.01" className={inputClass} value={row.weight_kg} onCommit={(value)=>updateRow(index,{weight_kg:value===""?"":Number(value)})}/>
               </Field>
 
               <fieldset className="sm:col-span-2 rounded-lg border border-[#31506a] p-3">
@@ -1322,7 +1335,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
             <div className="mb-3 text-[10px] font-black uppercase tracking-[0.16em] text-[#f6b84b]">Charges & COD Inputs</div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {!isExact(type) && type!=="DELIVERY_CHARGE_ONLY" ? <Field label="ပစ္စည်းတန်ဖိုး / Item Price">
-                <BufferedDataEntryInput type="number" className={inputClass} value={row.item_price} onCommit={(value)=>{
+                <BufferedDataEntryInput commitDelayMs={500} type="number" className={inputClass} value={row.item_price} onCommit={(value)=>{
                   const item_price=value===""?"":Number(value);
                   const nextRow={...row,item_price};
                   const nextRoute=routeForRow(nextRow,tariffOptions);
@@ -1331,11 +1344,11 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
               </Field>:null}
 
               {!isExact(type) ? <Field label="ကုန်သည်သတ်မှတ် ပို့ဆောင်ခ / Deli Fee (OS)">
-                <BufferedDataEntryInput type="number" className={inputClass} value={row.delivery_charges} placeholder={String(row.calculation?.registration_published_base_mmk??(route.stationRequired?automaticDeliveryCharge(row,tariffOptions):null)??"Auto from published tariff")} onCommit={(value)=>updateRow(index,{delivery_charges:value===""?"":Number(value)})}/>
+                <BufferedDataEntryInput commitDelayMs={500} type="number" className={inputClass} value={row.delivery_charges} placeholder={String(row.calculation?.registration_published_base_mmk??(route.stationRequired?automaticDeliveryCharge(row,tariffOptions):null)??"Auto from published tariff")} onCommit={(value)=>updateRow(index,{delivery_charges:value===""?"":Number(value)})}/>
               </Field>:null}
 
               {isExact(type) ? <div className="sm:col-span-2"><Field label="အတိအကျ / Final COD to Collect">
-                <BufferedDataEntryInput type="number" className={inputClass} value={row.merchant_stated_total_amount} onCommit={(value)=>updateRow(index,{merchant_stated_total_amount:value===""?"":Number(value)})}/>
+                <BufferedDataEntryInput commitDelayMs={500} type="number" className={inputClass} value={row.merchant_stated_total_amount} onCommit={(value)=>updateRow(index,{merchant_stated_total_amount:value===""?"":Number(value)})}/>
               </Field></div>:null}
 
               <div className="sm:col-span-2 grid gap-2 rounded-lg border border-cyan-400/30 p-3 sm:grid-cols-3">
@@ -1344,7 +1357,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
                   ["packageCount","Package count"],
                   ["collectionOverride","အမှန်တစ်ကယ်ကျသင့်ငွေ (Final amount to collect)"],
                 ] as const).map(([key,label])=><Field key={key} label={label}>
-                  <BufferedDataEntryInput className={inputClass} type="number" min={key==="collectionOverride"?"0":"0.01"}
+                  <BufferedDataEntryInput commitDelayMs={500} className={inputClass} type="number" min={key==="collectionOverride"?"0":"0.01"}
                     step={["lengthCm","widthCm","heightCm"].includes(key)?"0.01":"1"}
                     value={row.collectionPricing?.[key]??""} disabled={row.registrationEditLocked||busy}
                     onCommit={value=>updateRow(index,{collectionPricing:{...row.collectionPricing,[key]:value===""?"":Number(value)}})}/>
@@ -1358,11 +1371,11 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
               </div>
 
               <Field label="CBM Surcharge">
-                <BufferedDataEntryInput type="number" className={inputClass} value={row.cbm_surcharge} onCommit={(value)=>updateRow(index,{cbm_surcharge:value===""?"":Number(value)})}/>
+                <BufferedDataEntryInput commitDelayMs={500} type="number" className={inputClass} value={row.cbm_surcharge} onCommit={(value)=>updateRow(index,{cbm_surcharge:value===""?"":Number(value)})}/>
               </Field>
 
               <Field label="Other Surcharge">
-                <BufferedDataEntryInput type="number" className={inputClass} value={row.other_surcharge} onCommit={(value)=>updateRow(index,{other_surcharge:value===""?"":Number(value)})}/>
+                <BufferedDataEntryInput commitDelayMs={500} type="number" className={inputClass} value={row.other_surcharge} onCommit={(value)=>updateRow(index,{other_surcharge:value===""?"":Number(value)})}/>
               </Field>
 
               <div className="sm:col-span-2">
@@ -1388,7 +1401,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
               </Field>
               <Field label="Highway Handoff Station Name">
                 {row.handoffStationCode==="OTHER"
-                  ? <BufferedDataEntryInput className={inputClass} value={row.handoffStationName} disabled={row.registrationEditLocked||busy} onCommit={value=>updateRow(index,{handoffStationName:value})} placeholder="Type the actual gate name"/>
+                  ? <BufferedDataEntryInput commitDelayMs={500} className={inputClass} value={row.handoffStationName} disabled={row.registrationEditLocked||busy} onCommit={value=>updateRow(index,{handoffStationName:value})} placeholder="Type the actual gate name"/>
                   : <input className={inputClass} value={row.handoffStationName} readOnly/>}
               </Field>
               <Field label="Highway Delivery Charge (MMK)">
@@ -1538,7 +1551,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
         </div>:null}
         <div className={`grid grid-cols-1 gap-2 ${fullMode?"sm:grid-cols-4":"sm:grid-cols-[auto_1fr_1.2fr]"}`}>
           <button type="button" onClick={() => skip(index)} disabled={busy || row.checking || row.calculating || row.registrationExists} className={`rounded-lg border px-3 py-2.5 text-[10px] font-black disabled:opacity-50 ${fullMode?"border-amber-600/50 bg-amber-100 text-amber-900":"border-amber-300/40 text-amber-200"}`}>{row.skipped ? "RESUME" : "PENDING / SKIP"}</button>
-          <button type="button" data-address-action onClick={() => calculate(index)} disabled={busy || row.calculating || row.skipped} className={`inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-[11px] font-black disabled:opacity-50 ${fullMode?"border-sky-500 bg-sky-100 text-sky-900":"border-[#3aa7de]/50 bg-[#12314a] text-[#8fd3ff]"}`}>
+          <button type="button" data-address-action onClick={() => calculate(index)} disabled={busy || row.saved || row.registrationEditLocked || row.calculating || row.skipped} className={`inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-[11px] font-black disabled:opacity-50 ${fullMode?"border-sky-500 bg-sky-100 text-sky-900":"border-[#3aa7de]/50 bg-[#12314a] text-[#8fd3ff]"}`}>
             {row.calculating ? <Loader2 size={14} className="animate-spin" /> : <Calculator size={14}/>} CALCULATE
           </button>
           <button type="button" data-address-action onClick={() => save(index)} disabled={saveBlocked} className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-[11px] font-black disabled:opacity-40 ${fullMode?"bg-emerald-600 text-white":"bg-[#21c7e8] text-[#04111d]"}`}>
@@ -1548,6 +1561,9 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
             {row.checking ? <Loader2 size={14} className="animate-spin" /> : <Save size={14}/>} SAVE & NEXT
           </button>:null}
         </div>
+        {!row.saved&&!row.registrationEditLocked&&!row.skipped&&!row.calculationFailed&&<p role="status" className={`mt-2 text-[10px] ${fullMode?"text-[#2b2416]":"text-[#9fd7f6]"}`}>
+          {row.calculating?"Calculating registration charges…":hasRegistrationQuote(row.calculation)?"Charges calculated. Review the amounts before saving.":"Charges calculate automatically when the required details are complete."}
+        </p>}
         {row.registrationEditLocked?<p className="mt-3 text-xs font-bold text-amber-300">This parcel is locked by a Wayplan, dispatch or settlement.</p>:row.waybillPublished?<p className="mt-3 text-xs text-amber-200">Save changes before the parcel is added to a Wayplan. The Way ID stays the same. Reprint the label if its details changed.</p>:row.registrationExists&&deleteRegistration?<div className="mt-3 border-t border-rose-300/30 pt-3">
           {!deleteOpen?<button type="button" disabled={busy||row.checking} onClick={()=>setDeleteOpen(true)} className="min-h-11 rounded-lg border border-rose-400 bg-rose-950 px-3 text-xs font-bold text-rose-100 disabled:opacity-40">Delete unpublished registration</button>:<div className="space-y-2 rounded-xl bg-[#061524] p-3">
             <p className="text-xs text-white">Remove this registration before waybill publication. Pickup photos and an audit recovery record are retained.</p>
@@ -2110,7 +2126,7 @@ export default function DataEntryFinancialV2Page() {
         const updated={...candidate,delivery_address:address,addressParts:parts};
         patch={...patch,delivery_address:address,addressParts:parts,...routingPatch(routeForRow(updated,tariffOptions),updated)};
       }
-      const editableKeys: (keyof ParcelRow)[] = ['sourceMerchantCode','sourceMerchantName','recipient_name','recipient_phone','township','delivery_address','weight_kg','customer_tier','service_type','amount_entry_type','item_price','delivery_charges','merchant_stated_total_amount','cbm_surcharge','collectionPricing','registrationHandoff','other_surcharge','remarks','handoffStationName','handoffStationCode','sourceWard','sourcePostalCode','addressParts','service_provider_code','masterRegionId','masterTownshipId'];
+      const editableKeys: (keyof ParcelRow)[] = ['sourceMerchantCode','sourceMerchantName','recipient_name','recipient_phone','township','delivery_address','weight_kg','customer_tier','service_type','amount_entry_type','item_price','delivery_charges','merchant_stated_total_amount','cbm_surcharge','merchant_payable_charges','other_merchant_credits','collectionPricing','registrationHandoff','other_surcharge','remarks','handoffStationName','handoffStationCode','sourceWard','sourcePostalCode','addressParts','service_provider_code','masterRegionId','masterTownshipId'];
       const entryChanged = editableKeys.some(key => patch[key] !== undefined && patch[key] !== row[key]);
       const destinationChanged=(patch.masterRegionId!==undefined&&patch.masterRegionId!==row.masterRegionId)
         ||(patch.masterTownshipId!==undefined&&patch.masterTownshipId!==row.masterTownshipId)
@@ -2741,7 +2757,11 @@ export default function DataEntryFinancialV2Page() {
         throw new Error(ORIGINAL_MERCHANT_REQUIRED);
       }
       const {result,validationRow,details}=await resolveRegistrationQuote(pricingRow,pickup);
-      const mismatch=result.ok?receiverQuoteMismatch(validationRow,result.data||{}):null;
+      const mismatch=result.ok
+        ? (hasRegistrationQuote(result.data)
+          ? receiverQuoteMismatch(validationRow,result.data)
+          : "The calculator did not return a valid collection total. Use Calculate to retry.")
+        : null;
       const resolution=result.raw?.server_resolution||{};
       const resolvedTier=text(resolution.resolved_customer_tier||result.data?.customer_tier).toUpperCase();
       const resolvedProvider=text(result.data?.service_provider_code||resolution.service_provider_code).toUpperCase();
@@ -2763,7 +2783,8 @@ export default function DataEntryFinancialV2Page() {
 
   async function calculateRow(index:number):Promise<boolean>{
     if(!selectedPickup) return false;
-    const row=rows[index]; if(!row || row.skipped || row.registrationEditLocked) return false;
+    const row=rows[index];
+    if(!row||row.saved||row.skipped||row.registrationEditLocked||row.checking||row.calculating||row.pickup_id!==selectedPickup.pickup_id) return false;
     if (isConsolidatedBulkPickup(selectedPickup) && !consolidatedMerchantInput(selectedPickup,row)) {
       updateRow(index,{message:ORIGINAL_MERCHANT_REQUIRED});
       return false;
@@ -2919,7 +2940,12 @@ export default function DataEntryFinancialV2Page() {
     }
 
     if(!selectedPickup) return false;
-    const row=rows[index]; if(!row || row.skipped || row.registrationEditLocked) return false;
+    const row=rows[index];
+    if(!row||row.saved||row.skipped||row.registrationEditLocked||row.calculating||row.checking||row.pickup_id!==selectedPickup.pickup_id) return false;
+    if(row.calculationFailed||!hasRegistrationQuote(row.calculation)){
+      updateRow(index,{message:row.message||"Complete the required details and review the calculated charges before saving."});
+      return false;
+    }
     const phone=parseRegistrationPhones(row.recipient_phone);
     if(phone.error||!phone.numbers.length){
       updateRow(index,{message:phone.error||"Receiver phone needs clarification."});
@@ -4243,21 +4269,18 @@ export default function DataEntryFinancialV2Page() {
     }
   }
 
-  const autoQuoteAttempts=useRef(new Map<string,string>());
   const currentQuoteRow=rows[pageStart];
   const currentQuotePricing=selectedPickup&&currentQuoteRow
     ?rowWithAutomaticCharge(currentQuoteRow,tariffOptions):null;
-  const currentQuoteInputs=selectedPickup&&currentQuotePricing&&activeWorkspace&&!loadingRows&&!bulkSaving&&!bulkCalculating&&
-    !waybillBusy&&(!currentQuotePricing.importedFromOs||currentQuotePricing.calculationFailed===false)&&
-    !currentQuotePricing.checking&&!currentQuotePricing.calculating&&Object.keys(currentQuotePricing.calculation||{}).length===0&&
+  const currentQuoteInputs=selectedPickup&&currentQuotePricing&&activeWorkspace&&!loadingRows&&!gridOpening&&
+    !bulkSaving&&!bulkCalculating&&!waybillBusy&&!locationReviewBusy&&
+    !currentQuotePricing.checking&&!currentQuotePricing.calculating&&!currentQuotePricing.calculationFailed&&
+    !hasRegistrationQuote(currentQuotePricing.calculation)&&
     readyForAutomaticQuote(currentQuotePricing,selectedPickup,tariffOptions)
     ?JSON.stringify(payload(currentQuotePricing,selectedPickup)):"";
   useEffect(()=>{
-    if(!currentQuoteInputs||!currentQuoteRow) return;
-    const key=currentQuoteRow.pickup_id+":"+currentQuoteRow.parcel_sequence;
-    if(autoQuoteAttempts.current.get(key)===currentQuoteInputs) return;
+    if(!currentQuoteInputs) return;
     const timer=window.setTimeout(()=>{
-      autoQuoteAttempts.current.set(key,currentQuoteInputs);
       void rowActionsRef.current.calculateRow(pageStart);
     },450);
     return ()=>window.clearTimeout(timer);
@@ -4507,7 +4530,7 @@ export default function DataEntryFinancialV2Page() {
                     <td className="max-w-[160px] truncate px-3 py-2">{row.sourceMerchantName||(index>=0?(selectedPickup?.merchant_id||selectedPickup?.merchant_name):"")||"—"}</td>
                     <td className="max-w-[160px] truncate px-3 py-2 font-semibold">{editable?
                       <label onClick={event=>event.stopPropagation()}><span className="sr-only">Grid recipient name</span>
-                        <BufferedDataEntryInput className="w-full rounded border border-sky-300 bg-white px-2 py-1" value={row.recipient_name}
+                        <BufferedDataEntryInput commitDelayMs={500} className="w-full rounded border border-sky-300 bg-white px-2 py-1" value={row.recipient_name}
                           disabled={gridSwitchBusy} onCommit={value=>updateRow(index,{recipient_name:value})}/>
                       </label>:row.recipient_name||"—"}</td>
                     <td className="whitespace-nowrap px-3 py-2">{editable?

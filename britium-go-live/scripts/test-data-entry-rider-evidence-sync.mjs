@@ -14,7 +14,7 @@ function findFunction(name,source=page){let found;function walk(n){if(ts.isFunct
 function production(name,env,source=page){return Function(...Object.keys(env),findFunction(name,source)+`;return ${name};`)(...Object.values(env));}
 function effectContaining(fragment){let found;function walk(n){if(ts.isCallExpression(n)&&n.expression.getText()==='useEffect'&&n.getText().includes(fragment))found=n;ts.forEachChild(n,walk);}walk(parse(page));assert.ok(found);return transpile(found.getText());}
 const bufferedModule={exports:{}};
-Function('require','module','exports',ts.transpileModule(fs.readFileSync(new URL('../src/components/BufferedDataEntryInput.tsx',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS}}).outputText)(createRequire(import.meta.url),bufferedModule,bufferedModule.exports);
+Function('require','module','exports','window',ts.transpileModule(fs.readFileSync(new URL('../src/components/BufferedDataEntryInput.tsx',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS}}).outputText)(createRequire(import.meta.url),bufferedModule,bufferedModule.exports,{setTimeout,clearTimeout});
 const BufferedInput=bufferedModule.exports.default;
 const text=v=>String(v??'').trim(),positiveInt=v=>Math.max(0,parseInt(v)||0);
 const fresh={id:'verification-uuid',pickup_id:'P',parcel_sequence:1,actual_weight_kg:5,parcel_weight_kg:5,proof_photo_url:'new-photo',proof_check_status:'PENDING_REVIEW',verification_status:'PENDING_REVIEW'};
@@ -383,4 +383,55 @@ test('registration grid opens the exact cross-pickup parcel and shares recipient
   await open('WAY-B-2');
   assert.equal(formName().props.value,'Edited in form');
  }finally{await act(async()=>view.unmount());}
+});
+
+test('a complete registration can calculate automatically, including zero COD',()=>{
+ const ready=production('readyForAutomaticQuote',{
+  parseRegistrationPhones:recipientPhone.parseRegistrationPhones,routeReady:()=>true,
+  isConsolidatedBulkPickup:()=>false,isExact:type=>type==='EXACT_COLLECTION_AMOUNT',
+ });
+ const pickup={pickup_id:'P'};
+ const parcel={pickup_id:'P',recipient_name:'Receiver',recipient_phone:'09123456789',delivery_address:'Final address',
+  weight_kg:2, amount_entry_type:'EXACT_COLLECTION_AMOUNT',merchant_stated_total_amount:0};
+ assert.equal(ready(parcel,pickup,[]),true);
+ assert.equal(ready({...parcel,recipient_phone:'09'},pickup,[]),false);
+ assert.equal(ready({...parcel,merchant_stated_total_amount:''},pickup,[]),false);
+ assert.equal(ready({...parcel,registrationEditLocked:true},pickup,[]),false);
+ assert.equal(ready({...parcel,amount_entry_type:'ITEM_PRICE_PLUS_DECLARED_DELIVERY',
+  item_price:12000,delivery_charges:'',collectionPricing:{usePublishedBase:true}},pickup,[]),true);
+ const hasQuote=production('hasRegistrationQuote',{});
+ assert.equal(hasQuote({cod_amount:0}),true);
+ assert.equal(hasQuote({weight_surcharge:500}),false);
+ assert.equal(hasQuote({cod_amount:0,validation_status:'ERROR'}),false);
+});
+
+test('the final charge input commits without blur, and automatic calculation replaces earlier timers',async()=>{
+ const committed=[];
+ let view;
+ await act(async()=>{view=TestRenderer.create(React.createElement(BufferedInput,{
+  value:'',type:'number',commitDelayMs:10,onCommit:value=>committed.push(value)
+ }));});
+ try{
+  await act(async()=>view.root.findByType('input').props.onChange({target:{value:'7000'}}));
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,30));});
+  assert.deepEqual(committed,['7000']);
+ }finally{await act(async()=>view.unmount());}
+ let pending;
+ const calls=[];
+ const run=Function('currentQuoteInputs','pageStart','useEffect','window','rowActionsRef',
+  effectContaining('void rowActionsRef.current.calculateRow(pageStart)'));
+ const timer={
+  setTimeout(fn){pending=fn;return fn;},
+  clearTimeout(fn){if(pending===fn)pending=undefined;},
+ };
+ const schedule=(inputs,row)=>{let cancel;run(inputs,row,fn=>{cancel=fn();},timer,{
+  current:{calculateRow:index=>calls.push(index)},
+ });return cancel;};
+ assert.equal(schedule('',0),undefined);
+ const cancel=schedule('older',0);
+ cancel();
+ assert.equal(pending,undefined);
+ schedule('current',1);
+ pending();
+ assert.deepEqual(calls,[1]);
 });
