@@ -159,6 +159,7 @@ type ParcelRow = {
   registrationExists?: boolean;
   registrationVersion?: string;
   waybillPublished?: boolean;
+  registrationEditLocked?: boolean;
   sourceMerchantName?: string;
   sourceMerchantCode?: string;
   sourceWayId?: string;
@@ -308,7 +309,7 @@ function routeForRow(row: ParcelRow, options: TariffOption[]): DataEntryProvider
   });
 }
 function automaticDeliveryCharge(row: ParcelRow, options: TariffOption[]): number | null {
-  if (row.waybillPublished) return null;
+  if (row.registrationEditLocked) return null;
   const route = routeForRow(row, options);
   if (route.stationRequired) {
     return row.delivery_charges === "" ? dataEntryHandoffStationCharge(row.handoffStationCode) : null;
@@ -320,7 +321,7 @@ function automaticDeliveryCharge(row: ParcelRow, options: TariffOption[]): numbe
   return row.delivery_charges === "" ? rate : null;
 }
 function rowWithAutomaticCharge(row:ParcelRow,options:TariffOption[]):ParcelRow {
-  if(!row.waybillPublished && row.delivery_charges==="" &&
+  if(!row.registrationEditLocked && row.delivery_charges==="" &&
     ["ITEM_PRICE_PLUS_DECLARED_DELIVERY","TOTAL_AMOUNT_INCLUDING_DELIVERY","DELIVERY_CHARGE_ONLY"].includes(row.amount_entry_type) &&
     !routeForRow(row,options).stationRequired) {
     return {...row,collectionPricing:{...row.collectionPricing,usePublishedBase:true}};
@@ -329,7 +330,7 @@ function rowWithAutomaticCharge(row:ParcelRow,options:TariffOption[]):ParcelRow 
   return charge===null?row:{...row,delivery_charges:charge};
 }
 function readyForAutomaticQuote(row:ParcelRow,pickup:Pickup,options:TariffOption[]) {
-  if(row.saved||row.skipped||row.waybillPublished||!row.recipient_name.trim()||!row.delivery_address.trim()||
+  if(row.saved||row.skipped||row.registrationEditLocked||!row.recipient_name.trim()||!row.delivery_address.trim()||
     !row.recipient_phone.trim()||!(Number(row.weight_kg)>0)||!routeReady(row,options)) return false;
   if(isConsolidatedBulkPickup(pickup)&&!consolidatedMerchantInput(pickup,row)) return false;
   if(row.collectionPricing?.collectionOverride!==undefined&&row.collectionPricing.collectionOverride!=="") return true;
@@ -544,7 +545,7 @@ function addressLabelPatch(label: string, row: Pick<ParcelRow, "township" | "rem
 }
 
 function prepareDraftAddress(row: ParcelRow): ParcelRow {
-  if (row.saved || row.waybillPublished || row.merchantLabelAddress !== undefined || !row.delivery_address) return row;
+  if (row.saved || row.registrationEditLocked || row.merchantLabelAddress !== undefined || !row.delivery_address) return row;
   const address = addressLabelPatch(row.delivery_address, row);
   return {
     ...row,
@@ -673,7 +674,7 @@ function mergePickupEvidence(previous:Partial<ParcelRow>, fresh:ParcelRow):Parce
       addressNeedsReview: previous.addressNeedsReview,
     } : {}),
     pickup_id:fresh.pickup_id,parcel_sequence:fresh.parcel_sequence,delivery_way_id:fresh.delivery_way_id,
-    registrationExists:fresh.registrationExists,registrationVersion:fresh.registrationVersion,waybillPublished:fresh.waybillPublished,
+    registrationExists:fresh.registrationExists,registrationVersion:fresh.registrationVersion,waybillPublished:fresh.waybillPublished,registrationEditLocked:fresh.registrationEditLocked,
     proof_url:fresh.proof_url,proof_ref:fresh.proof_ref,photo_status:fresh.photo_status,
     photoReviewed:fresh.photoReviewed,photoReviewStatus:fresh.photoReviewStatus,
     photoRejectionReason:fresh.photoRejectionReason,photoRejectionNote:fresh.photoRejectionNote,
@@ -713,7 +714,7 @@ function RegistrationLocationFields({row,index,updateRow,tariffOptions}:{
   const wards=wardsForTownship(town?.id);
   const ward=findLocationChoice(wards,row.sourceWard||postal?.quarterMm||postal?.quarter||"",row.sourcePostalCode||postal?.postalCode)
     ||findLocationChoice(wards,row.sourceWard||"");
-  const disabled=row.waybillPublished||row.skipped||row.checking;
+  const disabled=row.registrationEditLocked||row.skipped||row.checking;
   const key=row.pickup_id+":"+row.parcel_sequence;
   return <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
     <RegistrationLocationCombobox key={key+":region"} label="တိုင်း/ပြည်နယ် / Region" placeholder="ရန်ကုန် / Yangon" inputClass={inputClass}
@@ -795,7 +796,7 @@ function TownshipTariffField({ row, index, updateRow, tariffOptions, providerOpt
     const dagonRate = (["တောင်ဒဂုံ","အရှေ့ဒဂုံ","မြောက်ဒဂုံ","ဒဂုံဆိပ်ကမ်း"].includes(nextRoute.township) || nextRoute.reason === "EXPLICIT_ROYAL_DAGON") && nextRoute.option && ["BRITIUM","ROYAL EXPRESS"].includes(nextRoute.providerCode) ? tariffRate(nextRoute.option as TariffOption,row.customer_tier) : null;
     updateRow(index, {
       ...routingPatch(nextRoute,{...row,township:option.destination_name}),
-      ...(dagonRate != null && !row.waybillPublished && row.amount_entry_type !== "EXACT_COLLECTION_AMOUNT" ? {delivery_charges:dagonRate,calculation:{}} : {}),
+      ...(dagonRate != null && !row.registrationEditLocked && row.amount_entry_type !== "EXACT_COLLECTION_AMOUNT" ? {delivery_charges:dagonRate,calculation:{}} : {}),
       message: `${providerRoutingMessage(nextRoute)} Approved tariff ${serviceProviderOfficeLabel(option.provider_code, option.provider_name)} · Rack ${option.rack_code || "—"} was applied.`,
     });
     setOpen(false);
@@ -999,7 +1000,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
   },row.delivery_address);
   const addressFields = (
     <RecipientAddressFields row={row} inputClass={inputClass}
-      disabled={row.waybillPublished || busy || row.checking || row.calculating}
+      disabled={row.registrationEditLocked || busy || row.checking || row.calculating}
       onLabel={value => applyRecipientAddress(addressLabelPatch(value, row))}
       onFinal={value => applyRecipientAddress({
         merchantLabelAddress: row.merchantLabelAddress ?? row.delivery_address,
@@ -1015,8 +1016,8 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
   };
   const pickupPaymentType = selectedPaymentType || "COD";
   const feePreview = codFeePreview(c.cod_amount, pickupPaymentType);
-  const codFeeAmount = revisedFees && !row.saved && !row.waybillPublished ? 0 : c.cod_service_fee_amount ?? (revisedFees ? null : feePreview.amount);
-  const codFeeStatus = revisedFees && !row.saved && !row.waybillPublished ? "No separate COD service fee" : text(c.cod_fee_policy_status) || (revisedFees ? "" : feePreview.status);
+  const codFeeAmount = revisedFees && !row.saved && !row.registrationEditLocked ? 0 : c.cod_service_fee_amount ?? (revisedFees ? null : feePreview.amount);
+  const codFeeStatus = revisedFees && !row.saved && !row.registrationEditLocked ? "No separate COD service fee" : text(c.cod_fee_policy_status) || (revisedFees ? "" : feePreview.status);
   const type = row.amount_entry_type as AmountType;
   const route = useMemo(()=>routeForRow(row,tariffOptions),[row.township,row.delivery_address,row.item_price,row.service_provider_code,row.sourceWard,row.sourcePostalCode,tariffOptions]);
   const stationReady = handoffStationReady(row,route);
@@ -1028,7 +1029,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
   const photoReady = Boolean(!photoRequired || row.photoReviewed || row.isAdditionalRegistration || row.photoUnavailableAcknowledged || row.photoTemporaryWaiver);
   const locationReady = Boolean(!route.mapRequired || row.locationStatus==="SYNCED");
   const merchantMissing = consolidatedPickup && !originalMerchantReference(row.sourceMerchantCode) && !originalMerchantReference(row.sourceMerchantName);
-  const saveBlocked = row.waybillPublished || busy || row.checking || row.skipped || row.calculating || row.calculationFailed || row.calculation?.validation_status === "ERROR" || merchantMissing || !photoReady || !routeReady(row,tariffOptions);
+  const saveBlocked = row.registrationEditLocked || busy || row.checking || row.skipped || row.calculating || row.calculationFailed || row.calculation?.validation_status === "ERROR" || merchantMissing || !photoReady || !routeReady(row,tariffOptions);
   const statusText = row.saved ? "REGISTERED" : row.skipped ? "PENDING" : row.calculating ? "CALCULATING" : "DRAFT";
   const statusClass = row.saved
     ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-200"
@@ -1057,7 +1058,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
         </div>
       </div>
 
-      <fieldset disabled={row.waybillPublished || busy || row.skipped || row.checking} className="min-w-0">
+      <fieldset disabled={row.registrationEditLocked || busy || row.skipped || row.checking} className="min-w-0">
         <div className={fullMode?"space-y-4 p-4":"flex flex-col gap-3 p-3"}>
           <details open={fullMode || !photoReady || Boolean(row.importedFromOs && row.proof_ref)} className={`order-1 rounded-xl border ${fullMode?"border-[#8d7b55] bg-[#bfb6a2]":"border-[#31506a] bg-[#071b2b]"}`}>
             <summary className="cursor-pointer list-none px-3 py-3 text-[10px] font-black uppercase tracking-[0.14em] text-cyan-200">
@@ -1265,7 +1266,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
                     const value=row.registrationHandoff?.[key] ?? "";
                     const choices=(handoffOptions as RegistrationHandoffOptions | undefined)?.[options] ?? [];
                     return <Field key={key} label={label}>
-                      <select aria-label={label} className={inputClass} value={value} disabled={!handoffOptions||row.waybillPublished||busy}
+                      <select aria-label={label} className={inputClass} value={value} disabled={!handoffOptions||row.registrationEditLocked||busy}
                         onChange={event=>{
                           const next={...row.registrationHandoff};
                           if(event.target.value) next[key]=event.target.value;
@@ -1346,7 +1347,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
                 ] as const).map(([key,label])=><Field key={key} label={label}>
                   <BufferedDataEntryInput className={inputClass} type="number" min={key==="collectionOverride"?"0":"0.01"}
                     step={["lengthCm","widthCm","heightCm"].includes(key)?"0.01":"1"}
-                    value={row.collectionPricing?.[key]??""} disabled={row.waybillPublished||busy}
+                    value={row.collectionPricing?.[key]??""} disabled={row.registrationEditLocked||busy}
                     onCommit={value=>updateRow(index,{collectionPricing:{...row.collectionPricing,[key]:value===""?"":Number(value)}})}/>
                 </Field>)}
                 <div className="sm:col-span-3 text-[10px] text-cyan-100">
@@ -1377,7 +1378,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
             <div className="mb-2 text-[10px] font-black uppercase tracking-[0.16em] text-amber-200">Highway Bus-Station Handoff</div>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Highway Handoff Station Code">
-                <select className={inputClass} value={row.handoffStationCode} disabled={row.waybillPublished||busy} onChange={event=>{
+                <select className={inputClass} value={row.handoffStationCode} disabled={row.registrationEditLocked||busy} onChange={event=>{
                   const station=DATA_ENTRY_HANDOFF_STATIONS.find(({code})=>code===event.target.value);
                   updateRow(index,{handoffStationCode:station?.code||"",handoffStationName:station?.code==="OTHER"?"":station?.name||"",
                     delivery_charges:"",calculation:{}});
@@ -1388,7 +1389,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
               </Field>
               <Field label="Highway Handoff Station Name">
                 {row.handoffStationCode==="OTHER"
-                  ? <BufferedDataEntryInput className={inputClass} value={row.handoffStationName} disabled={row.waybillPublished||busy} onCommit={value=>updateRow(index,{handoffStationName:value})} placeholder="Type the actual gate name"/>
+                  ? <BufferedDataEntryInput className={inputClass} value={row.handoffStationName} disabled={row.registrationEditLocked||busy} onCommit={value=>updateRow(index,{handoffStationName:value})} placeholder="Type the actual gate name"/>
                   : <input className={inputClass} value={row.handoffStationName} readOnly/>}
               </Field>
               <Field label="Highway Delivery Charge (MMK)">
@@ -1400,7 +1401,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
 
           {deliverySurplus>0 && !isExact(type) ? <div className="rounded-xl border border-amber-300/40 bg-[#132b39] p-3 text-xs text-white" data-surplus-beneficiary-choice="true">
             <label className="block font-bold text-amber-200" htmlFor={`surplus-beneficiary-${index}`}>Delivery-price surplus beneficiary · {money(deliverySurplus)}</label>
-            <select id={`surplus-beneficiary-${index}`} className={`${inputClass} mt-2 !bg-white !text-black`} value={approvedSurplusForBritium===deliverySurplus?"BRITIUM":approvedSurplusForBritium===0?"MERCHANT":"CUSTOM"} disabled={row.waybillPublished||busy} onChange={e=>{
+            <select id={`surplus-beneficiary-${index}`} className={`${inputClass} mt-2 !bg-white !text-black`} value={approvedSurplusForBritium===deliverySurplus?"BRITIUM":approvedSurplusForBritium===0?"MERCHANT":"CUSTOM"} disabled={row.registrationEditLocked||busy} onChange={e=>{
               const beneficiary=e.target.value;
               if(beneficiary==="CUSTOM")return;
               updateRow(index,{merchant_payable_charges:beneficiary==="BRITIUM"?deliverySurplus:0,calculation:{},message:`Surplus allocated to ${beneficiary}. Recalculate and review before saving.`});
@@ -1423,7 +1424,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
             </details>
           </div> : !isExact(type) ? <div className="rounded-xl border border-cyan-300/35 bg-[#102a3c] p-3 text-xs" data-cod-fee-election="true">
             <label className="mb-2 block font-bold text-cyan-100">COD collection service fee · operator instruction</label>
-            <select aria-label="Collect COD service fee" className={`${inputClass} !bg-white !text-black`} value={feeElection} disabled={row.waybillPublished||busy} onChange={e=>writeFeeChoice(e.target.value,feeReason)}>
+            <select aria-label="Collect COD service fee" className={`${inputClass} !bg-white !text-black`} value={feeElection} disabled={row.registrationEditLocked||busy} onChange={e=>writeFeeChoice(e.target.value,feeReason)}>
               <option value="UNSELECTED">Select fee instruction</option>
               <option value="COLLECT">Yes — request COD service fee</option>
               <option value="WAIVE">No — request COD fee waiver</option>
@@ -1529,7 +1530,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
       {row.message ? <div className="mx-4 mb-3 rounded-lg border border-[#3aa7de]/30 bg-[#061524] p-3 text-[11px] text-[#9fd7f6]">{row.message}</div>:null}
 
       <div className={`sticky bottom-0 z-10 border-t p-3 backdrop-blur ${fullMode?"border-[#9c8d6c] bg-[#bfb6a2]/95":"border-[#31506a] bg-[#0b2236]/95"}`}>
-        {consolidatedPickup && <OriginalMerchantField row={row} disabled={row.waybillPublished || busy || row.skipped || row.checking || row.calculating}
+        {consolidatedPickup && <OriginalMerchantField row={row} disabled={row.registrationEditLocked || busy || row.skipped || row.checking || row.calculating}
           onSelect={(sourceMerchantCode,sourceMerchantName)=>updateRow(index,{sourceMerchantCode,sourceMerchantName})}/>}
         {fullMode?<div data-operator-workflow-v86="true" className="mb-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
           <button type="button" data-address-action onClick={()=>validateInput(index)} disabled={busy || row.checking || row.calculating} className="rounded-lg border border-[#6b5d3d] bg-[#efe9db] px-3 py-2 text-[10px] font-black text-[#2b2416] disabled:opacity-50">CHECK INPUT</button>
@@ -1548,7 +1549,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
             {row.checking ? <Loader2 size={14} className="animate-spin" /> : <Save size={14}/>} SAVE & NEXT
           </button>:null}
         </div>
-        {row.waybillPublished?<p className="mt-3 text-xs font-bold text-amber-300">Waybill published — registration editing and deletion are locked.</p>:row.registrationExists&&deleteRegistration?<div className="mt-3 border-t border-rose-300/30 pt-3">
+        {row.registrationEditLocked?<p className="mt-3 text-xs font-bold text-amber-300">This parcel is locked by a Wayplan, dispatch or settlement.</p>:row.waybillPublished?<p className="mt-3 text-xs text-amber-200">Save changes before the parcel is added to a Wayplan. The Way ID stays the same. Reprint the label if its details changed.</p>:row.registrationExists&&deleteRegistration?<div className="mt-3 border-t border-rose-300/30 pt-3">
           {!deleteOpen?<button type="button" disabled={busy||row.checking} onClick={()=>setDeleteOpen(true)} className="min-h-11 rounded-lg border border-rose-400 bg-rose-950 px-3 text-xs font-bold text-rose-100 disabled:opacity-40">Delete unpublished registration</button>:<div className="space-y-2 rounded-xl bg-[#061524] p-3">
             <p className="text-xs text-white">Remove this registration before waybill publication. Pickup photos and an audit recovery record are retained.</p>
             <label className="block text-xs text-white">Deletion reason<input value={deleteReason} onChange={event=>setDeleteReason(event.target.value)} placeholder="Why is this registration being deleted?" className="mt-1 min-h-11 w-full rounded-lg border border-rose-400 bg-white px-3 text-black"/></label>
@@ -2139,7 +2140,7 @@ export default function DataEntryFinancialV2Page() {
   const phoneLookups=useRef(new Map<string,symbol>());
   const lookupPhoneHistory=useCallback(async(index:number,phoneValue:string)=>{
     const origin=rows[index];
-    if(!origin||origin.waybillPublished) return;
+    if(!origin||origin.registrationEditLocked) return;
     const key=origin.pickup_id+":"+origin.parcel_sequence;
     const revision=Symbol();
     phoneLookups.current.set(key,revision);
@@ -2147,7 +2148,7 @@ export default function DataEntryFinancialV2Page() {
     const patch=(resolve:(row:ParcelRow)=>Partial<ParcelRow>)=>setRows(current=>{
       const row=current[index];
       if(!row||row.pickup_id!==origin.pickup_id||row.parcel_sequence!==origin.parcel_sequence||
-        row.waybillPublished||primaryRegistrationPhone(row.recipient_phone)!==phone||
+        row.registrationEditLocked||primaryRegistrationPhone(row.recipient_phone)!==phone||
         phoneLookups.current.get(key)!==revision) return current;
       const updated=current.slice();
       updated[index]={...row,...resolve(row)};
@@ -2433,6 +2434,7 @@ export default function DataEntryFinancialV2Page() {
       row.registrationExists=Boolean(registration||row.registrationExists);
       row.registrationVersion=text(registration?.updated_at||row.registrationVersion);
       row.waybillPublished=Boolean(registration?.published||row.waybillPublished);
+      row.registrationEditLocked=Boolean(registration?.edit_locked??row.waybillPublished);
       const route=resolveDataEntryServiceProvider(row.township,row.delivery_address,tariffOptions,{fallbackUnknownToRoyal:true,itemPrice:row.item_price,requestedProvider:row.service_provider_code});
       const option=route.option as TariffOption|null;
       if(!route.providerCode) return row;
@@ -2500,7 +2502,7 @@ export default function DataEntryFinancialV2Page() {
           .map(row=>[row.parcel_sequence,row]));
         return workspace.rows.map(fresh=>{
           const previous=previousBySequence.get(fresh.parcel_sequence);
-          return previous&&!previous.saved&&!fresh.waybillPublished?mergePickupEvidence(previous,fresh):fresh;
+          return previous&&!previous.saved&&!fresh.registrationEditLocked?mergePickupEvidence(previous,fresh):fresh;
         });
       });
       setRowsPickupId(pickup.pickup_id);
@@ -2513,7 +2515,7 @@ export default function DataEntryFinancialV2Page() {
   const registrationMutations=useRef(new Set<string>());
   async function deleteRegistration(index:number,reason:string){
     const row=rows[index];const explanation=text(reason).trim();
-    if(!row||!row.registrationExists||row.waybillPublished||row.checking||explanation.length<3)return;
+    if(!row||!row.registrationExists||(row.waybillPublished||row.registrationEditLocked)||row.checking||explanation.length<3)return;
     const key=row.pickup_id+":"+row.parcel_sequence;
     if(registrationMutations.current.has(key))return;
     registrationMutations.current.add(key);updateRow(index,{checking:true,message:""});
@@ -2753,7 +2755,7 @@ export default function DataEntryFinancialV2Page() {
 
   async function calculateRow(index:number):Promise<boolean>{
     if(!selectedPickup) return false;
-    const row=rows[index]; if(!row || row.skipped) return false;
+    const row=rows[index]; if(!row || row.skipped || row.registrationEditLocked) return false;
     if (isConsolidatedBulkPickup(selectedPickup) && !consolidatedMerchantInput(selectedPickup,row)) {
       updateRow(index,{message:ORIGINAL_MERCHANT_REQUIRED});
       return false;
@@ -2909,7 +2911,7 @@ export default function DataEntryFinancialV2Page() {
     }
 
     if(!selectedPickup) return false;
-    const row=rows[index]; if(!row || row.skipped) return false;
+    const row=rows[index]; if(!row || row.skipped || row.registrationEditLocked) return false;
     const phone=parseRegistrationPhones(row.recipient_phone);
     if(phone.error||!phone.numbers.length){
       updateRow(index,{message:phone.error||"Receiver phone needs clarification."});
@@ -3028,6 +3030,7 @@ export default function DataEntryFinancialV2Page() {
   }
 
   function rowSaveObstacle(row:ParcelRow):string {
+    if(row.registrationEditLocked) return "Parcel is locked by a Wayplan, dispatch or settlement";
     if(row.skipped) return "Pending clarification";
     if(selectedPickup && isConsolidatedBulkPickup(selectedPickup) && !consolidatedMerchantInput(selectedPickup,row)) return ORIGINAL_MERCHANT_REQUIRED;
     if(!text(row.recipient_name)) return "Recipient name needs clarification";
@@ -3082,7 +3085,7 @@ export default function DataEntryFinancialV2Page() {
     if(!selectedPickup||!sourceRows.length) throw new Error("Select a pickup first.");
     if(sourceRows.some(row=>row.checking)) throw new Error("Wait for the current save or Skip action to finish.");
     const blocked=sourceRows.filter(row=>!row.saved&&!row.skipped&&Boolean(rowSaveObstacle(row)));
-    await preserveBlockedDrafts(blocked);
+    await preserveBlockedDrafts(blocked.filter(row=>!row.registrationExists));
     const heldCount=sourceRows.filter(row=>row.skipped).length+blocked.length;
     const pendingRows=sourceRows.filter((row)=>!row.saved&&!rowSaveObstacle(row));
     if(!pendingRows.length) return {ok:true,persisted:true,saved_count:0,rows:[],batch_count:0,held_count:heldCount};
@@ -4476,7 +4479,7 @@ export default function DataEntryFinancialV2Page() {
               <tbody>
                 {registrationGridRows.map(({row,index})=>{
                   const selected=index>=0&&index===pageStart;
-                  const editable=selected&&!row.waybillPublished&&!row.skipped;
+                  const editable=selected&&!row.registrationEditLocked&&!row.skipped;
                   const wayId=row.delivery_way_id||canonicalWayId(row.pickup_id,row.parcel_sequence);
                   const surcharge=num(row.cbm_surcharge)+num(row.other_surcharge)+num(row.calculation?.weight_surcharge);
                   const finalCod=row.calculation?.cod_amount ?? (row.amount_entry_type==="EXACT_COLLECTION_AMOUNT"?row.merchant_stated_total_amount:"");
@@ -4510,7 +4513,7 @@ export default function DataEntryFinancialV2Page() {
                     <td className="whitespace-nowrap px-3 py-2 text-right">{money(row.item_price)}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right">{money(row.delivery_charges)}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right">{row.weight_kg===""?"—":Number(row.weight_kg).toLocaleString("en-US")}</td>
-                    {!fullRegistration?<><td className="whitespace-nowrap px-3 py-2 text-right">{surcharge?money(surcharge):"—"}</td><td className="whitespace-nowrap px-3 py-2 text-right font-black text-slate-900">{money(finalCod)}</td><td className="px-3 py-2"><span className={`rounded-full border px-2 py-1 text-[9px] font-black ${row.saved?"border-emerald-300 bg-emerald-100 text-emerald-800":row.skipped?"border-amber-300 bg-amber-100 text-amber-800":"border-slate-300 bg-slate-100 text-slate-700"}`}>{status}</span></td><td className="px-3 py-2"><button type="button" onClick={event=>{event.stopPropagation();void openRegistrationRow(row,index);}} disabled={gridSwitchBusy} className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 font-black text-sky-800">{selected?(row.waybillPublished?"VIEWING":"EDITING"):row.saved?"OPEN REGISTRATION":"OPEN DRAFT"}</button></td></>:null}
+                    {!fullRegistration?<><td className="whitespace-nowrap px-3 py-2 text-right">{surcharge?money(surcharge):"—"}</td><td className="whitespace-nowrap px-3 py-2 text-right font-black text-slate-900">{money(finalCod)}</td><td className="px-3 py-2"><span className={`rounded-full border px-2 py-1 text-[9px] font-black ${row.saved?"border-emerald-300 bg-emerald-100 text-emerald-800":row.skipped?"border-amber-300 bg-amber-100 text-amber-800":"border-slate-300 bg-slate-100 text-slate-700"}`}>{status}</span></td><td className="px-3 py-2"><button type="button" onClick={event=>{event.stopPropagation();void openRegistrationRow(row,index);}} disabled={gridSwitchBusy} className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 font-black text-sky-800">{selected?(row.registrationEditLocked?"VIEWING":"EDITING"):row.saved?"OPEN REGISTRATION":"OPEN DRAFT"}</button></td></>:null}
                   </tr>;
                 })}
                 {!registrationGridRows.length?<tr><td colSpan={fullRegistration?10:14} className="px-4 py-10 text-center text-sm font-semibold text-slate-500">No registration rows match the current search/filter.</td></tr>:null}

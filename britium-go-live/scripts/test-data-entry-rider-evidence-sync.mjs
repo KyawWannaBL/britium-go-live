@@ -269,7 +269,7 @@ test('registration grid opens the exact cross-pickup parcel and shares recipient
    if(name==='be_data_entry_pickup_list_web_v16')return {data:pickups,error:null};
    if(name==='be_get_merchants_dropdown')return {data:{source:'merchant_master',options:[{merchant_code:'GSK',merchant_name:'GSK Shop'}]},error:null};
    if(name==='be_data_entry_registration_state_v1')return {data:{rows:registrations.filter(row=>row.pickup_id===args.p_pickup_id)
-    .map(row=>({parcel_sequence:row.parcel_sequence,published:row.delivery_way_id==='WAY-B-1'}))},error:null};
+    .map(row=>({parcel_sequence:row.parcel_sequence,published:row.pickup_id==='B',edit_locked:row.delivery_way_id==='WAY-B-1'}))},error:null};
    if(name==='be_delivery_location_batch_v10')return {data:[],error:null};
    return {data:{ok:true},error:null};
   },
@@ -356,6 +356,8 @@ test('registration grid opens the exact cross-pickup parcel and shares recipient
   await open('WAY-B-2');
   assert.equal(button('WAY-B-2').props['aria-current'],'true');
   assert.equal(formName().props.value,'Recipient B');
+  assert.ok(form().findAllByType('fieldset').some(fieldset=>fieldset.props.disabled===false));
+  assert.equal(button('Delete unpublished registration'),undefined);
   assert.equal(pickupSelector().props.value,'B');
   assert.ok(pickupSelector().findAllByType('option').some(option=>option.props.value==='B'));
   const originalMerchant=()=>form().findAllByType('select').find(node=>
