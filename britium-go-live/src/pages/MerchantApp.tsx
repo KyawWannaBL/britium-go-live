@@ -34,6 +34,7 @@ export default function MerchantApp() {
   const { loading, session, profile, signIn, signOut, refreshProfile } = useAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const verificationReturn = new URLSearchParams(window.location.search).get("verified") === "1";
   const merchantRole = String(profile?.role ?? "").toLowerCase().replaceAll("-", "_");
   const merchant = profile?.authorized && ["merchant", "vip_customer"].includes(merchantRole);
   const waiting = t("Checking your account…", "သင့်အကောင့်ကို စစ်ဆေးနေပါသည်…");
@@ -78,6 +79,10 @@ export default function MerchantApp() {
 
   return (
     <MerchantSignIn>
+      {verificationReturn && !session && !error && <p role="status" className="mb-4 text-sm text-[#d5e8f5]">
+        {t("If your Gmail verification succeeded, Britium can now review your request. You can sign in after approval.",
+          "Gmail အတည်ပြုမှု အောင်မြင်ပါက Britium မှ သင့်တောင်းဆိုချက်ကို စစ်ဆေးနိုင်ပါပြီ။ အတည်ပြုပြီးမှ ဝင်ရောက်နိုင်ပါမည်။")}
+      </p>}
       {error && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-[#701515]">{error}</p>}
       {session && !merchant ? (
         <div className="space-y-4">
@@ -109,7 +114,10 @@ export default function MerchantApp() {
             : session ? t("Change password", "စကားဝှက် ပြောင်းရန်") : t("Sign in", "ဝင်ရောက်ရန်")}</button>
           {session
             ? <button type="button" disabled={busy} className="text-sm underline" onClick={() => void perform(signOut)}>{t("Switch account", "အကောင့် ပြောင်းရန်")}</button>
-            : <a className="block text-sm text-[#d5e8f5] underline" href="/#/forgot-password">{t("Forgot password?", "စကားဝှက် မေ့နေပါသလား။")}</a>}
+            : <div className="flex flex-wrap justify-between gap-3 text-sm text-[#d5e8f5]">
+              <a className="underline" href="/#/forgot-password">{t("Forgot password?", "စကားဝှက် မေ့နေပါသလား။")}</a>
+              <a className="underline" href="/#/signup?mode=merchant">{t("Request merchant access", "ကုန်သည်အကောင့် အသုံးပြုခွင့် တောင်းရန်")}</a>
+            </div>}
         </form>
       )}
     </MerchantSignIn>

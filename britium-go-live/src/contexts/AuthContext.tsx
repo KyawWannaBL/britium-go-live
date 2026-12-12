@@ -63,7 +63,9 @@ async function loadProfile(user: User | null): Promise<UserProfile | null> {
   const access = (data ?? {}) as UserProfile & { reason?: string };
   if (!access.authorized) {
     const messages: Record<string, string> = {
-      ACCOUNT_NOT_REGISTERED: 'This login is not registered as a Britium Express account.',
+      ACCOUNT_NOT_REGISTERED: user.user_metadata?.britium_merchant_application
+        ? 'Britium is reviewing your merchant access request. You can sign in after approval.'
+        : 'This login is not registered as a Britium Express account.',
       ACCOUNT_INACTIVE: 'This Britium Express account is inactive.',
       ROLE_NOT_ASSIGNED: 'No authorized role is assigned to this account.',
       TERRITORY_NOT_ASSIGNED: 'No active branch or township territory is assigned to this account.',

@@ -1,11 +1,10 @@
 import { useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 
 const inputClass = "min-h-12 rounded-xl border border-[#64748B] bg-[#0A1628] px-3 text-[#E8F0FE]";
 const actionClass = "block min-h-12 w-full rounded-xl bg-[#C9A84C] px-4 py-3 text-center font-bold text-[#0A1628]";
 
-export default function MerchantSignupForm({ emailReturn }: { emailReturn: boolean }) {
+export default function MerchantSignupForm() {
   const [businessName, setBusinessName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -34,7 +33,7 @@ export default function MerchantSignupForm({ emailReturn }: { emailReturn: boole
         email: address,
         password,
         options: {
-          emailRedirectTo: new URL("/signup?mode=merchant&verified=1", window.location.origin).href,
+          emailRedirectTo: new URL("/merchant?verified=1", window.location.origin).href,
           data: { britium_merchant_application: { business_name: name } },
         },
       });
@@ -57,11 +56,7 @@ export default function MerchantSignupForm({ emailReturn }: { emailReturn: boole
 
   return <>
     <h1 id="account-access-heading" className="text-2xl font-bold">Request Britium Merchant access</h1>
-    {emailReturn ? (
-      <p className="mt-4 leading-7 text-[#C7D7EE]">
-        If your Gmail verification succeeded, Britium can now review your request. You can sign in after Britium approves it.
-      </p>
-    ) : submitted ? (
+    {submitted ? (
       <p role="status" className="mt-4 leading-7 text-[#C7D7EE]">
         Check your Gmail inbox and spam folder for a verification link. After you verify, Britium will review your request. If you already have an approved account, you can sign in below.
       </p>
@@ -88,8 +83,8 @@ export default function MerchantSignupForm({ emailReturn }: { emailReturn: boole
         </form>
       </>
     )}
-    <Link to="/login?mode=merchant" className="mt-4 block min-h-12 rounded-xl border border-[#64748B] px-4 py-3 text-center font-bold text-[#E8F0FE]">
+    <a href="/merchant" className="mt-4 block min-h-12 rounded-xl border border-[#64748B] px-4 py-3 text-center font-bold text-[#E8F0FE]">
       Merchant sign in
-    </Link>
+    </a>
   </>;
 }

@@ -12,7 +12,7 @@ export default function SignupPage() {
     <main className="flex min-h-screen items-center justify-center bg-[#0A1628] px-4 py-10 text-[#E8F0FE]">
       <section aria-labelledby="account-access-heading" className="w-full max-w-lg rounded-2xl border border-[#1A3050] bg-[#0E1E38] p-6">
         <ShieldCheck aria-hidden="true" className="mb-4 h-10 w-10 text-[#C9A84C]" />
-        {merchantMode ? <MerchantSignupForm emailReturn={searchParams.get("verified") === "1"} /> : <>
+        {merchantMode ? <MerchantSignupForm /> : <>
         <h1 id="account-access-heading" className="text-2xl font-bold">Request Britium account access</h1>
         <p className="mt-4 leading-7 text-[#C7D7EE]">
           Enterprise and workforce accounts are created by Britium administrators.
