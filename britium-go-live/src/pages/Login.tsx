@@ -59,14 +59,16 @@ const MFA_REQUIRED_ROLES = new Set([
   "super-admin",
 ]);
 
-async function loadProfile(userId: string) {
+async function loadProfile(userId: string, merchantApplicant: boolean) {
   const { data, error } = await supabase.rpc("be_login_access_profile");
   if (error) throw error;
 
   const row: any = data || {};
   if (!row.authorized || row.auth_user_id !== userId) {
     const accessMessages: Record<string, string> = {
-      ACCOUNT_NOT_REGISTERED: "This login is not registered as a Britium Express account.",
+      ACCOUNT_NOT_REGISTERED: merchantApplicant
+        ? "Britium is reviewing your merchant access request. You can sign in after approval."
+        : "This login is not registered as a Britium Express account.",
       ACCOUNT_INACTIVE: "This Britium Express account is inactive.",
       ROLE_NOT_ASSIGNED: "No authorized role is assigned to this account.",
       TERRITORY_NOT_ASSIGNED: "No active branch or township territory is assigned to this account.",
@@ -110,7 +112,7 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [portalType, setPortalType] = useState<
     "enterprise" | "merchant" | "rider" | "finance"
-  >("enterprise");
+  >(() => new URLSearchParams(loc.search).get("mode") === "merchant" ? "merchant" : "enterprise");
 
   const [resetEmail, setResetEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -298,7 +300,7 @@ export default function Login() {
       });
       if (error) throw error;
 
-      const prof = await loadProfile(data.user.id);
+      const prof = await loadProfile(data.user.id, Boolean(data.user.user_metadata?.britium_merchant_application));
       await auth.refreshProfile();
       setCurrentRole(prof.role);
 
@@ -766,7 +768,7 @@ export default function Login() {
 
               <button
                 type="button"
-                onClick={() => nav("/signup")}
+                onClick={() => nav(portalType === "merchant" ? "/signup?mode=merchant" : "/signup")}
                 className="mt-5 w-full text-center text-[13px] font-black text-[#4baadd] hover:text-[#f6b84b]"
               >
                 {t("Request new account", "အကောင့်အသစ် တောင်းဆိုမည်")}
