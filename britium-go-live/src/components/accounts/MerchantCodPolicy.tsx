@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { supabase } from "@/lib/supabase";
+import { requestSessionRpc } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
 
 type Policy = { settlement_mode: string; territory: string; office_scope: string; branch_code: string; threshold_mmk: string };
 type Setup = { policy: Policy | null; regions: string[]; branches: { code: string; name: string }[] };
@@ -10,6 +11,8 @@ const field = "min-h-10 rounded-lg border border-slate-500 bg-slate-950 px-3 py-
 
 export default function MerchantCodPolicy({ merchantCode }: { merchantCode: string }) {
   const { t } = useLanguage();
+  const { session } = useAuth();
+  const token = session?.access_token || "";
   const [setup, setSetup] = useState<Setup>();
   const [policy, setPolicy] = useState(defaults);
   const [error, setError] = useState("");
@@ -17,18 +20,17 @@ export default function MerchantCodPolicy({ merchantCode }: { merchantCode: stri
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    let current = true;
-    void supabase.rpc("be_manage_merchant_cod_policy", { p_merchant: merchantCode }).then(({ data, error }) => {
-      if (!current) return;
-      if (error) setError(error.message);
-      else {
-        const next = data as Setup;
-        setSetup(next);
-        if (next.policy) setPolicy({ ...next.policy, threshold_mmk: String(next.policy.threshold_mmk ?? "") });
-      }
+    const request = new AbortController();
+    void requestSessionRpc<Setup>(token, "be_manage_merchant_cod_policy", { p_merchant: merchantCode }, request.signal).then(next => {
+      if (request.signal.aborted) return;
+      setError("");
+      setSetup(next);
+      if (next.policy) setPolicy({ ...next.policy, threshold_mmk: String(next.policy.threshold_mmk ?? "") });
+    }).catch(problem => {
+      if (!request.signal.aborted) setError(problem instanceof Error ? problem.message : String(problem));
     });
-    return () => { current = false; };
-  }, [merchantCode]);
+    return () => request.abort();
+  }, [merchantCode, token]);
 
   function change(key: keyof Policy, value: string) {
     setSaved(false);
@@ -41,9 +43,10 @@ export default function MerchantCodPolicy({ merchantCode }: { merchantCode: stri
     setSaved(false);
     setError("");
     try {
-      const { error } = await supabase.rpc("be_manage_merchant_cod_policy", { p_merchant: merchantCode, p_policy: policy });
-      if (error) setError(error.message);
-      else setSaved(true);
+      await requestSessionRpc<Setup>(token, "be_manage_merchant_cod_policy", { p_merchant: merchantCode, p_policy: policy });
+      setSaved(true);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : String(problem));
     } finally {
       setBusy(false);
     }

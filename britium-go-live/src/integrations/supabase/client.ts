@@ -86,6 +86,49 @@ export const supabase = createClient(
   }
 );
 
+// For an authenticated screen that already has its current session, use
+// that token directly without waiting on a second Supabase Auth session read.
+export async function requestSessionRpc<T>(
+  token: string,
+  name: 'be_manage_merchant_logins' | 'be_manage_merchant_cod_policy',
+  payload: object,
+  signal?: AbortSignal
+): Promise<T> {
+  if (!token) throw new Error("Sign in again to manage merchant accounts.");
+  if (!supabaseUrl || !supabaseAnonKey) throw new Error("The merchant account service is unavailable.");
+
+  const controller = new AbortController();
+  const cancel = () => controller.abort(signal?.reason);
+  if (signal?.aborted) cancel();
+  else signal?.addEventListener("abort", cancel, { once: true });
+  const timeout = globalThis.setTimeout(() => controller.abort(new Error(
+    "Merchant Accounts did not respond in time. Refresh the list before retrying a change."
+  )), 12000);
+  try {
+    const response = await fetch(`${supabaseUrl}/rest/v1/rpc/${name}`, {
+      method: "POST",
+      headers: {
+        apikey: supabaseAnonKey,
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        "x-britium-data-epoch": "2026-11-01",
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const result = await response.json().catch(() => null);
+    if (controller.signal.aborted) throw controller.signal.reason;
+    if (!response.ok) {
+      throw new Error(result?.message || `Merchant account service returned HTTP ${response.status}.`);
+    }
+    if (result == null) throw new Error("The merchant account service returned an empty response.");
+    return result as T;
+  } finally {
+    globalThis.clearTimeout(timeout);
+    signal?.removeEventListener("abort", cancel);
+  }
+}
+
 export default supabase;
 
 // Resolves Vite build error for connection status checks

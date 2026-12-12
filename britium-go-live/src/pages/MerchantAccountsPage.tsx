@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import MerchantCodPolicy from "@/components/accounts/MerchantCodPolicy";
-import { supabase } from "@/lib/supabase";
+import { requestSessionRpc } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 
 type Access = { allowed: boolean; superadmin: boolean };
@@ -14,16 +15,18 @@ const button = "rounded-lg border border-slate-500 px-3 py-2 text-sm font-semibo
 const section = "rounded-xl border border-slate-700 bg-slate-900 p-4";
 const primary = "rounded-lg bg-amber-400 px-3 py-2 font-bold text-slate-950 disabled:opacity-50";
 
-async function call<T>(action: string, payload: Record<string, string> = {}): Promise<T> {
-  const { data, error } = await supabase.rpc("be_manage_merchant_logins", { p_action: action, p_payload: payload });
-  if (error) throw new Error(error.message);
-  return data as T;
-}
-
 export default function MerchantAccountsPage() {
   const { t } = useLanguage();
+  const { session } = useAuth();
+  const token = session?.access_token || "";
+  const refreshController = useRef<AbortController | null>(null);
+  const call = useCallback(<T,>(action: string, payload: Record<string, string> = {}, signal?: AbortSignal) =>
+    requestSessionRpc<T>(token, "be_manage_merchant_logins", { p_action: action, p_payload: payload }, signal),
+  [token]);
   const [access, setAccess] = useState<Access>();
-  const [rows, setRows] = useState<Login[]>([]);
+  const [rows, setRows] = useState<Login[]>();
+  const [loading, setLoading] = useState(false);
+  const [adminErrors, setAdminErrors] = useState<string[]>([]);
   const [audit, setAudit] = useState<Audit[]>([]);
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [staff, setStaff] = useState<Staff[]>([]);
@@ -39,33 +42,69 @@ export default function MerchantAccountsPage() {
   const [notice, setNotice] = useState("");
 
   const refresh = useCallback(async () => {
-    const current = await call<Access>("access");
-    setAccess(current);
-    if (!current.allowed) {
-      setRows([]);
-      return;
-    }
-    const [logins, history, overrides] = await Promise.all([
-      call<Login[]>("list"),
-      current.superadmin ? call<Audit[]>("audit") : Promise.resolve([]),
-      current.superadmin ? call<Permission[]>("permissions") : Promise.resolve([]),
-    ]);
-    setRows(logins);
-    setAudit(history);
-    setPermissions(overrides);
-  }, []);
+    refreshController.current?.abort();
+    const request = new AbortController();
+    refreshController.current = request;
+    const { signal } = request;
+    setLoading(true);
+    setError("");
+    setAdminErrors([]);
+    try {
+      const current = await call<Access>("access", {}, signal);
+      if (signal.aborted) return;
+      setAccess(current);
+      if (!current.allowed) {
+        setRows(undefined);
+        setAudit([]);
+        setPermissions([]);
+        return;
+      }
 
-  useEffect(() => { void refresh().catch(problem => setError(problem.message)); }, [refresh]);
+      const read = async <T,>(action: string, apply: (result: T) => void, report: (message: string) => void) => {
+        try {
+          const result = await call<T>(action, {}, signal);
+          if (!signal.aborted) apply(result);
+        } catch (problem) {
+          if (!signal.aborted) report(problem instanceof Error ? problem.message : String(problem));
+        }
+      };
+      const reportAdmin = (message: string) => setAdminErrors(previous => [...new Set([...previous, message])]);
+      const requests = [read<Login[]>("list", setRows, setError)];
+      if (current.superadmin) {
+        requests.push(read<Audit[]>("audit", setAudit, reportAdmin));
+        requests.push(read<Permission[]>("permissions", setPermissions, reportAdmin));
+      } else {
+        setAudit([]);
+        setPermissions([]);
+      }
+      await Promise.all(requests);
+    } catch (problem) {
+      if (!signal.aborted) {
+        setAccess(undefined);
+        setError(problem instanceof Error ? problem.message : String(problem));
+      }
+    } finally {
+      if (!signal.aborted) setLoading(false);
+    }
+  }, [call]);
+
+  useEffect(() => {
+    void refresh();
+    return () => refreshController.current?.abort();
+  }, [refresh]);
+
   useEffect(() => {
     if (!access?.superadmin || scope !== "person") return;
-    let current = true;
+    const request = new AbortController();
     const timer = window.setTimeout(() => {
-      void call<Staff[]>("staff", { search: staffSearch }).then(next => {
-        if (current) setStaff(next);
-      }).catch(problem => { if (current) setError(problem.message); });
+      void call<Staff[]>("staff", { search: staffSearch }, request.signal).then(next => {
+        if (!request.signal.aborted) setStaff(next);
+      }).catch(problem => {
+        if (!request.signal.aborted) setError(problem instanceof Error ? problem.message : String(problem));
+      });
     }, 250);
-    return () => { current = false; window.clearTimeout(timer); };
-  }, [access?.superadmin, scope, staffSearch]);
+    return () => { request.abort(); window.clearTimeout(timer); };
+  }, [access?.superadmin, call, scope, staffSearch]);
 
   async function mutate(action: string, payload: Record<string, string>) {
     setBusy(true);
@@ -83,8 +122,8 @@ export default function MerchantAccountsPage() {
     }
   }
 
-  const merchants = [...new Map(rows.map(row => [row.merchant_code, row])).values()];
-  const filtered = rows.filter(row => row.email &&
+  const merchants = [...new Map((rows ?? []).map(row => [row.merchant_code, row])).values()];
+  const filtered = (rows ?? []).filter(row => row.email &&
     [row.merchant_code, row.display_label, row.email].join(" ").toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
 
   function submitEmail(event: FormEvent) {
@@ -93,12 +132,18 @@ export default function MerchantAccountsPage() {
   }
 
   return <main className="mx-auto max-w-6xl space-y-5 px-2 pb-10 text-slate-100">
-    <h1 className="text-2xl font-bold">{t("Merchant Accounts", "ကုန်သည်အကောင့်များ")}</h1>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h1 className="text-2xl font-bold">{t("Merchant Accounts", "ကုန်သည်အကောင့်များ")}</h1>
+      <button className={button} disabled={busy || loading} onClick={() => void refresh()}>
+        {t("Refresh accounts", "အကောင့်စာရင်း ပြန်ဖွင့်ရန်")}
+      </button>
+    </div>
     {error && <p role="alert" className="text-rose-300">{error}</p>}
     {notice && <p role="status" className="text-emerald-300">{notice}</p>}
     {access && !access.allowed && <p>{t("You don’t have permission to manage merchant accounts.", "ကုန်သည်အကောင့် စီမံခန့်ခွဲခွင့် မရှိပါ။")}</p>}
     {!access && !error && <p role="status">{t("Checking account permissions…", "စီမံခန့်ခွဲခွင့် စစ်ဆေးနေပါသည်။")}</p>}
-    {access?.allowed && <>
+    {access?.allowed && !rows && !error && <p role="status">{t("Loading merchant accounts…", "ကုန်သည်အကောင့်စာရင်း ရယူနေပါသည်။")}</p>}
+    {access?.allowed && rows && <>
       <form className={section + " space-y-3"} onSubmit={submitEmail}>
         <h2 className="font-semibold">{t("Authorize a login email", "ဝင်ရောက်မည့် အီးမေးလ် ခွင့်ပြုရန်")}</h2>
         <p className="text-sm text-slate-300">{t("Choose the registered merchant and enter the email they supplied. Approve the signup after they verify their inbox. To change an email, approve the replacement and remove the old email.", "မှတ်ပုံတင်ထားသော ကုန်သည်နှင့် ပေးထားသည့် အီးမေးလ်ကို ရွေးပါ။ အီးမေးလ်အတည်ပြုပြီးမှ ဝင်ရောက်ခွင့် ပေးပါ။ လိပ်စာပြောင်းရန် အသစ်ကို ခွင့်ပြုပြီး အဟောင်းကို ပယ်ဖျက်ပါ။")}</p>
@@ -139,6 +184,7 @@ export default function MerchantAccountsPage() {
         </div>
       </section>
       {access.superadmin && <>
+        {adminErrors.map(message => <p key={message} role="alert" className="text-amber-300">{message}</p>)}
         <form className={section + " space-y-3"} onSubmit={event => {
           event.preventDefault();
           void mutate("permission", { scope, subject, setting });
@@ -180,7 +226,7 @@ export default function MerchantAccountsPage() {
         <section className={section + " space-y-2"}>
           <h2 className="font-semibold">{t("Recent audit history", "လတ်တလော လုပ်ဆောင်မှုမှတ်တမ်း")}</h2>
           <ul className="divide-y divide-slate-700 text-sm">{audit.map(item => <li key={item.created_at + item.resource_id + item.action} className="py-2">
-            <div>{item.action} · {item.details.email || item.resource_id}</div>
+            <div>{item.action} · {item.details?.email || item.resource_id}</div>
             <div className="text-slate-300">{item.actor_email} · {new Date(item.created_at).toLocaleString("en-GB", { timeZone: "Asia/Yangon" })}</div>
           </li>)}</ul>
         </section>

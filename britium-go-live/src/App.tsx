@@ -230,7 +230,9 @@ function AuthLayout() {
   if (loading) return <PageLoader />;
   if (!session) {
     const way = location.pathname === "/cs-portal" ? new URLSearchParams(location.search).get("way") : null;
-    return <Navigate to="/" replace state={way ? { from: "/cs-portal?way=" + encodeURIComponent(way) } : undefined} />;
+    const merchantAccounts = location.pathname === "/merchant-accounts" ? location.pathname + location.search : null;
+    const from = merchantAccounts || (way ? "/cs-portal?way=" + encodeURIComponent(way) : null);
+    return <Navigate to="/" replace state={from ? { from } : undefined} />;
   }
   if (!profile?.authorized || !canRoleOpenPath(profile.role, location.pathname)) {
     return <Navigate to={defaultPortalForRole(profile?.role)} replace />;
