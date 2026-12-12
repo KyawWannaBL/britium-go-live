@@ -75,6 +75,10 @@ export interface CustomerServiceParcelRow {
   vehicle_plate?: string | null;
   wayplan_id?: string | null;
   cod_amount?: string | number | null;
+  field_failure_code?: string | null;
+  field_failure_reason?: string | null;
+  field_failure_note?: string | null;
+  field_failure_at?: string | null;
   latest_warehouse_event?: string | null;
   latest_warehouse_note?: string | null;
   latest_warehouse_event_at?: string | null;

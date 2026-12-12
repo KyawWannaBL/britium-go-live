@@ -27,7 +27,7 @@ const safe = (v: any) => String(v ?? "").replace(/[&<>"']/g, (s) => ({
 const getTracking = (j: any) => j.tracking_no || j.delivery_way_id || j.id;
 const getPhone = (j: any) => j.phone_number || j.recipient_phone || j.contact_no || j.phone || "";
 const getRemarks = (j: any) => j.remarks || j.remark || j.special_instruction || j.special_instructions || "";
-const getTotal = (j: any) => Number(j.total_collected_amount ?? 0) || (Number(j.cod_amount ?? 0) + Number(j.delivery_charges ?? 0));
+const getTotal = (j: any) => Number(j.total_collected_amount ?? (Number(j.cod_amount ?? 0) + Number(j.delivery_charges ?? 0)));
 const getAssetName = (asset: any, fallback: string) => asset?.asset_name || asset?.asset_code || fallback;
 
 function groupByAsset(jobs: any[], assets: any[] = []) {
@@ -419,6 +419,7 @@ export default function DispatchCommandCenterPage() {
       <div className="mt-2 flex items-center justify-between text-xs">
         <span className="text-slate-400">{getPhone(j)}</span>
         <span className="font-semibold text-emerald-300">{fmtMoney(getTotal(j))}</span>
+        {j.field_failure_reason && <span title="Last field failure" className="text-xs text-amber-200">{j.field_failure_reason}</span>}
       </div>
       {getRemarks(j) && <div className="mt-2 rounded bg-amber-950/30 px-2 py-1 text-xs text-amber-200">{getRemarks(j)}</div>}
       {j.dispatch_status === "ON_HOLD" ? (

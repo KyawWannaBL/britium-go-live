@@ -53,7 +53,7 @@ export default function WarehouseDispatchCommandViewPage(){
   function printView(){
     const html=`<!doctype html><html><head><meta charset="utf-8"><title>Dispatch Command View</title>
     <style>body{font-family:Arial,sans-serif;padding:24px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:6px;font-size:11px}th{background:#f3c45b}</style>
-    </head><body><h2>Dispatch Command - Warehouse View</h2><table><thead><tr><th>Way ID</th><th>Wayplan</th><th>Recipient</th><th>Township</th><th>Vehicle</th><th>Rider</th><th>Status</th><th>COD</th></tr></thead><tbody>${visible.map((j:any)=>`<tr><td>${track(j)}</td><td>${j.wayplan_code||""}</td><td>${j.recipient_name||""}</td><td>${j.delivery_township||""}</td><td>${j.asset_name||j.asset_code||""}</td><td>${j.rider_name||j.rider_code||""}</td><td>${j.dispatch_status||j.delivery_status||""}</td><td>${money(j.total_collected_amount||j.cod_amount)}</td></tr>`).join("")}</tbody></table></body></html>`;
+    </head><body><h2>Dispatch Command - Warehouse View</h2><table><thead><tr><th>Way ID</th><th>Wayplan</th><th>Recipient</th><th>Township</th><th>Vehicle</th><th>Rider</th><th>Status</th><th>COD</th></tr></thead><tbody>${visible.map((j:any)=>`<tr><td>${track(j)}</td><td>${j.wayplan_code||""}</td><td>${j.recipient_name||""}</td><td>${j.delivery_township||""}</td><td>${j.asset_name||j.asset_code||""}</td><td>${j.rider_name||j.rider_code||""}</td><td>${j.dispatch_status||j.delivery_status||""}</td><td>${money(j.total_collected_amount??j.cod_amount)}</td></tr>`).join("")}</tbody></table></body></html>`;
     guardedBrowserPrint(html,"Dispatch Command - Warehouse View");
   }
 
@@ -121,7 +121,7 @@ export default function WarehouseDispatchCommandViewPage(){
               <td className={j.dispatch_status==="ON_HOLD"?"p-2 font-semibold text-amber-300":"p-2"}>{j.dispatch_status==="ON_HOLD"?"ON HOLD":j.dispatch_status||"-"}</td>
               <td className="p-2">{j.delivery_status||"-"}</td>
               <td className="p-2">{j.dispatch_scanned?"YES":"NO"}</td>
-              <td className="p-2">{money(j.total_collected_amount||j.cod_amount)}</td>
+              <td className="p-2">{money(j.total_collected_amount??j.cod_amount)}</td>
             </tr>)}
             {!visible.length&&<tr><td colSpan={14} className="p-10 text-center text-slate-500">{loading?"Loading...":"No dispatch records match the current filters."}</td></tr>}
           </tbody>

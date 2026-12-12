@@ -1237,7 +1237,7 @@ export default function WarehousePage() {
                     <td className="p-2 min-w-[320px] max-w-[420px]"><WarehouseReportedHistory history={r.reported_source_history} /></td>
                     <td className="p-2 min-w-[150px]">{fmt(r.dispatch_scan_at)}</td>
                     <td className="p-2 min-w-[150px]">{fmt(r.return_scan_1_at)}</td>
-                    <td className="p-2 min-w-[220px]">{r.return_reason_1_name || r.return_reason_1 || r.pending_return_reason_name || r.pending_return_reason_code || "-"}</td>
+                    <td className="p-2 min-w-[220px]">{r.return_reason_1_name || r.return_reason_1 || r.pending_return_reason_name || r.pending_return_reason_code || r.field_failure_reason || "-"}</td>
                     <td className="p-2 min-w-[150px]">{fmt(r.return_scan_2_at)}</td>
                     <td className="p-2 min-w-[220px]">{r.return_reason_2_name || r.return_reason_2 || "-"}</td>
                     <td className="p-2 min-w-[150px]">{fmt(r.return_scan_3_at)}</td>

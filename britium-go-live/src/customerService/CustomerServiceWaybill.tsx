@@ -89,6 +89,7 @@ export function CustomerServiceWaybillTable({ rows, onOpen }: { rows: CustomerSe
           </td>
           <td>
             <WaybillStatus row={row}/>
+            {row.field_failure_reason && <p className="mt-1 text-xs text-amber-200">Last field failure: {row.field_failure_reason}</p>}
             <div className="mt-1 font-semibold">{text(row.merchant_name)}</div>
             {row.open_voice_count > 0 && <div className="mt-1 text-xs text-sky-200">{row.open_voice_count} open · {row.escalation_flag ? "Escalated" : "Customer Voice"}</div>}
           </td>
@@ -136,6 +137,11 @@ export function CustomerServiceWaybillDetails({ row, onAmend }: { row: CustomerS
         <button type="button" onClick={onAmend} className="inline-flex items-center gap-2 rounded-lg bg-[#f6b84b] px-3 py-2 text-sm font-bold text-[#061524]"><FilePenLine size={15}/> Request amendment</button>
       </div>
     </div>
+    {row.field_failure_reason && <section className="rounded-xl border border-amber-600/40 p-3 text-sm text-amber-100">
+      <h3 className="font-bold">Last field delivery failure</h3>
+      <p>{row.field_failure_reason}{row.field_failure_at && <> · {new Date(row.field_failure_at).toLocaleString("en-GB",{timeZone:"Asia/Yangon"})} (Myanmar)</>}</p>
+      {row.field_failure_note && <p className="break-words">{row.field_failure_note}</p>}
+    </section>}
     {showHistory && <CustomerServiceParcelHistory wayId={row.delivery_way_id}/>}
     <div className="cs-waybill-detail-layout">
       <div className={`${card} cs-waybill-detail-qr flex flex-col items-center text-center`}>
