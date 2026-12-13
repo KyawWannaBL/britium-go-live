@@ -16,7 +16,8 @@ function markup(width){
    React.createElement('table',{style:{minWidth:1900}},
     React.createElement('thead',null,React.createElement('tr',null,React.createElement('th',null,'Way ID'))),
     React.createElement('tbody',null,Array.from({length:40},(_,id)=>React.createElement('tr',{key:id,style:{height:34}},React.createElement('td',null,'Record '+id)))))),
-  React.createElement('div',{style:{height:900}}));
+  React.createElement('div',{style:{height:900}},
+   React.createElement('button',{id:'jump-target',style:{marginTop:700}},'Jump target')));
  return renderToStaticMarkup(React.createElement(compiled,null,child));
 }
 async function geometry(browser, css, width, height, insets = false) {
@@ -24,7 +25,7 @@ async function geometry(browser, css, width, height, insets = false) {
  try {
   const insetValues = {'safe-area-inset-top':'20px','safe-area-inset-bottom':'16px','safe-area-inset-left':'12px'};
   const styles = insets ? css.replace(/env\((safe-area-inset-[a-z]+)(?:,[^)]*)?\)/g,(_,name)=>insetValues[name]||'0px') : css;
-  await page.setContent(`<style>${styles}</style><div id="root">${markup(width)}</div>`);
+  await page.setContent(`<style>${styles}</style><div id="root">${markup(width)}<div aria-hidden="true" style="height:300px"></div></div>`);
   const m = await page.evaluate(() => {
    const element = (selector) => document.querySelector(selector);
    const shell = element('[data-be-app-shell]');
@@ -37,13 +38,13 @@ async function geometry(browser, css, width, height, insets = false) {
    scroll.scrollTop = 140;
    scroll.scrollLeft = 120;
    const headDelta = head.getBoundingClientRect().top - headTop;
-   main.scrollTop = 200;
+   element('#jump-target').scrollIntoView({block:'start'});
    return {
     sidebar:element('[data-be-sidebar]').getBoundingClientRect().width,
     menu:element('.be-workspace-menu').getBoundingClientRect().width,
     shellHeight:shell.getBoundingClientRect().height, documentWidth:document.documentElement.scrollWidth,
     mainLeft:main.getBoundingClientRect().left, mainRight:main.getBoundingClientRect().right,
-    mainY:main.scrollTop, tableX:scroll.scrollLeft, tableY:scroll.scrollTop, headDelta,
+    rootY:document.getElementById("root").scrollTop, mainY:main.scrollTop, tableX:scroll.scrollLeft, tableY:scroll.scrollTop, headDelta,
     barDelta:bar.getBoundingClientRect().top-barTop, barTop,
    };
   });
@@ -52,7 +53,8 @@ async function geometry(browser, css, width, height, insets = false) {
   assert.equal(m.sidebar,width<1024?0:64,'phones and tablets reserve no space for desktop navigation');
   assert.equal(m.menu,width<1024?44:0,'compact layouts show the drawer trigger');
   assert.ok(m.mainY>0 && m.tableX>0 && m.tableY>0,'workspace and table scroll independently');
-  assert.equal(m.barDelta,0,'workspace heading remains visible');
+  assert.equal(m.barDelta,0,'workspace heading remains visible after a section jump');
+  assert.equal(m.rootY,0,'scrollIntoView must leave the app root at the top');
   assert.ok(Math.abs(m.headDelta)<2,'column headers stay fixed while the table scrolls');
   if(insets) {
    assert.ok(m.mainLeft >= 12 && m.barTop >= 20, "workspace clears the display cutout");

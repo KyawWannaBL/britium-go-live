@@ -1,6 +1,16 @@
 @media screen {
   html, body, #root { scrollbar-gutter: auto !important; }
 
+  /* Section shortcuts and focused fields must only scroll the workspace main. */
+  html:has([data-be-app-shell]),
+  body:has([data-be-app-shell]),
+  #root:has([data-be-app-shell]),
+  [data-be-app-shell],
+  [data-be-workspace] {
+    overflow: hidden !important;
+    overflow: clip !important;
+  }
+
   [data-be-app-shell="true"] {
     height: 100vh !important;
     height: 100dvh !important;
