@@ -276,3 +276,8 @@
   .be-register-target { scroll-margin-top: 4px; }
   .be-register-target:focus-visible { outline: 2px solid #79cafa; outline-offset: 2px; }
 }
+
+@media screen {
+  .be-settlement-workspace { --be-table-heading-bg: #142b47; }
+  .be-settlement-workspace [aria-label="Settlement parcels"] { --be-table-heading-bg: #fbbf24; }
+}

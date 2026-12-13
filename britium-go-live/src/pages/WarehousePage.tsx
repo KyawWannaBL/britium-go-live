@@ -30,6 +30,7 @@ const fmt = (v: any) =>
   v ? new Date(v).toLocaleString("en-GB", { timeZone: "Asia/Yangon" }) : "-";
 
 const money = (v: any) => Number(v || 0).toLocaleString("en-US");
+const WAREHOUSE_PAGE_SIZE = 50;
 
 const track = (r: any) =>
   r.display_way_id || r.waybill_no || r.tracking_no || r.delivery_way_id || r.delivery_way_no || r.id || "";
@@ -80,6 +81,8 @@ export default function WarehousePage() {
   const [rescheduleDate,setRescheduleDate]=useState("");
   const [remark, setRemark] = useState("");
   const [query, setQuery] = useState("");
+  const [tablePage, setTablePage] = useState(0);
+  const warehouseTableScroll = useRef<HTMLDivElement>(null);
   const [progressFilter,setProgressFilter]=useState("ALL");
   const [dispatchOnly,setDispatchOnly]=useState(false);
   const [pickupFilter,setPickupFilter]=useState("ALL");
@@ -655,6 +658,20 @@ export default function WarehousePage() {
     });
   },[operationalRows,query,progressFilter,pickupFilter,townshipFilter,merchantFilter,dateFrom,dateTo,dateBasis,dispatchOnly]);
 
+  const tablePageCount = Math.max(1, Math.ceil(filteredRows.length / WAREHOUSE_PAGE_SIZE));
+  const currentTablePage = Math.min(tablePage, tablePageCount - 1);
+  const firstTableRow = currentTablePage * WAREHOUSE_PAGE_SIZE;
+  const visibleTableRows = filteredRows.slice(firstTableRow, firstTableRow + WAREHOUSE_PAGE_SIZE);
+
+  useEffect(() => {
+    setTablePage(0);
+  }, [query, progressFilter, pickupFilter, townshipFilter, merchantFilter, dateFrom, dateTo, dateBasis, dispatchOnly]);
+
+  useEffect(() => {
+    setTablePage(page => Math.min(page, tablePageCount - 1));
+    if (warehouseTableScroll.current) warehouseTableScroll.current.scrollTop = 0;
+  }, [currentTablePage, tablePageCount]);
+
   const exportCsv = () => {
     const headers = [
       "Waybill",
@@ -1175,7 +1192,21 @@ export default function WarehousePage() {
           </div>
         </div>
 
-        <div className="max-h-[70vh] overflow-auto">
+        <nav aria-label="Warehouse result pages" className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-3 py-2 text-xs">
+          <span aria-live="polite">
+            {filteredRows.length
+              ? `Showing ${firstTableRow + 1}–${firstTableRow + visibleTableRows.length} of ${filteredRows.length} Ways`
+              : "No matching Ways"}
+          </span>
+          <div className="flex items-center gap-2">
+            <button type="button" disabled={currentTablePage === 0} onClick={() => setTablePage(currentTablePage - 1)}
+              className="rounded-lg border border-slate-600 px-3 py-2 disabled:opacity-40">Previous</button>
+            <span>Page {currentTablePage + 1} of {tablePageCount}</span>
+            <button type="button" disabled={currentTablePage + 1 >= tablePageCount} onClick={() => setTablePage(currentTablePage + 1)}
+              className="rounded-lg border border-slate-600 px-3 py-2 disabled:opacity-40">Next</button>
+          </div>
+        </nav>
+        <div ref={warehouseTableScroll} role="region" aria-label="Warehouse scan results" tabIndex={0} className="be-operations-scroll">
           <table className="w-full min-w-[1980px] text-sm">
             <thead className="sticky top-0 z-10 bg-[#0B2133] text-left text-xs uppercase text-slate-400">
               <tr>
@@ -1204,12 +1235,12 @@ export default function WarehousePage() {
             </thead>
 
             <tbody>
-              {filteredRows.map((r: any, idx: number) => {
+              {visibleTableRows.map((r: any, idx: number) => {
                 const status = warehouseQueueStatus(r);
                 const code = track(r);
                 return (
-                  <tr key={`${code}-${idx}`} className="border-t border-slate-800 align-top hover:bg-slate-900/40">
-                    <td className="p-2 text-slate-500">{idx + 1}</td>
+                  <tr key={code} className="border-t border-slate-800 align-top hover:bg-slate-900/40">
+                    <td className="p-2 text-slate-500">{firstTableRow + idx + 1}</td>
                     <td className="p-2 min-w-[150px] font-semibold text-sky-300">{code || "-"}</td>
                     <td className="p-2">{r.merchant_name || r.merchant_code || "-"}</td>
                     <td className="p-2 min-w-[180px]">{r.recipient_name || "-"}</td>

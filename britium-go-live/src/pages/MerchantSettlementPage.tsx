@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Download, FileText, RefreshCw, WalletCards } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { MAX_MERCHANT_TRANSFERS, MERCHANT_PAYMENT_METHODS, newMerchantTransfer, prepareMerchantTransfers, type MerchantTransfer } from "@/lib/merchantPaymentTransfers";
@@ -262,24 +262,50 @@ export default function MerchantSettlementPage(){
    const action=map[b.status];if(!action)return null;
    return <button className={button} disabled={busy||!action[2]} onClick={()=>void mutate(()=>rpc("be_finance_transition_batch_v3",{p_batch_id:b.id,p_action:action[0],p_note:"Merchant settlement review"}),"Batch status updated.")}>{action[1]}</button>;
  }
- return <main className="flex min-h-[650px] min-w-0 flex-col overflow-hidden bg-[#06101e] text-slate-100 lg:h-[calc(100vh-92px)]">
-  <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-[#0a192f] px-3 py-3 md:px-5">
-   <div className="flex items-center gap-3"><span className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-400 text-sm font-black text-[#06101e]">BE</span><div><p className="text-[10px] font-extrabold uppercase tracking-[.18em] text-amber-400">Finance Operations</p><h1 className="text-base font-extrabold">Merchant Settlement</h1></div></div>
+ const visibleTabs = tabs.filter(tab => tab.id !== "inbox" || canUploadReceipt);
+ function navigateTabs(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+   const last = visibleTabs.length - 1;
+   const positions: Record<string, number | undefined> = {
+     ArrowLeft: (index + last) % visibleTabs.length,
+     ArrowRight: (index + 1) % visibleTabs.length,
+     Home: 0,
+     End: last,
+   };
+   const next = positions[event.key];
+   if (typeof next !== "number") return;
+   event.preventDefault();
+   const nextTab = visibleTabs[next];
+   setActiveTab(nextTab.id);
+   document.getElementById("settlement-tab-" + nextTab.id)?.focus();
+ }
+ return <div className="be-settlement-workspace min-w-0 bg-[#06101e] text-slate-100">
+  <div data-scroll-screen-chrome className="be-reporting-header border-b border-slate-800 bg-[#0a192f] shadow-sm">
+  <header className="flex flex-wrap items-center justify-between gap-2 px-3 pt-2">
+   <h1 className="text-lg font-extrabold sm:text-xl">Merchant Settlement</h1>
+
+  </header>
+  <nav aria-label="Merchant settlement workflow" className="px-3 pb-1 pt-2">
+   <div role="tablist" aria-label="Settlement process tabs" className="be-register-tabs">
+    {visibleTabs.map((tab, index) => <button key={tab.id} type="button" role="tab" id={"settlement-tab-" + tab.id}
+      aria-selected={activeTab === tab.id} aria-controls={"settlement-" + tab.id} tabIndex={activeTab === tab.id ? 0 : -1}
+      onKeyDown={event => navigateTabs(event, index)} onClick={() => setActiveTab(tab.id)}
+      className={"shrink-0 rounded-lg px-3 py-2 text-xs font-extrabold transition " + (activeTab === tab.id ? "bg-amber-400 text-[#06101e]" : "bg-[#112240] text-slate-300 hover:bg-[#17355d]")}>
+      {tab.label}
+    </button>)}
+   </div>
+  </nav>
+  </div>
+  <div aria-label="Settlement data and exports" role="group" className="border-b border-slate-800 px-3 py-2">
    <div className="flex flex-wrap items-center gap-2 text-xs">
-    <span className="hidden rounded-lg border border-slate-700 bg-[#06101e] px-3 py-2 lg:block">Outstanding: <strong className="text-amber-400">{money(data.wallet?.britium_owes)}</strong></span>
+    <span className="rounded-lg border border-slate-700 bg-[#06101e] px-3 py-2">Outstanding: <strong className="text-amber-400">{money(data.wallet?.britium_owes)}</strong></span>
     <button className={button} disabled={loading||busy} onClick={()=>{void load();void loadRequests();}}><RefreshCw size={14} className="mr-1 inline"/>Refresh</button>
     <button className={button} disabled={loading} onClick={exportRows}><Download size={14} className="mr-1 inline"/>Export</button>
     <button className={button} onClick={()=>setDrawer("history")}>Settled History</button>
    </div>
-  </header>
+  </div>
   {error&&<p role="alert" className="mx-3 mt-2 rounded-lg border border-rose-700 bg-rose-950 px-3 py-2 text-sm text-rose-200">{error}</p>}
   {message&&<p role="status" className="mx-3 mt-2 rounded-lg border border-emerald-700 bg-emerald-950 px-3 py-2 text-sm text-emerald-200">{message}</p>}
   {loading&&<p role="status" className="px-4 py-2 text-sm">Loading live settlement records…</p>}
-  <nav aria-label="Merchant settlement workflow" className="shrink-0 border-b border-slate-800 bg-[#0a192f] px-3 py-2">
-   <div role="tablist" aria-label="Settlement process tabs" className="flex items-center gap-2 overflow-x-auto whitespace-nowrap pb-1" style={{scrollbarWidth:"thin"}}>
-    {tabs.filter(tab=>tab.id!=="inbox"||canUploadReceipt).map(tab=><button key={tab.id} type="button" role="tab" aria-selected={activeTab===tab.id} aria-controls={"settlement-"+tab.id} className={"shrink-0 rounded-lg px-3 py-2.5 text-xs font-extrabold transition "+(activeTab===tab.id?"bg-amber-400 text-[#06101e]":"bg-[#112240] text-slate-300 hover:bg-[#1d3557]")} onClick={()=>{setActiveTab(tab.id);setDrawer(null);setError("");setMobilePayout(false);}}>{tab.label}</button>)}
-   </div>
-  </nav>
   <div data-settlement-action-toolbar="true" className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-amber-400/20 bg-[#10213a] px-3 py-3">
     <div className="min-w-0 text-xs">
       <p className="font-extrabold text-amber-300">{activeTab==="parcels"?"01 · Prepare settlement draft":activeTab==="batches"?"02 · Review & approve settlement batches":activeTab==="payments"?"03 · Record verified merchant disbursement":activeTab==="adjustments"?"04 · Handle post-payment adjustments":activeTab==="inbox"?"06 · Merchant messages":"05 · Review & export payment history"}</p>
@@ -313,30 +339,32 @@ export default function MerchantSettlementPage(){
       </>}
     </div>
   </div>
-  {activeTab==="inbox"&&canUploadReceipt&&<EnterpriseMerchantFinanceInbox openWay={(code,way)=>void openInquiryParcel(code,way)}/>}
-  {activeTab==="parcels"&&<section id="settlement-parcels" role="tabpanel" className="flex min-h-0 flex-1 flex-col overflow-hidden">
+  {activeTab==="inbox"&&canUploadReceipt&&<section id="settlement-inbox" role="tabpanel" aria-labelledby="settlement-tab-inbox" tabIndex={0}>
+    <EnterpriseMerchantFinanceInbox openWay={(code,way)=>void openInquiryParcel(code,way)}/>
+  </section>}
+  {activeTab==="parcels"&&<section id="settlement-parcels" role="tabpanel" aria-labelledby="settlement-tab-parcels" tabIndex={0} className="min-w-0">
    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-[#0a192f] px-3 py-3">
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-     <label className="flex min-w-[240px] items-center gap-2 rounded-xl border-2 border-amber-400/70 bg-[#06101e] px-3 py-2 text-xs">
-      <span className="shrink-0 rounded bg-amber-400 px-1.5 py-1 font-black text-[#06101e]">STEP 1</span>
+     <label className="flex w-full min-w-0 items-center gap-2 rounded-xl sm:w-auto sm:min-w-60 border-2 border-amber-400/70 bg-[#06101e] px-3 py-2 text-xs">
+      <span className="shrink-0 rounded bg-amber-400 px-1.5 py-1 font-black text-[#06101e]">Merchant</span>
       <select aria-label="Merchant filter" className="min-w-0 flex-1 bg-transparent text-sm font-bold text-white" value={merchant} onChange={e=>{setMerchant(e.target.value);setSelected([]);setTransfers(current=>current.map(transfer=>({...transfer,allocations:{}})));setStatusFilter("ALL_UNSETTLED");}}><option value="">Choose merchant</option>{merchants.map(m=><option key={m} value={m} className="bg-[#0a192f]">{merchantLabel(m)}</option>)}</select>
      </label>
      <div className="hidden max-w-[40vw] gap-1 overflow-x-auto xl:flex">{merchants.slice(0,12).map(m=><button key={m} className={"shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-bold "+(merchant===m?"bg-amber-400 text-[#06101e]":"bg-[#112240] text-slate-300")} onClick={()=>{setMerchant(m);setSelected([]);setStatusFilter("ALL_UNSETTLED");}} title={merchantLabel(m)}><span className="block max-w-44 truncate">{merchantName(m)}</span><span className="block text-[10px] font-medium opacity-75">{m}</span></button>)}</div>
     </div>
-    <div className="flex items-center gap-2 text-xs"><span className="rounded-lg bg-[#06101e] px-3 py-2">Unsettled: <strong>{merchantRows.length}</strong></span><button className="rounded-lg border border-sky-600/50 bg-sky-950/40 px-3 py-2 font-bold text-sky-300" onClick={()=>setDrawer("history")}>Settled ({merchantSettledRows.length})</button><button className="rounded-lg bg-emerald-500 px-3 py-2 font-extrabold text-[#06101e] lg:hidden" onClick={()=>setMobilePayout(v=>!v)}>{mobilePayout?"Back to Parcels":"Payout ("+selected.length+")"}</button></div>
+    <div className="flex flex-wrap items-center gap-2 text-xs"><span className="rounded-lg bg-[#06101e] px-3 py-2">Unsettled: <strong>{merchantRows.length}</strong></span><button className="rounded-lg border border-sky-600/50 bg-sky-950/40 px-3 py-2 font-bold text-sky-300" onClick={()=>setDrawer("history")}>Settled ({merchantSettledRows.length})</button><button className="rounded-lg bg-emerald-500 px-3 py-2 font-extrabold text-[#06101e] lg:hidden" onClick={()=>setMobilePayout(v=>!v)}>{mobilePayout?"Back to Parcels":"Payout ("+selected.length+")"}</button></div>
    </div>
    {merchant&&(merchantRtoRows.length>0||rtoRows.length>0||currentRtoPreview?.error)&&<div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-rose-700/60 bg-rose-950/60 px-4 py-2 text-xs text-rose-200"><span className="font-bold">Monthly RTO return fees · {currentRtoPreview?.error?"Policy preview unavailable":money(pendingReturnFee)+" awaiting settlement"}</span><button className="rounded-lg border border-rose-500 px-3 py-1.5 font-bold" onClick={()=>setDrawer("rto")}>Review RTO allowance</button></div>}
-   <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-12">
-    <section className={(mobilePayout?"hidden ":"flex ")+"min-h-0 min-w-0 flex-col overflow-hidden border-r border-slate-800 bg-[#06101e] lg:col-span-7 lg:flex xl:col-span-8"}>
+   <div className="grid min-w-0 grid-cols-1 items-start lg:grid-cols-12">
+    <section className={(mobilePayout?"hidden ":"flex ")+"min-w-0 flex-col border-r border-slate-800 bg-[#06101e] lg:col-span-7 lg:flex xl:col-span-8"}>
      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#0a192f] px-3 py-2">
       <div className="flex gap-2"><button className="rounded-lg border border-amber-500/50 bg-amber-400/10 px-2.5 py-2 text-xs font-extrabold text-amber-300 disabled:opacity-40" disabled={!canCreate||busy||!selectableIds.length} onClick={toggleVisible}>{allVisibleSelected?"Deselect visible":"Select All Delivered"}</button><button className="rounded-lg border border-slate-700 px-2.5 py-2 text-xs" disabled={busy||!selected.length} onClick={()=>setSelected([])}>Clear</button></div>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-       <div className="flex overflow-x-auto rounded-lg border border-slate-700 bg-[#112240] p-1">{([{id:"ALL_UNSETTLED",label:"All Unsettled"},{id:"READY",label:"Ready"},{id:"RETURN_SCANNED",label:"Return Scanned"},{id:"RTO",label:"RTO"},{id:"IN_TRANSIT",label:"Other"}] as const).map(t=><button key={t.id} onClick={()=>{setStatusFilter(t.id);setSelected([]);}} className={"shrink-0 rounded px-2 py-1 text-[11px] font-bold "+(statusFilter===t.id?"bg-amber-400 text-[#06101e]":"text-slate-300")}>{t.label}</button>)}</div>
+       <div className="flex max-w-full items-center overflow-x-auto rounded-lg border border-slate-700 bg-[#112240] p-1">{([{id:"ALL_UNSETTLED",label:"All Unsettled"},{id:"READY",label:"Ready"},{id:"RETURN_SCANNED",label:"Return Scanned"},{id:"RTO",label:"RTO"},{id:"IN_TRANSIT",label:"Other"}] as const).map(t=><button key={t.id} onClick={()=>{setStatusFilter(t.id);setSelected([]);}} className={"shrink-0 rounded px-2 py-1 text-[11px] font-bold "+(statusFilter===t.id?"bg-amber-400 text-[#06101e]":"text-slate-300")}>{t.label}</button>)}</div>
        <input aria-label="Search settlements" className="w-36 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 sm:w-44" placeholder="Filter Way ID..." value={search} onChange={e=>{setSearch(e.target.value);setSelected([]);}}/>
        <label className="text-[10px] text-slate-400">From<input type="date" className="ml-1 rounded bg-white p-1.5 text-xs text-slate-900" value={from} onChange={e=>{setFrom(e.target.value);setSelected([]);}}/></label><label className="text-[10px] text-slate-400">To<input type="date" className="ml-1 rounded bg-white p-1.5 text-xs text-slate-900" value={to} onChange={e=>{setTo(e.target.value);setSelected([]);}}/></label>
       </div>
      </div>
-     <div className="min-h-0 flex-1 overflow-auto">
+     <div role="region" aria-label="Settlement parcels" tabIndex={0} className="be-operations-scroll">
       <table className="w-full min-w-[780px] border-collapse text-left text-xs">
        <thead className="sticky top-0 z-10 bg-amber-400 text-[10px] font-extrabold uppercase tracking-wide text-[#06101e]"><tr>{["Select","Way ID / date","Collection type","Delivery state","Expected COD","Britium Fee","Net Payable"].map(h=><th key={h} className="px-3 py-3">{h}</th>)}</tr></thead>
        <tbody className="divide-y divide-slate-200 bg-slate-50 text-slate-900">{visibleRows.slice(0,200).map((r:Row)=><tr key={r.parcel_id} className={selected.includes(r.parcel_id)?"bg-amber-100":"hover:bg-sky-50"}><td className="px-3 py-2"><input type="checkbox" aria-label={"Select "+r.delivery_way_id} checked={selected.includes(r.parcel_id)} disabled={!r.settlement_eligible||Number(r.merchant_final_settlement_amount)<=0||busy||!canCreate} onChange={()=>toggle(r)}/></td><td className="px-3 py-2 font-mono font-bold text-sky-950">{r.delivery_way_id}<div className="text-[10px] font-normal text-slate-500">{String(r.created_at||"").slice(0,10)}</div></td><td className="px-3 py-2 text-[10px]">{r.amount_entry_type}{r.settlement_timing&&<div className="mt-1 font-semibold text-slate-700">
@@ -345,11 +373,11 @@ export default function MerchantSettlementPage(){
       </table>
       {!loading&&!visibleRows.length&&<p className="p-6 text-center text-sm text-slate-400">No unsettled parcels match this merchant and filter.</p>}
      </div>
-     <div className="flex shrink-0 justify-between gap-2 border-t border-slate-800 bg-[#0a192f] px-4 py-2 text-[11px] text-slate-400"><span>Showing {Math.min(visibleRows.length,200)} of {visibleRows.length} unsettled · {selected.length} selected · Settled items hidden</span><button className="font-semibold text-sky-400" onClick={()=>setDrawer("history")}>View settled parcels</button></div>
+     <div className="flex shrink-0 flex-wrap justify-between gap-2 border-t border-slate-800 bg-[#0a192f] px-4 py-2 text-[11px] text-slate-400"><span>Showing {Math.min(visibleRows.length,200)} of {visibleRows.length} unsettled · {selected.length} selected · Settled items hidden</span><button className="font-semibold text-sky-400" onClick={()=>setDrawer("history")}>View settled parcels</button></div>
     </section>
-    <section className={(mobilePayout?"flex ":"hidden ")+"min-h-0 min-w-0 flex-col overflow-hidden bg-[#0b1628] lg:col-span-5 lg:flex xl:col-span-4"}>
-     <div className="shrink-0 border-b border-slate-800 bg-[#0a192f] px-4 py-3"><p className="text-[10px] font-bold uppercase tracking-wider text-amber-400">STEP 2 · Cashier Payout Sheet</p><h2 className="mt-1 truncate text-sm font-extrabold">{merchant?merchantLabel(merchant):"Select a merchant"} — Settlement builder</h2></div>
-     <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+    <section className={(mobilePayout?"flex ":"hidden ")+"min-w-0 flex-col bg-[#0b1628] lg:col-span-5 lg:flex xl:col-span-4"}>
+     <div className="shrink-0 border-b border-slate-800 bg-[#0a192f] px-4 py-3"><p className="text-[10px] font-bold uppercase tracking-wider text-amber-400">Cashier Payout Sheet</p><h2 className="mt-1 truncate text-sm font-extrabold">{merchant?merchantLabel(merchant):"Select a merchant"} — Settlement builder</h2></div>
+     <div className="space-y-3 p-3">
       <div className="space-y-3 rounded-xl border border-slate-800 bg-[#06101e] p-3 text-xs">
        <div className="flex justify-between gap-2"><span className="text-slate-400">Selected parcels to settle</span><strong>{chosen.length} parcels</strong></div>
        <div className="flex justify-between gap-2"><span className="text-slate-400">Finance received COD</span><strong>{money(chosen.reduce((a,r)=>a+Number(r.cod_received||0),0))}</strong></div>
@@ -365,9 +393,9 @@ export default function MerchantSettlementPage(){
     </section>
    </div>
   </section>}
-  <div className="min-h-0 flex-1 overflow-y-auto p-3 md:p-5">
-  {activeTab==="batches"&&<section id="settlement-batches" role="tabpanel" className="rounded-2xl border border-slate-700 bg-[#0a192f] p-4 md:p-5"><h2 className="text-xl font-bold">Batches and approval</h2><p className="mt-2 text-xs text-slate-300">Use the Action column to submit, review or approve individual batches. Buttons are disabled when your role lacks permission.</p>{!batches.length&&<p className="mt-3 rounded-lg border border-slate-700 p-4 text-sm">No batches yet. Select eligible parcels in Merchant settlement and create a draft.</p>}<div className="mt-4 overflow-auto"><table className="w-full min-w-[750px] text-left text-sm"><thead><tr>{["Batch / merchant","Status","Payable","Paid","Outstanding","Action"].map(h=><th className="p-3" key={h}>{h}</th>)}</tr></thead><tbody>{batches.map((b:Row)=><tr key={b.id} className="border-t border-slate-700"><td className="p-3">{b.batch_number}<br/>{merchantLabel(b.merchant_id)}</td><td className="p-3">{b.status}</td><td className="p-3">{money(b.batch_net_payable)}{Number(b.rto_return_fee_deduction)>0&&<p className="text-xs text-slate-400">RTO return fee: {money(b.rto_return_fee_deduction)}</p>}</td><td className="p-3">{money(b.paid_amount)}</td><td className="p-3">{money(b.outstanding_amount)}</td><td className="p-3">{actions(b)} <button type="button" className={button} onClick={()=>window.print()}><FileText size={14} className="mr-1 inline"/>Print</button>{!actions(b)&&<span className="ml-2 text-xs text-slate-400">{["APPROVED","PARTIALLY_PAID","PAID"].includes(b.status)?"Use Payment tab": "No permitted transition"}</span>}</td></tr>)}</tbody></table></div></section>}
-  {activeTab==="payments"&&<section id="settlement-payments" role="tabpanel" className="rounded-2xl border border-slate-700 bg-[#0a192f] p-4 md:p-5">
+  {activeTab!=="parcels"&&activeTab!=="inbox"&&<div className="min-w-0 p-3 md:p-5">
+  {activeTab==="batches"&&<section id="settlement-batches" role="tabpanel" aria-labelledby="settlement-tab-batches" tabIndex={0} className="rounded-2xl border border-slate-700 bg-[#0a192f] p-4 md:p-5"><h2 className="text-xl font-bold">Batches and approval</h2><p className="mt-2 text-xs text-slate-300">Use the Action column to submit, review or approve individual batches. Buttons are disabled when your role lacks permission.</p>{!batches.length&&<p className="mt-3 rounded-lg border border-slate-700 p-4 text-sm">No batches yet. Select eligible parcels in Merchant settlement and create a draft.</p>}<div role="region" aria-label="Settlement batches" tabIndex={0} className="be-operations-scroll mt-4"><table className="w-full min-w-[750px] text-left text-sm"><thead><tr>{["Batch / merchant","Status","Payable","Paid","Outstanding","Action"].map(h=><th className="p-3" key={h}>{h}</th>)}</tr></thead><tbody>{batches.map((b:Row)=><tr key={b.id} className="border-t border-slate-700"><td className="p-3">{b.batch_number}<br/>{merchantLabel(b.merchant_id)}</td><td className="p-3">{b.status}</td><td className="p-3">{money(b.batch_net_payable)}{Number(b.rto_return_fee_deduction)>0&&<p className="text-xs text-slate-400">RTO return fee: {money(b.rto_return_fee_deduction)}</p>}</td><td className="p-3">{money(b.paid_amount)}</td><td className="p-3">{money(b.outstanding_amount)}</td><td className="p-3">{actions(b)} <button type="button" className={button} onClick={()=>window.print()}><FileText size={14} className="mr-1 inline"/>Print</button>{!actions(b)&&<span className="ml-2 text-xs text-slate-400">{["APPROVED","PARTIALLY_PAID","PAID"].includes(b.status)?"Use Payment tab": "No permitted transition"}</span>}</td></tr>)}</tbody></table></div></section>}
+  {activeTab==="payments"&&<section id="settlement-payments" role="tabpanel" aria-labelledby="settlement-tab-payments" tabIndex={0} className="rounded-2xl border border-slate-700 bg-[#0a192f] p-4 md:p-5">
    <h2 className="text-xl font-bold">Record confirmed payment</h2>
    <p className="mt-2 text-sm text-slate-300">For each completed transfer, enter the batch amounts, reference and receipt. Use Add transfer for each additional transaction.</p>
    {transfers.map((transfer,index)=><fieldset key={transfer.id} disabled={busy||!!uploading} className="mt-4 space-y-3 rounded-xl border border-slate-700 p-3">
@@ -402,7 +430,7 @@ export default function MerchantSettlementPage(){
    </div>
    <p id="settlement-payment-status" role="status" className="mt-2 text-sm text-amber-200">{paymentBlocker}</p>
   </section>}
-  {activeTab==="adjustments"&&<section id="settlement-adjustments" role="tabpanel" className="rounded-2xl border border-slate-700 bg-[#0a192f] p-4 md:p-5">
+  {activeTab==="adjustments"&&<section id="settlement-adjustments" role="tabpanel" aria-labelledby="settlement-tab-adjustments" tabIndex={0} className="rounded-2xl border border-slate-700 bg-[#0a192f] p-4 md:p-5">
     <h2 className="text-xl font-bold">After-payment refund and promotion requests</h2>
     <p className="mt-2 text-sm text-slate-300">Requests and independent approvals only. No automatic funds transfer or alteration to historical COD.</p><p className="mt-2 text-sm text-amber-300">Approved requests remain unpaid until a separately verified external payment is confirmed. Do not treat approval as a disbursement.</p>
     <div className="mt-3 grid gap-3 md:grid-cols-3">
@@ -417,9 +445,11 @@ export default function MerchantSettlementPage(){
     <div className="mt-3 space-y-2">{requests.map((a:Row)=><div className="rounded-xl border border-slate-700 p-3" key={a.id}><p>{a.batch_number} · {merchantLabel(a.merchant_id)} · {a.adjustment_type} · {money(Math.abs(Number(a.difference||0)))} · {a.status}</p><p className="text-sm text-slate-300">Reason: {a.reason}</p>{a.supporting_document_url&&<p className="mt-1 text-sm"><SettlementReceiptLink url={a.supporting_document_url} label="View adjustment evidence"/></p>}<p className="text-xs text-slate-400">Requested: {a.requested_by||"Unknown"} · Reviewed: {a.approved_by||"Pending"} · {a.created_at?new Date(a.created_at).toLocaleString():""}</p>{a.status==="APPROVED_UNPAID"&&<p className="text-amber-300 text-sm">Approved; payment not yet confirmed.</p>}{a.status==="PAID"&&<p className="text-sky-300 text-sm">Marked paid in Finance. Payment reference and supporting receipt must be reconciled separately; they are not included in this adjustment register.</p>}{a.status==="REJECTED"&&<p className="text-slate-400 text-sm">Rejected; no payment is authorized.</p>}{a.status==="PENDING_APPROVAL"&&canReviewPost&&<button className={button+" mt-2"} onClick={()=>setReview({...review,id:a.id})}>Review this request</button>}</div>)}</div>
     {review.id&&<div className="mt-3 flex flex-wrap gap-3"><select className={field} value={review.action} onChange={e=>setReview({...review,action:e.target.value})}><option value="APPROVE">Approve (unpaid)</option><option value="REJECT">Reject</option></select><input className={field} placeholder="Review note (required)" maxLength={1000} value={review.note} onChange={e=>setReview({...review,note:e.target.value})}/><button className={button} disabled={busy||!canReviewPost||review.note.trim().length<8} onClick={()=>void reviewPost()}>Record independent review</button></div>}
   </section>}
-  {activeTab==="history"&&<section id="settlement-history" role="tabpanel" className="rounded-2xl border border-slate-700 bg-[#0a192f] p-4 md:p-5"><h2 className="text-xl font-bold">Payment history</h2><div className="mt-4 overflow-auto"><table className="w-full min-w-[900px] text-left text-sm"><thead><tr>{["Date","Batch / merchant","Amount","Method","Reference","Account","Evidence","Entered / confirmed by","Status"].map(h=><th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>{payments.map((p:Row)=><tr key={p.id} className="border-t border-slate-700"><td className="p-3">{new Date(p.confirmed_at||p.created_at).toLocaleString()}</td><td className="p-3">{p.batch_number}<br/>{merchantLabel(p.merchant_id)}</td><td className="p-3">{money(p.amount)}</td><td className="p-3">{p.payment_method}</td><td className="p-3">{p.payment_group_reference||p.payment_reference}</td><td className="p-3">{p.bank_account||"—"}</td><td className="p-3">{<SettlementReceiptLink url={p.evidence_url||""}/>}</td><td className="p-3">{p.entered_by}<br/>{p.confirmed_by}</td><td className="p-3">{p.status}</td></tr>)}</tbody></table>{!payments.length&&<p className="p-5">No recorded payments.</p>}</div></section>}
+  {activeTab==="history"&&<section id="settlement-history" role="tabpanel" aria-labelledby="settlement-tab-history" tabIndex={0} className="rounded-2xl border border-slate-700 bg-[#0a192f] p-4 md:p-5"><h2 className="text-xl font-bold">Payment history</h2><div role="region" aria-label="Recorded merchant payments" tabIndex={0} className="be-operations-scroll mt-4"><table className="w-full min-w-[900px] text-left text-sm"><thead><tr>{["Date","Batch / merchant","Amount","Method","Reference","Account","Evidence","Entered / confirmed by","Status"].map(h=><th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>{payments.map((p:Row)=><tr key={p.id} className="border-t border-slate-700"><td className="p-3">{new Date(p.confirmed_at||p.created_at).toLocaleString()}</td><td className="p-3">{p.batch_number}<br/>{merchantLabel(p.merchant_id)}</td><td className="p-3">{money(p.amount)}</td><td className="p-3">{p.payment_method}</td><td className="p-3">{p.payment_group_reference||p.payment_reference}</td><td className="p-3">{p.bank_account||"—"}</td><td className="p-3">{<SettlementReceiptLink url={p.evidence_url||""}/>}</td><td className="p-3">{p.entered_by}<br/>{p.confirmed_by}</td><td className="p-3">{p.status}</td></tr>)}</tbody></table>{!payments.length&&<p className="p-5">No recorded payments.</p>}</div></section>}
 
-  </div>
+  </div>}
+  {visibleTabs.filter(tab => tab.id !== activeTab).map(tab => <div key={tab.id}
+    id={"settlement-" + tab.id} role="tabpanel" aria-labelledby={"settlement-tab-" + tab.id} hidden />)}
   {drawer&&<div className="fixed inset-0 z-50 flex justify-end bg-black/70" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setDrawer(null);}}><aside role="dialog" aria-modal="true" aria-label={drawer==="rto"?"Return parcel inspection":drawer==="history"?"Settled history":"Adjustment requests"} className={`flex h-full w-full ${drawer==="rto"?"max-w-4xl":"max-w-xl"} flex-col border-l border-slate-700 bg-[#0a192f] text-white shadow-2xl`}><div className="flex shrink-0 items-center justify-between border-b border-slate-700 p-4"><h2 className="font-extrabold">{drawer==="rto"?"RTO Inspector & Fee Review":drawer==="history"?"Settled Parcels & Payment History":"Refund & Promotion Adjustments"}</h2><button aria-label="Close drawer" className={button} onClick={()=>setDrawer(null)}>Close</button></div><div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 text-sm">
    {drawer==="rto"&&<>
      <MerchantReturnQueue readOnly merchant={merchant} />
@@ -437,5 +467,5 @@ export default function MerchantSettlementPage(){
    {drawer==="history"&&<><h3 className="font-bold text-amber-400">Settled ways · {merchant?merchantLabel(merchant):"All merchants"}</h3>{merchantSettledRows.slice(0,100).map((r:Row)=><div key={r.parcel_id} className="flex justify-between gap-3 border-b border-slate-700 py-2"><span>{r.delivery_way_id}</span><strong>{money(r.merchant_final_settlement_amount)}</strong></div>)}{!merchantSettledRows.length&&<p>No settled parcel rows returned in this snapshot.</p>}<h3 className="pt-4 font-bold text-amber-400">Confirmed payment records</h3>{payments.slice(0,100).map((p:Row)=><div key={p.id} className="rounded-lg border border-slate-700 p-3"><p className="font-semibold">{p.batch_number} · {money(p.amount)}</p><p className="text-xs text-slate-400">{p.payment_method} · {p.payment_group_reference||p.payment_reference}</p><SettlementReceiptLink url={p.evidence_url||""}/></div>)}</>}
    {drawer==="adjustments"&&<><p>Use the Adjustments tab to submit and review requests with the existing approval functions.</p><button className={button} onClick={()=>{setDrawer(null);setActiveTab("adjustments");}}>Open adjustment workflow</button></>}
   </div></aside></div>}
- </main>;
+ </div>;
 }
