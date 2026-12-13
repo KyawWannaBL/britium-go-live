@@ -123,4 +123,48 @@ await db.exec("select set_config('test.branch','YGN',false)");
 assert.equal((await remove(payload)).deleted,true,'same-territory unpublished removal remains available');
 assert.equal((await edit({...payload,expected_registration_updated_at:payload.expected_updated_at})).errors[0].code,'REGISTRATION_CHANGED');
 console.log('PASS: Data Entry role, territory boundaries, own draft discard, and stale edits after deletion');
+await db.exec(`
+  alter table be_data_entry_parcel_details add column parcel_status text, add column return_scanned_at timestamptz;
+  create table be_warehouse_scan_events(waybill_no text);
+  create table be_warehouse_scans(waybill_no text, tracking_number text);
+  create table be_v32_warehouse_scans(waybill_no text);
+  create table warehouse_scans(tracking_no text);
+  create table be_warehouse_inventory(delivery_way_id text, way_id text, waybill_no text, tracking_no text, received_at timestamptz);
+  create table be_wayplan_membership_v40(delivery_way_id text);
+  create function private.be_data_entry_edit_locked(text) returns boolean language sql as
+    $$select exists(select 1 from public.be_wayplan_membership_v40 where delivery_way_id=$1)$$;
+`);
+const readyOnly=async()=>{
+  await seed();
+  await db.exec(`truncate be_warehouse_scan_events,be_warehouse_scans,be_v32_warehouse_scans,warehouse_scans,be_warehouse_inventory,be_wayplan_membership_v40;
+    update be_data_entry_parcel_details set parcel_status='registered', warehouse_status='WAREHOUSE_READY', finance_status='PENDING_INVOICE';
+    update parcels set tracking_code='OLD-TST-001';`);
+};
+await readyOnly();
+assert.equal((await remove(payload)).code,'DOWNSTREAM_ACTIVITY_EXISTS','reproduce the WAREHOUSE_READY false block');
+const readyFix=fs.readdirSync('supabase/migrations').find(name=>name.endsWith('_allow_registration_only_warehouse_ready_deletion.sql'));
+await db.exec(fs.readFileSync('supabase/migrations/'+readyFix,'utf8'));
+assert.equal((await remove(payload)).deleted,true,'an unpublished registration with no custody can be removed');
+for(const sql of [
+  "insert into be_warehouse_scan_events values('D1023-TST-001')",
+  "insert into be_warehouse_scans values(null,'OLD-TST-001')",
+  "insert into be_v32_warehouse_scans values('D1023-TST-001')",
+  "insert into warehouse_scans values('OLD-TST-001')",
+  "insert into be_warehouse_inventory (way_id,received_at) values('D1023-TST-001',now())",
+  "insert into be_wayplan_membership_v40 values('D1023-TST-001')",
+  "update be_data_entry_parcel_details set inbound_scanned_at=now()",
+  "update be_data_entry_parcel_details set dispatch_scanned_at=now()",
+  "update be_data_entry_parcel_details set return_scanned_at=now()",
+  "update be_data_entry_parcel_details set finance_status='COD_SETTLED'",
+  "update be_data_entry_parcel_details set actual_collect=4000",
+  "update be_data_entry_parcel_details set parcel_status=null",
+  "insert into rider_cod_collections(shipment_id) select id from shipments",
+  "update be_data_entry_parcel_details set is_printed=true"
+]){
+  await readyOnly();
+  await db.exec(sql);
+  assert.equal((await remove(payload)).ok,false,sql);
+  assert.equal((await db.query('select count(*)::int n from parcels')).rows[0].n,1);
+}
+console.log('PASS: registration-only WAREHOUSE_READY deletion and custody, Wayplan, Finance, and publication safeguards');
 await db.close();
