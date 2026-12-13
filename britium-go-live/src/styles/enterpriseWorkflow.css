@@ -146,3 +146,79 @@
     .be-entry-exceptions summary > span { display: block; margin-inline-start: 0; }
   }
 }
+
+@media screen {
+  .be-operations-page {
+    padding: clamp(10px, 2vw, 22px);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .be-operations-heading, .be-operations-shortcuts, .be-operations-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .5rem;
+    min-width: 0;
+  }
+
+  .be-operations-heading { justify-content: space-between; }
+  .be-operations-heading > *, .be-operations-actions > *, .be-operations-grid > * { min-width: 0; }
+  .be-operations-actions > button, .be-operations-actions > select { min-height: 38px; max-width: 100%; }
+
+  .be-operations-shortcuts {
+    margin-block: .65rem .85rem;
+    padding: .5rem;
+    border: 1px solid #2a445d;
+    border-radius: 10px;
+    background: #0c2034;
+  }
+
+  .be-operations-shortcuts button {
+    min-height: 38px;
+    padding: .25rem .65rem;
+    border: 1px solid #39556f;
+    border-radius: 7px;
+    background: #102b45;
+    color: #e1edf7;
+    font-size: .8rem;
+    font-weight: 650;
+  }
+
+  .be-operations-shortcuts button:hover { border-color: #f6b84b; }
+
+  .be-operations-target { scroll-margin-top: 44px; }
+  .be-operations-target:focus-visible, .be-operations-scroll:focus-visible,
+  .be-operations-shortcuts button:focus-visible { outline: 2px solid #79cafa; outline-offset: 2px; }
+  .be-operations-scroll { max-height: clamp(15rem, 55dvh, 38rem); overflow: auto; }
+
+  .be-operations-scroll, .be-finance-workspace, .be-finance-workspace [role="tabpanel"] { min-width: 0; }
+  .be-finance-workspace :is(main, [role="main"]) { min-width: 0 !important; }
+  .be-warehouse-filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+    align-items: end;
+    gap: .65rem;
+    min-width: 0;
+  }
+
+  .be-warehouse-filters label > *, .be-supervisor-filters label > * { width: 100%; max-width: 100%; }
+
+  .be-supervisor-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+    align-items: end;
+    gap: .65rem;
+  }
+
+  .be-dispatch-grid { display: grid; gap: .75rem; grid-template-columns: minmax(0, 1fr); }
+
+  @media (min-width: 1350px) {
+    .be-dispatch-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, .85fr); }
+  }
+
+  @media (max-width: 640px) {
+    .be-supervisor-filters { grid-template-columns: minmax(0, 1fr); }
+    .be-operations-shortcuts button { min-height: 42px; }
+  }
+}

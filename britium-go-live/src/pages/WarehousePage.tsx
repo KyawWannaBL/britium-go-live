@@ -1,3 +1,4 @@
+import WorkspaceSections from "@/components/WorkspaceSections";
 // @ts-nocheck
 import ParcelPhotoGallery, { ParcelPhotoTabs } from "@/components/parcel/ParcelPhotoGallery";
 import React, { useCallback, useEffect, useMemo, useState, useRef } from "react";
@@ -719,7 +720,7 @@ export default function WarehousePage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#07111e] p-6 text-slate-100">
+    <div className="be-operations-page min-h-screen bg-[#07111e] text-slate-100">
       <ParcelPhotoTabs label="Warehouse Operations" viewingPhotos={viewingPhotos} onChange={setViewingPhotos} />
       {viewingPhotos ? <ParcelPhotoGallery /> : loading && !rows.length ? (
         <div className="p-4 text-slate-300">
@@ -727,15 +728,13 @@ export default function WarehousePage() {
           Loading warehouse scan lifecycle...
         </div>
       ) : <>
-      <div className="mb-4 flex items-center justify-between border-b border-slate-800 pb-4">
-        <div className="flex items-center gap-3">
+      <div className="be-operations-heading border-b border-slate-800 pb-3">
+        <div className="flex min-w-0 items-center gap-3">
           <PackageSearch className="text-[#C09B30]" />
           <div>
-            <div className="font-bold tracking-[0.12em] text-[#C09B30]">
-              WAREHOUSE SCAN LIFECYCLE
-            </div>
+            <h1 className="be-workflow-title">Warehouse Operations</h1>
             <div className="text-sm text-slate-400">
-              Inbound scan → Dispatch scan → Drop-off / Return scan 1-3 → RTO / Exceptions
+              Scan parcels, prepare Wayplans and track returns.
             </div>
           </div>
         </div>
@@ -758,6 +757,15 @@ export default function WarehousePage() {
           </button>
         </div>
       </div>
+
+      <WorkspaceSections label="Warehouse sections" sections={isFinanceReadOnly ? [
+        ["warehouse-parcel-queue", "Parcel queue"],
+      ] : [
+        ["warehouse-scans", "Scanner"],
+        ["warehouse-return-scan", "Return scan queue"],
+        ["warehouse-wayplan-handoff", "Wayplan handoff"],
+        ["warehouse-parcel-queue", "Parcel queue"],
+      ]} />
 
       <button type="button" className="rounded-xl border border-amber-500 px-4 py-2 text-sm font-bold text-amber-300"
         aria-expanded={showMerchantReturns} onClick={() => setShowMerchantReturns(value => !value)}>
@@ -802,7 +810,7 @@ export default function WarehousePage() {
       )}
 
       {!isFinanceReadOnly && <>
-      <section className="mb-4 rounded-xl border border-amber-600/60 bg-amber-950/20 p-4">
+      <section id="warehouse-return-scan" tabIndex={-1} className="be-operations-target mb-4 rounded-xl border border-amber-600/60 bg-amber-950/20 p-4">
         <h2 className="text-base font-bold text-amber-200">Return Scan Queue ({snapshotLoadError ? "—" : returnScanRows.length})</h2>
         <p className="mb-2 text-xs text-slate-300">Scan each parcel when it physically arrives back at Warehouse. The main table filters do not affect this queue.</p>
         {snapshotLoadError ? <p className="text-sm text-amber-200">Return Scan queue unavailable. Refresh Warehouse to load the current queue.</p> : !returnScanRows.length && <p className="text-sm text-slate-400">No parcels awaiting a Return Scan.</p>}
@@ -855,7 +863,7 @@ export default function WarehousePage() {
         </section>
       )}
 
-      <section className="mb-4 rounded-xl border border-slate-800 bg-[#0B2133] p-4">
+      <section id="warehouse-wayplan-handoff" tabIndex={-1} className="be-operations-target mb-4 rounded-xl border border-slate-800 bg-[#0B2133] p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="font-bold">Prepare received parcels for Wayplan</h2>
@@ -912,7 +920,7 @@ export default function WarehousePage() {
       </section>
       <section className="mb-4 rounded-xl border border-slate-800 bg-[#0B2133] p-4">
         {!isFinanceReadOnly&&<WarehouseReviewedBatch warehouseCode={warehouseCode} receivedWayIds={rows.filter((row:any)=>row.branch_receipt_current!==false && ['RECEIVED','WAREHOUSE_READY'].includes(String(row.warehouse_scan_status||row.warehouse_status||'').toUpperCase())).map((row:any)=>canonicalDeliveryWayId(row))} disabled={loading||dispatchProcessing||!!scanChoices} onBusyChange={busy=>{batchBusyRef.current=busy;setBatchBusy(busy);scanBusy.current=busy;setLoading(busy);}} onChanged={()=>loadAll()} />}
-        <div className="mb-2 text-sm font-semibold text-slate-200">Scan Control</div>
+        <h2 id="warehouse-scans" tabIndex={-1} className="be-operations-target be-workflow-subtitle mb-2">Scan Control</h2>
         {scanChoices && <div role="dialog" aria-label="Choose matching pickup" className="mb-4 rounded border border-amber-500 p-3">
           <p>Choose the pickup printed on this parcel:</p>
           {scanChoices.matches.map((m:any)=><button key={m.canonical_id} disabled={loading}
@@ -1061,17 +1069,11 @@ export default function WarehousePage() {
       {isBranchManager && <p className="mb-4 text-sm text-slate-300">Close trips through Supervisor Wayplan after field delivery proof and reconciliation.</p>}
       </>}
 
-      <section className="rounded-xl border border-slate-800 bg-[#0B2133]">
+      <section id="warehouse-parcel-queue" tabIndex={-1} className="be-operations-target min-w-0 rounded-xl border border-slate-800 bg-[#0B2133]">
         <div className="border-b border-slate-800 p-3">
-          <div className="mb-2">
-            <div className="font-semibold">Warehouse Queue Rows</div>
-            <div className="text-xs text-slate-400">
-              Required columns: inbound scan, dispatch scan, return scan 1/2/3, reason, priority, RTO.
-            </div>
-          </div>
-
-          <div className="w-full overflow-x-auto pb-1">
-            <div className="flex min-w-max flex-nowrap items-end gap-2">
+          <h2 className="be-workflow-subtitle mb-3">Warehouse parcel queue</h2>
+          <div className="w-full">
+            <div className="be-warehouse-filters">
               <label className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
                 Date Basis
                 <select

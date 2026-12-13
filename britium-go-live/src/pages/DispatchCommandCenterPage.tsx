@@ -1,3 +1,4 @@
+import WorkspaceSections from "@/components/WorkspaceSections";
 // @ts-nocheck
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -459,13 +460,13 @@ export default function DispatchCommandCenterPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#07111e] p-6 text-slate-100">
-      <div className="mb-4 flex items-center justify-between border-b border-slate-800 pb-4">
+    <div className="be-operations-page min-h-screen bg-[#07111e] text-slate-100">
+      <div className="be-operations-heading mb-3 border-b border-slate-800 pb-3">
         <div className="flex items-center gap-3">
           <Truck className="text-[#C09B30]" />
           <div>
-            <div className="font-bold tracking-[0.18em] text-[#C09B30]">BRITIUM EXPRESS</div>
-            <div className="text-sm text-slate-400">Dispatch Command Center · Live Supabase Workflow</div>
+            <h1 className="be-workflow-title">Dispatch Command Center</h1>
+            <p className="m-0 text-sm text-slate-300">Publish approved Wayplans and monitor field deliveries.</p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -480,7 +481,9 @@ export default function DispatchCommandCenterPage() {
             {realtimeConnected ? "LIVE" : "POLLING"}
           </span>
           <button onClick={loadAll} className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold"><RefreshCw className="mr-1 inline h-4 w-4" />Sync Fresh</button>
-          <select value={selectedWayplan} onChange={(e) => setSelectedWayplan(e.target.value)} className="rounded-lg border border-slate-700 bg-[#071827] px-3 py-2 text-sm">
+        </div>
+        <div className="be-operations-actions basis-full" role="group" aria-label="Wayplan dispatch actions">
+          <select aria-label="Wayplan to publish" value={selectedWayplan} onChange={(e) => setSelectedWayplan(e.target.value)} className="rounded-lg border border-slate-700 bg-[#071827] px-3 py-2 text-sm">
             {wayplans.length === 0 ? <option value="">No active Wayplans</option> : null}
             {wayplans.map((w: any) => {
               const code = w.wayplan_id || w.wayplan_code;
@@ -494,7 +497,13 @@ export default function DispatchCommandCenterPage() {
         </div>
       </div>
 
-      {message && <div className="mb-4 rounded-lg border border-amber-700 bg-amber-950/30 p-3 text-sm text-amber-200">{message}</div>}
+      <WorkspaceSections label="Dispatch sections" sections={[
+        ["dispatch-fleet-board", "Fleet board"],
+        ["dispatch-parcel-pool", "Parcel pool"],
+        ["dispatch-status-board", "Status board"],
+      ]} />
+
+      {message && <div role="status" className="mb-4 rounded-lg border border-amber-700 bg-amber-950/30 p-3 text-sm text-amber-200">{message}</div>}
 
       {selectedPlan && (
         <div data-dispatch-wayplan-progress-v63="true" className="mb-4 rounded-xl border border-slate-700 bg-[#0B2133] p-4">
@@ -533,22 +542,8 @@ export default function DispatchCommandCenterPage() {
         ))}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(300px,0.8fr)_minmax(0,2fr)_minmax(300px,0.8fr)]">
-        <section className="rounded-xl border border-slate-800 bg-[#0B2133] p-3">
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="font-semibold"><Package className="mr-1 inline h-4 w-4" /> Parcel Pool</h3>
-            <span className="rounded-full bg-slate-800 px-2 py-1 text-xs">{pool.length || filteredJobs.length}</span>
-          </div>
-          <div className="mb-3 flex items-center rounded-lg border border-slate-700 bg-[#071827] px-2">
-            <Search className="h-4 w-4 text-slate-500" />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search tracking, township, phone..." className="w-full bg-transparent p-2 text-sm outline-none" />
-          </div>
-          <div className="max-h-[68vh] space-y-3 overflow-auto pr-1">
-            {(pool.length ? pool : filteredJobs.slice(0, 50)).map(jobCard)}
-          </div>
-        </section>
-
-        <section className="min-w-0 rounded-xl border border-slate-800 bg-[#0B2133] p-4">
+      <div className="be-dispatch-grid be-operations-grid">
+        <section id="dispatch-fleet-board" tabIndex={-1} className="be-operations-target rounded-xl border border-slate-800 bg-[#0B2133] p-4">
           <div className="mb-4 flex flex-col gap-3 border-b border-slate-800 pb-4 lg:flex-row lg:items-center lg:justify-between">
             <div>
               <h3 className="flex items-center gap-2 text-lg font-semibold">
@@ -680,7 +675,21 @@ export default function DispatchCommandCenterPage() {
           )}
         </section>
 
-        <section className="rounded-xl border border-slate-800 bg-[#0B2133] p-3">
+        <section id="dispatch-parcel-pool" tabIndex={-1} className="be-operations-target rounded-xl border border-slate-800 bg-[#0B2133] p-3">
+          <div className="mb-3 flex items-center justify-between">
+            <h3 className="font-semibold"><Package className="mr-1 inline h-4 w-4" /> Parcel Pool</h3>
+            <span className="rounded-full bg-slate-800 px-2 py-1 text-xs">{pool.length || filteredJobs.length}</span>
+          </div>
+          <div className="mb-3 flex items-center rounded-lg border border-slate-700 bg-[#071827] px-2">
+            <Search className="h-4 w-4 text-slate-500" />
+            <input aria-label="Search parcel pool" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search tracking, township, phone..." className="w-full bg-transparent p-2 text-sm outline-none" />
+          </div>
+          <div className="max-h-[68vh] space-y-3 overflow-auto pr-1">
+            {(pool.length ? pool : filteredJobs.slice(0, 50)).map(jobCard)}
+          </div>
+        </section>
+
+        <section id="dispatch-status-board" tabIndex={-1} className="be-operations-target rounded-xl border border-slate-800 bg-[#0B2133] p-3">
           <h3 className="mb-3 font-semibold"><Clock className="mr-1 inline h-4 w-4" /> Status Board</h3>
           {[
             ["Out for Delivery", "OUT_FOR_DELIVERY"],

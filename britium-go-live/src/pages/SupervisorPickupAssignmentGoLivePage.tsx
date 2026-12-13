@@ -1,3 +1,4 @@
+import "@/styles/enterpriseWorkflow.css";
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
@@ -135,6 +136,16 @@ export default function SupervisorPickupAssignmentGoLivePage() {
   const [choice, setChoice] = useState<Record<string, any>>({});
   const [msg, setMsg] = useState("");
   const [loading, setLoading] = useState(false);
+  const [pickupSearch, setPickupSearch] = useState("");
+  const [acceptanceFilter, setAcceptanceFilter] = useState("");
+  const visiblePickups = useMemo(() => {
+    const terms = pickupSearch.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    return pickups.filter((pickup) => {
+      const searchable = [pickup.pickup_id, pickup.pickup_way_id, pickup.merchant_name, pickup.pickup_township, pickup.pickup_address]
+        .map((value) => asText(value).toLowerCase()).join(" ");
+      return (!acceptanceFilter || teamStatus(pickup) === acceptanceFilter) && terms.every((term) => searchable.includes(term));
+    });
+  }, [pickups, pickupSearch, acceptanceFilter]);
 
   const pendingCount = useMemo(
     () => pickups.filter((p) => !p.assigned_rider_code && !p.assigned_driver_code && !p.assigned_helper_code).length,
@@ -401,13 +412,10 @@ export default function SupervisorPickupAssignmentGoLivePage() {
   }, []);
 
   return (
-    <main className="min-h-screen bg-[#061524] p-6 text-[#eef8ff]">
-      <header className="mb-6 flex items-start justify-between border-b border-[#1a3a5c] pb-6">
+    <div className="be-operations-page min-h-screen bg-[#061524] text-[#eef8ff]">
+      <header className="be-operations-heading mb-4 border-b border-[#1a3a5c] pb-3">
         <div>
-          <div className="text-sm font-black tracking-[0.45em] text-[#f6b84b]">
-            DISPATCH COMMAND
-          </div>
-          <h1 className="mt-2 text-2xl font-black">Supervisor Assignment</h1>
+          <h1 className="be-workflow-title">Supervisor Assignment</h1>
           <p className="mt-2 text-[#9cc2d9]">
             Live pickup assignment queue with Rider / Driver / Helper acceptance status.
           </p>
@@ -447,14 +455,38 @@ export default function SupervisorPickupAssignmentGoLivePage() {
         </span>
       </div>
 
-      <section className="space-y-5">
-        {pickups.map((p) => (
+      <section aria-labelledby="supervisor-pickup-queue" className="space-y-3">
+        <div className="be-workflow-section">
+          <div className="be-workflow-section-heading mb-3">
+            <h2 id="supervisor-pickup-queue">Pickup assignment queue</h2>
+            <span role="status">{visiblePickups.length} of {pickups.length} pickups</span>
+          </div>
+          <div className="be-supervisor-filters">
+            <label className="text-xs font-semibold text-slate-300">Find pickup
+              <input type="search" value={pickupSearch} onChange={(event) => setPickupSearch(event.target.value)}
+                placeholder="Pickup ID, merchant or address" className="mt-1 rounded-lg border border-slate-600 bg-[#061524] px-3 py-2 text-sm text-white" />
+            </label>
+            <label className="text-xs font-semibold text-slate-300">Team status
+              <select value={acceptanceFilter} onChange={(event) => setAcceptanceFilter(event.target.value)}
+                className="mt-1 rounded-lg border border-slate-600 bg-[#061524] px-3 py-2 text-sm text-white">
+                <option value="">All statuses</option>
+                <option value="NOT_ASSIGNED">Not assigned</option>
+                <option value="WAITING_TEAM_ACCEPTANCE">Waiting for team acceptance</option>
+                <option value="NEEDS_REASSIGNMENT">Needs reassignment</option>
+                <option value="TEAM_READY">Team ready</option>
+              </select>
+            </label>
+            <button type="button" disabled={!pickupSearch && !acceptanceFilter} onClick={() => { setPickupSearch(""); setAcceptanceFilter(""); }}
+              className="rounded-lg border border-slate-600 px-3 py-2 text-sm text-white disabled:opacity-50">Clear filters</button>
+          </div>
+        </div>
+        {visiblePickups.map((p) => (
           <article
             key={p.pickup_id}
-            className="grid overflow-hidden rounded-2xl border border-[#1a3a5c] bg-[#0b2236] lg:grid-cols-[1fr_430px]"
+            className="grid overflow-hidden rounded-2xl border border-[#1a3a5c] bg-[#0b2236] xl:grid-cols-[minmax(0,1fr)_minmax(0,420px)]"
           >
-            <div className="p-7">
-              <div className="flex items-center gap-3">
+            <div className="min-w-0 p-4 md:p-5">
+              <div className="flex flex-wrap items-center gap-3">
                 <span className="text-lg font-black text-[#f6b84b]">
                   {p.pickup_way_id || p.pickup_id}
                 </span>
@@ -607,12 +639,12 @@ export default function SupervisorPickupAssignmentGoLivePage() {
           </article>
         ))}
 
-        {!pickups.length && !loading && (
+        {!visiblePickups.length && !loading && (
           <div className="rounded-2xl border border-[#1a3a5c] bg-[#0b2236] p-8 text-center text-[#9cc2d9]">
-            No backend pending pickup requests.
+            {pickups.length ? "No pickups match these filters." : "No pickup requests are waiting in this queue."}
           </div>
         )}
       </section>
-    </main>
+    </div>
   );
 }

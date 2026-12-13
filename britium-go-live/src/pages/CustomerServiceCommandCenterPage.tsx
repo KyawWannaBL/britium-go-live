@@ -1,3 +1,4 @@
+import WorkspaceSections from "@/components/WorkspaceSections";
 import React, {
   useEffect,
   useMemo,
@@ -792,10 +793,10 @@ export default function CustomerServiceCommandCenterPage() {
 
   return (
     <div
-      className="mx-auto max-w-[1800px] space-y-6 p-5 md:p-8 notranslate"
+      className="be-operations-page mx-auto max-w-[1800px] space-y-4 notranslate"
       translate="no"
     >
-      <header className="flex flex-col gap-4 rounded-3xl border border-[#1a3a5c] bg-[#0b2236] p-6 shadow-xl xl:flex-row xl:items-center xl:justify-between">
+      <header className="flex flex-col gap-4 rounded-xl border border-[#1a3a5c] bg-[#0b2236] p-4 xl:flex-row xl:items-center xl:justify-between">
         <div>
           <div className="mb-2 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-[#38bdf8]">
             <Headset size={14} />
@@ -862,8 +863,15 @@ export default function CustomerServiceCommandCenterPage() {
         </div>
       </header>
 
+      <WorkspaceSections label={t("Customer Service sections", "ဖောက်သည်ဝန်ဆောင်မှု ကဏ္ဍများ")} sections={[
+        ["cs-waybill-queue", t("Waybill queue", "Waybill စာရင်း")],
+        ["cs-create-case", t("Create case", "အမှုဖွင့်ရန်")],
+        ["cs-inquiries", t("Previous inquiries", "ယခင် မေးမြန်းမှုများ")],
+        ["cs-conversation", t("Case conversation", "အမှု ဆွေးနွေးမှု")],
+      ]} />
+
       {banner && (
-        <div
+        <div role={banner.type === "success" ? "status" : "alert"}
           className={`flex items-center gap-2 rounded-2xl border px-5 py-4 text-sm font-bold ${
             banner.type === "success"
               ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-300"
@@ -880,17 +888,17 @@ export default function CustomerServiceCommandCenterPage() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-6 2xl:grid-cols-[1.15fr_0.85fr]">
-        <section className="flex min-h-[720px] flex-col overflow-hidden rounded-3xl border border-[#1a3a5c] bg-[#0b2236]">
+      <div className="be-operations-grid grid grid-cols-1 items-start gap-4 2xl:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+        <section id="cs-waybill-queue" tabIndex={-1} className="be-operations-target flex flex-col overflow-hidden rounded-xl border border-[#1a3a5c] bg-[#0b2236]">
           <div className="border-b border-[#1a3a5c] bg-[#081b2e] p-5">
-            <div className="flex justify-between gap-3">
+            <div className="be-operations-heading">
               <div>
                 <h2 className="text-lg font-bold text-white">
                   Selectable Waybill Queue
                 </h2>
 
                 <p className="text-xs text-[#6f96b4]">
-                  {waybills.length} Waybills ·{" "}
+                  {filteredWaybills.length} of {waybills.length} Waybills ·{" "}
                   {selectedRows.length} selected
                 </p>
               </div>
@@ -912,6 +920,7 @@ export default function CustomerServiceCommandCenterPage() {
               />
 
               <input
+                aria-label="Search Waybill queue"
                 value={queueSearch}
                 onChange={(event) =>
                   setQueueSearch(event.target.value)
@@ -922,7 +931,7 @@ export default function CustomerServiceCommandCenterPage() {
             </div>
           </div>
 
-          <div className="flex-1 overflow-auto bg-[#061524]">
+          <div className="be-operations-scroll bg-[#061524]" tabIndex={0} role="region" aria-label={t("Waybill queue results", "Waybill ရလဒ်များ")}>
             <table className="w-full min-w-[1050px] text-left">
               <thead className="sticky top-0 bg-[#081b2e]">
                 <tr>
@@ -946,6 +955,11 @@ export default function CustomerServiceCommandCenterPage() {
               </thead>
 
               <tbody>
+                {!filteredWaybills.length && <tr><td colSpan={7} className="p-4 text-sm text-slate-300">
+                  {loading ? t("Loading Waybills…", "Waybill စာရင်း ဖွင့်နေသည်…") : queueSearch.trim()
+                    ? t("No Waybills match the search.", "ရှာဖွေမှုနှင့် ကိုက်ညီသော Waybill မရှိပါ။")
+                    : t("No Waybills are available in this queue.", "ဤစာရင်းတွင် Waybill မရှိပါ။")}
+                </td></tr>}
                 {filteredWaybills.map((row) => {
                   const selected =
                     selectedKeys.includes(row.key);
@@ -1021,7 +1035,7 @@ export default function CustomerServiceCommandCenterPage() {
         </section>
 
         <div className="space-y-6">
-          <section className="rounded-3xl border border-[#1a3a5c] bg-[#0b2236] p-5">
+          <section id="cs-create-case" tabIndex={-1} className="be-operations-target rounded-3xl border border-[#1a3a5c] bg-[#0b2236] p-5">
             <h2 className="flex items-center gap-2 text-lg font-bold text-white">
               <TicketCheck className="text-[#38bdf8]" />
               Create CS Case
@@ -1141,7 +1155,7 @@ export default function CustomerServiceCommandCenterPage() {
             </button>
           </section>
 
-          <section className="overflow-hidden rounded-3xl border border-[#1a3a5c] bg-[#0b2236]">
+          <section id="cs-inquiries" tabIndex={-1} className="be-operations-target overflow-hidden rounded-3xl border border-[#1a3a5c] bg-[#0b2236]">
             <div className="border-b border-[#1a3a5c] bg-[#081b2e] p-5">
               <h2 className="flex items-center gap-2 text-lg font-bold text-white">
                 <Clock3 className="text-[#f6b84b]" />
@@ -1205,7 +1219,7 @@ export default function CustomerServiceCommandCenterPage() {
         </div>
       </div>
 
-      <section className="overflow-hidden rounded-3xl border border-[#1a3a5c] bg-[#0b2236]">
+      <section id="cs-conversation" tabIndex={-1} className="be-operations-target overflow-hidden rounded-3xl border border-[#1a3a5c] bg-[#0b2236]">
         <div className="border-b border-[#1a3a5c] bg-[#081b2e] p-5">
           <h2 className="flex items-center gap-2 text-lg font-bold text-white">
             <MessageSquareText className="text-[#38bdf8]" />

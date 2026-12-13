@@ -1,3 +1,4 @@
+import WorkspaceSections from "@/components/WorkspaceSections";
 import { useEffect, useMemo, useState } from "react";
 import { RefreshCw, Send, ShieldCheck, Truck, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -275,8 +276,8 @@ export default function SupervisorWayplanReviewPage() {
   const helpers=(roster?.helpers||[]).filter((x:any)=>!x.branch_code || x.branch_code===branch);
 
   return (
-    <div data-supervisor-wayplan-v62="true" className="bg-[#0b2236] border border-[#1a3a5c] rounded-2xl p-6 space-y-6">
-      <div className="flex justify-between items-start border-b border-[#1a3a5c] pb-4">
+    <div data-supervisor-wayplan-v62="true" className="be-operations-page bg-[#0b2236] border border-[#1a3a5c] rounded-2xl space-y-4">
+      <div className="be-operations-heading border-b border-[#1a3a5c] pb-3">
         <div>
           <h2 className="text-[#f6b84b] uppercase text-[11px] tracking-widest mb-1">{t("SUPERVISOR", "ကြီးကြပ်ရေးမှူး")}</h2>
           <h1 className="text-[#eef8ff] text-[20px] font-black">{t("Wayplan Review & Delivery Assignment", "လမ်းကြောင်း စစ်ဆေးခြင်းနှင့် တာဝန်ချထားခြင်း")}</h1>
@@ -287,8 +288,13 @@ export default function SupervisorWayplanReviewPage() {
         </button>
       </div>
 
-      {error ? <div className="rounded-xl border border-red-400/40 bg-red-500/10 p-3 text-[12px] text-red-200 flex gap-2"><AlertTriangle size={16}/><span>{error}</span></div> : null}
-      {message ? <div className="rounded-xl border border-emerald-400/40 bg-emerald-500/10 p-3 text-[12px] text-emerald-200 flex gap-2"><CheckCircle2 size={16}/><span>{message}</span></div> : null}
+      <WorkspaceSections label={t("Wayplan review sections", "လမ်းကြောင်း စစ်ဆေးမှု ကဏ္ဍများ")} sections={[
+        ["supervisor-generated-plans", t("Wayplans", "လမ်းကြောင်းများ")],
+        ["supervisor-review-items", t("Review items", "စစ်ဆေးရန်စာရင်း")],
+      ]} />
+
+      {error ? <div role="alert" className="rounded-xl border border-red-400/40 bg-red-500/10 p-3 text-[12px] text-red-200 flex gap-2"><AlertTriangle size={16}/><span>{error}</span></div> : null}
+      {message ? <div role="status" className="rounded-xl border border-emerald-400/40 bg-emerald-500/10 p-3 text-[12px] text-emerald-200 flex gap-2"><CheckCircle2 size={16}/><span>{message}</span></div> : null}
 
       {selectedId&&<BranchWayplanScan wayplanId={selectedId} branch={branch} onSaved={()=>void loadData(true)}/>}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -298,8 +304,8 @@ export default function SupervisorWayplanReviewPage() {
         <Stat title="INCLUDED" value={included} subtitle="Planned / dispatch-ready" tone="text-purple-400" />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="bg-[#061524] border border-[#1a3a5c] rounded-2xl flex flex-col min-h-[430px]">
+      <div className="be-operations-grid grid grid-cols-1 xl:grid-cols-3 gap-4">
+        <div id="supervisor-generated-plans" tabIndex={-1} className="be-operations-target bg-[#061524] border border-[#1a3a5c] rounded-2xl flex flex-col min-h-[430px]">
           <div className="p-4 border-b border-[#1a3a5c]">
             <h3 className="text-[#eef8ff] text-[14px] font-black">Wayplans</h3>
             <p className="text-[#4d7a9b] text-[12px]">Select a generated plan for Supervisor review.</p>
@@ -321,8 +327,8 @@ export default function SupervisorWayplanReviewPage() {
           </div>
         </div>
 
-        <div className="lg:col-span-2 bg-[#061524] border border-[#1a3a5c] rounded-2xl flex flex-col min-h-[430px]">
-          <div className="p-4 border-b border-[#1a3a5c] flex justify-between items-start gap-4">
+        <div id="supervisor-review-items" tabIndex={-1} className="be-operations-target xl:col-span-2 bg-[#061524] border border-[#1a3a5c] rounded-2xl flex flex-col min-h-[430px]">
+          <div className="p-4 border-b border-[#1a3a5c] flex flex-wrap justify-between items-start gap-3">
             <div>
               <h3 className="text-[#eef8ff] text-[14px] font-black">Review Items</h3>
               <p className="text-[#4d7a9b] text-[12px]">

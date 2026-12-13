@@ -59,7 +59,7 @@ function scan() {
   chrome = Array.from(root.querySelectorAll<HTMLElement>(".merchant-top, [data-rider-sticky-header], [data-rider-route-header], [data-scroll-screen-chrome]"));
   const heading = content?.querySelector<HTMLElement>("h1, [data-screen-heading]")
     ?? content?.querySelector<HTMLElement>("h2") ?? null;
-  title = heading?.closest("[role='dialog'], [aria-modal='true'], [data-merchant-workspace], [data-scroll-screen-chrome], .print-only") ? null : heading;
+  title = heading?.closest("[role='dialog'], [aria-modal='true'], [data-merchant-workspace], [data-scroll-screen-chrome], [data-scroll-title-managed], .print-only") ? null : heading;
 
   const sizeTargets = new Set<HTMLElement>([root, ...chrome]);
   if (main) sizeTargets.add(main);

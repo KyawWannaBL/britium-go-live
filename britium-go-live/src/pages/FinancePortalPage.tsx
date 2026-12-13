@@ -1,3 +1,4 @@
+import "@/styles/enterpriseWorkflow.css";
 import {useEffect,useRef,useState,type KeyboardEvent} from "react";
 import {useSearchParams} from "react-router-dom";
 import {
@@ -79,11 +80,11 @@ export default function FinancePortalPage(){
   setTab(sections[n].id);
   requestAnimationFrame(()=>tabsRef.current[n]?.focus());
  };
- return <main className="min-h-screen bg-[#071827] pb-12 text-slate-100">
+ return <div data-scroll-title-managed className="be-finance-workspace min-h-screen bg-[#071827] pb-12 text-slate-100">
   <div className="relative overflow-hidden border-b border-white/10 bg-gradient-to-br from-[#09263f] via-[#0b2336] to-[#071827]">
    <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-28 h-80 w-80 rounded-full bg-sky-500/10 blur-3xl"/>
    <div aria-hidden="true" className="pointer-events-none absolute bottom-[-100px] left-1/3 h-60 w-60 rounded-full bg-amber-400/10 blur-3xl"/>
-   <div className="relative mx-auto max-w-[1800px] px-4 pb-6 pt-7 md:px-7">
+   <div className="relative mx-auto max-w-[1800px] px-4 py-4 md:px-7">
     <div className="flex flex-wrap items-start justify-between gap-5">
      <div className="space-y-3">
       <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[.22em] text-sky-300">
@@ -103,7 +104,13 @@ export default function FinancePortalPage(){
       <button type="button" onClick={()=>setShowHelp(v=>!v)} aria-expanded={showHelp} className="inline-flex items-center gap-2 rounded-lg border border-white/20 bg-white/5 px-4 py-2 text-sm font-semibold transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400"><BookOpen size={16}/> {language==="my"?"အသုံးပြုနည်း":"How to use"} <ChevronDown size={15} className={showHelp?"rotate-180 transition-transform":"transition-transform"}/></button>
      </div>
     </div>
-    <div className="mt-6 grid grid-cols-2 gap-2 md:grid-cols-4">
+    {showHelp&&<div className="mt-4 rounded-xl border border-sky-400/20 bg-sky-400/[.07] p-4 text-sm text-slate-200 transition-all duration-300">
+     <div className="flex items-start gap-2"><BookOpen className="mt-0.5 shrink-0 text-sky-300" size={18}/>
+      <div><strong className="text-white">Working method / အသုံးပြုနည်း</strong>
+       <p className="mt-1 leading-relaxed">Choose a workflow below; read its three-line guidance; select an original Way ID and appropriate date; verify differences and supporting evidence before approving. Reports may be printed or downloaded using the buttons inside their respective tab. Changing tabs does not submit a form.</p>
+      </div>
+     </div>
+    <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
      {[
       ["01","Review","See source evidence"],
       ["02","Register","Record actual receipts"],
@@ -115,19 +122,15 @@ export default function FinancePortalPage(){
       {i<3&&<ArrowRight className="ml-auto hidden shrink-0 text-slate-500 xl:block" size={15}/>}
      </div>)}
     </div>
-    {showHelp&&<div className="mt-4 rounded-xl border border-sky-400/20 bg-sky-400/[.07] p-4 text-sm text-slate-200 transition-all duration-300">
-     <div className="flex items-start gap-2"><BookOpen className="mt-0.5 shrink-0 text-sky-300" size={18}/>
-      <div><strong className="text-white">Working method / အသုံးပြုနည်း</strong>
-       <p className="mt-1 leading-relaxed">Choose a workflow below; read its three-line guidance; select an original Way ID and appropriate date; verify differences and supporting evidence before approving. Reports may be printed or downloaded using the buttons inside their respective tab. Changing tabs does not submit a form.</p>
-      </div>
-     </div>
     </div>}
    </div>
   </div>
-  <div className="sticky top-0 z-20 border-b border-slate-700/60 bg-[#0b2235]/95 shadow-lg shadow-black/10 backdrop-blur-xl">
+  <div data-scroll-screen-chrome className="sticky top-0 z-20 border-b border-slate-700/60 bg-[#0b2235]/95 shadow-lg shadow-black/10 backdrop-blur-xl">
    <div className="mx-auto max-w-[1800px]">
     <div className="flex items-center justify-between gap-2 border-b border-white/10 px-3 py-2 md:px-7">
-     <span className="text-xs font-medium text-sky-200">{language==="my"?"Finance Tab အားလုံးကြည့်ရန် အောက်ပါ Scrollbar သို့မဟုတ် မြားခလုတ်များကို အသုံးပြုပါ။":"Scroll horizontally or use the arrows to see all Finance tabs"}</span>
+     <span className="min-w-0 text-xs font-semibold text-sky-200">
+      {language === "my" ? "ဘဏ္ဍာရေး" : "Finance"} · {tr(current.label)}
+     </span>
      <div className="flex shrink-0 gap-2">
       <button type="button" onClick={()=>moveTabs(-1)} aria-label="Scroll finance tabs left" className="rounded-lg border border-sky-400/40 bg-sky-400/10 p-2 text-sky-100 transition-colors hover:bg-sky-400/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300"><ChevronLeft size={20}/></button>
       <button type="button" onClick={()=>moveTabs(1)} aria-label="Scroll finance tabs right" className="rounded-lg border border-sky-400/40 bg-sky-400/10 p-2 text-sky-100 transition-colors hover:bg-sky-400/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300"><ChevronRight size={20}/></button>
@@ -140,7 +143,7 @@ export default function FinancePortalPage(){
      return <button key={section.id} id={"finance-tab-"+section.id} ref={el=>{tabsRef.current[index]=el;}} role="tab" aria-selected={selected} aria-controls={"finance-panel-"+section.id} tabIndex={selected?0:-1}
       onClick={()=>setTab(section.id)} onKeyDown={e=>onTabKey(e,index)} type="button"
       style={{borderBottomColor:selected?section.color:"transparent",color:selected?section.color:undefined}}
-      className={"group relative flex shrink-0 items-center gap-2 rounded-t-xl border-b-[3px] px-4 py-3 text-left transition-all duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300 "+(selected?"bg-white/10 shadow-inner":"text-slate-300 hover:bg-white/5 hover:text-white")}>
+      className={"group relative flex shrink-0 items-center gap-2 rounded-t-lg border-b-[3px] px-3 py-2 text-left transition-all duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300 "+(selected?"bg-white/10 shadow-inner":"text-slate-300 hover:bg-white/5 hover:text-white")}>
       <TabIcon size={18} className={selected?"":"transition-transform duration-200 group-hover:-translate-y-0.5"}/>
       <span className="whitespace-nowrap"><span className="block text-[13px] font-semibold">{tr(section.label)}</span><span className="block text-[10px] text-slate-400">{section.mm}</span></span>
      </button>;
@@ -209,5 +212,5 @@ export default function FinancePortalPage(){
     <span className="flex items-center gap-2"><CalendarRange size={15}/> Myanmar business day • UTC+06:30</span>
    </div>
   </div>
- </main>;
+ </div>;
 }
