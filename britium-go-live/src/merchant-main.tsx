@@ -5,6 +5,7 @@ import { LanguageProvider } from "@/contexts/LanguageContext";
 import MerchantApp from "@/pages/MerchantApp";
 import "./index.css";
 import "./scrollingWorkspace";
+import "./styles/mobileViewport.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

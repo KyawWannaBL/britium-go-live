@@ -627,7 +627,7 @@ export default function WayplanCommandCenterPage() {
   }, [selectedRegion]);
 
   return (
-    <div className="be-wayplan-workspace" style={{ minHeight: "100vh", background: C.bg, color: C.text }}>
+    <div className="be-wayplan-workspace be-wayplan-page" style={{ minHeight: "100vh", background: C.bg, color: C.text }}>
       <style>{`
         @media print {
           body * { visibility: hidden !important; }
@@ -639,13 +639,14 @@ export default function WayplanCommandCenterPage() {
       `}</style>
 
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16 }}>
+        <header className="be-wayplan-heading" data-scroll-screen-chrome>
         <Card>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 16, flexWrap: "wrap", alignItems: "center" }}>
             <div>
               <h1 className="be-workflow-title">Wayplan Command Center</h1>
               <p className="be-wayplan-intro">Select warehouse-ready parcels, review a route and manage generated Wayplans.</p>
             </div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <div className="be-wayplan-actions be-tab-strip" style={{ display: "flex", gap: 8 }}>
               <button onClick={loadAll} disabled={loading} style={btn("plain")}><RefreshCw size={16} /> Refresh</button>
               <button onClick={printManifest} style={btn("gold")}><Printer size={16} /> Print Manifest</button>
               <button onClick={dispatchWayplan} disabled={loading || !activeWayplan || activeWayplan.wayplan_status === "CANCELLED"} style={btn("green")}><Send size={16} /> Dispatch Wayplan</button>
@@ -661,6 +662,7 @@ export default function WayplanCommandCenterPage() {
             )}
           </nav>
         </Card>
+        </header>
 
         {error && <div role="alert" style={{ border: `1px solid ${C.red}`, background: "rgba(248,113,113,0.12)", color: C.red, borderRadius: 14, padding: 12 }}>{error}</div>}
         {message && <div role="status" style={{ border: `1px solid ${C.green}`, background: "rgba(52,211,153,0.12)", color: C.green, borderRadius: 14, padding: 12 }}>{message}</div>}
@@ -670,7 +672,7 @@ export default function WayplanCommandCenterPage() {
             <h2 style={{ margin: 0, fontSize: 16 }}>Region and branch</h2>
 
           </div>
-          <div data-wayplan-region-control-v19="true" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 10 }}>
+          <div data-wayplan-region-control-v19="true" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: 10 }}>
             {regions.map((region) => {
               const focused = selectedRegion === region.region_code;
               return (
@@ -736,7 +738,7 @@ export default function WayplanCommandCenterPage() {
               </div>}
             </div>
 
-            <div className="be-wayplan-ready-table" tabIndex={0} role="region" aria-label="Ready parcels" style={{ border: `1px solid ${C.border}`, borderRadius: 12 }}>
+            <div className="be-wayplan-ready-table be-table-scroll" tabIndex={0} role="region" aria-label="Ready parcels" style={{ border: `1px solid ${C.border}`, borderRadius: 12 }}>
               <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1050 }}>
                 <thead><tr style={{ background: C.gold, color: C.bg, textTransform: "uppercase", fontSize: 11 }}><th style={{ padding: 10, textAlign: "left" }}>Select</th><th style={{ padding: 10, textAlign: "left" }}>Waybill / Stage</th><th style={{ padding: 10, textAlign: "left" }}>Customer / Address</th><th style={{ padding: 10, textAlign: "left" }}>Township</th><th style={{ padding: 10, textAlign: "left" }}>Provider / Route</th><th style={{ padding: 10, textAlign: "right" }}>COD</th><th style={{ padding: 10, textAlign: "right" }}>Weight</th></tr></thead>
                 <tbody>
@@ -885,7 +887,7 @@ export default function WayplanCommandCenterPage() {
 
         <Card id="wayplan-manifest">
           <div style={{ display: "flex", justifyContent: "space-between", gap: 16, flexWrap: "wrap", marginBottom: 12 }}><div><div style={{ color: C.gold, fontSize: 12, fontWeight: 900, letterSpacing: "0.22em" }}>BRITIUM EXPRESS</div><h2 style={{ margin: "6px 0", fontSize: 20 }}>Wayplan Manifest</h2><div style={{ color: C.sub }}>Wayplan: <strong style={{ color: C.text }}>{activeWayplan?.wayplan_id || "-"}</strong></div></div><div style={{ color: C.sub, fontSize: 12 }}><div>Status: {activeWayplan?.wayplan_status || "-"}</div><div>Vehicle: {activeWayplan?.vehicle_code || "-"} / {activeWayplan?.vehicle_name || "-"}</div><div>Driver: {activeWayplan?.driver_code || "-"} / {activeWayplan?.driver_name || "-"}</div><div>Rider: {activeWayplan?.rider_code || "-"} / {activeWayplan?.rider_name || "-"}</div><div>Printed: {compactDate(new Date().toISOString())}</div></div></div>
-          <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1050 }}><thead><tr style={{ background: C.gold, color: C.bg, fontSize: 11, textTransform: "uppercase" }}><th style={{ padding: 8, textAlign: "left" }}>Seq</th><th style={{ padding: 8, textAlign: "left" }}>Waybill</th><th style={{ padding: 8, textAlign: "left" }}>Recipient</th><th style={{ padding: 8, textAlign: "left" }}>Phone</th><th style={{ padding: 8, textAlign: "left" }}>Township</th><th style={{ padding: 8, textAlign: "left" }}>Address</th><th style={{ padding: 8, textAlign: "right" }}>COD</th><th style={{ padding: 8, textAlign: "right" }}>Weight</th><th style={{ padding: 8, textAlign: "left" }}>Signature</th></tr></thead><tbody>{manifestStops.length ? manifestStops.map((stop: Row, i: number) => <tr key={stop.id || `${stop.delivery_way_id}-${i}`} style={{ borderTop: `1px solid ${C.border}` }}><td style={{ padding: 8 }}>{stop.stop_sequence || i + 1}</td><td style={{ padding: 8, color: C.gold, fontWeight: 900 }}>{text(stop.waybill_no || stop.delivery_way_id)}</td><td style={{ padding: 8 }}>{text(stop.recipient_name)}</td><td style={{ padding: 8 }}>{text(stop.recipient_phone)}</td><td style={{ padding: 8 }}>{text(stop.township)}</td><td style={{ padding: 8, whiteSpace: "normal" }}><MapPin size={12} /> {text(stop.address)}</td><td style={{ padding: 8, textAlign: "right" }}>{money(stop.cod_amount)}</td><td style={{ padding: 8, textAlign: "right" }}>{Number(stop.parcel_weight_kg || 0).toLocaleString()} kg</td><td style={{ padding: 8 }}>________________</td></tr>) : <tr><td colSpan={9} style={{ padding: 24, textAlign: "center", color: C.sub }}>Select or generate a wayplan to show manifest.</td></tr>}</tbody></table></div>
+          <div className="be-table-scroll" role="region" aria-label="Wayplan manifest records" tabIndex={0}><table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1050 }}><thead><tr style={{ background: C.gold, color: C.bg, fontSize: 11, textTransform: "uppercase" }}><th style={{ padding: 8, textAlign: "left" }}>Seq</th><th style={{ padding: 8, textAlign: "left" }}>Waybill</th><th style={{ padding: 8, textAlign: "left" }}>Recipient</th><th style={{ padding: 8, textAlign: "left" }}>Phone</th><th style={{ padding: 8, textAlign: "left" }}>Township</th><th style={{ padding: 8, textAlign: "left" }}>Address</th><th style={{ padding: 8, textAlign: "right" }}>COD</th><th style={{ padding: 8, textAlign: "right" }}>Weight</th><th style={{ padding: 8, textAlign: "left" }}>Signature</th></tr></thead><tbody>{manifestStops.length ? manifestStops.map((stop: Row, i: number) => <tr key={stop.id || `${stop.delivery_way_id}-${i}`} style={{ borderTop: `1px solid ${C.border}` }}><td style={{ padding: 8 }}>{stop.stop_sequence || i + 1}</td><td style={{ padding: 8, color: C.gold, fontWeight: 900 }}>{text(stop.waybill_no || stop.delivery_way_id)}</td><td style={{ padding: 8 }}>{text(stop.recipient_name)}</td><td style={{ padding: 8 }}>{text(stop.recipient_phone)}</td><td style={{ padding: 8 }}>{text(stop.township)}</td><td style={{ padding: 8, whiteSpace: "normal" }}><MapPin size={12} /> {text(stop.address)}</td><td style={{ padding: 8, textAlign: "right" }}>{money(stop.cod_amount)}</td><td style={{ padding: 8, textAlign: "right" }}>{Number(stop.parcel_weight_kg || 0).toLocaleString()} kg</td><td style={{ padding: 8 }}>________________</td></tr>) : <tr><td colSpan={9} style={{ padding: 24, textAlign: "center", color: C.sub }}>Select or generate a wayplan to show manifest.</td></tr>}</tbody></table></div>
         </Card>
       </div>
     </div>
