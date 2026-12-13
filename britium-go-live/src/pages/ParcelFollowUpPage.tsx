@@ -222,35 +222,41 @@ export default function ParcelFollowUpPage(){
  const chosen=Object.values(batchSelected);
  const pageSelected=rows.length>0&&rows.every(p=>!!batchSelected[p.delivery_way_id]);
  const toggle=(p:Parcel,checked:boolean)=>setBatchSelected(old=>{const next={...old};if(checked)next[p.delivery_way_id]=p;else delete next[p.delivery_way_id];return next;});
- return <main className="space-y-5 p-4 text-slate-800 md:p-6">
-  <div><h1 className="text-2xl font-bold">Parcel Status & Follow-Up Center</h1>
+ return <div className="min-w-0 space-y-5 p-4 text-slate-800 md:p-6">
+  <header data-scroll-screen-chrome className="be-reporting-header rounded-xl border bg-white px-3 py-2 shadow-sm">
+   <h1 className="mb-2 text-lg font-bold sm:text-xl">Parcel Status & Follow-Up Center</h1>
+   <nav className="be-register-tabs" aria-label="Parcel follow-up workflows">
+    {tabs.map(t=><button key={t} type="button" aria-pressed={tab===t} onClick={()=>setTab(t)} className={`shrink-0 rounded-lg border px-3 py-2 text-sm ${tab===t?"border-slate-900 bg-slate-900 text-white":"bg-white hover:bg-slate-50"}`}>{t}</button>)}
+   </nav>
+  </header>
+  <div>
    <p className="text-sm text-slate-600">Track original Way IDs, review idle work, target accountable staff, and export evidence for an exact registration timeline.</p>
    <p className="mt-1 text-xs text-amber-800">Owner planning scenario: all dispatches assumed completed. Actual scans, provider custody and COD payments require separate verified evidence. The gate tab displays registered provider codes only, not the 21 destination-proposed gates in the Excel scenario. Screens and task inbox activate only after UAT/RLS approval.</p>
   </div>
-  <nav className="flex gap-2 overflow-x-auto pb-2" aria-label="Parcel follow-up workflows">
-   {tabs.map(t=><button key={t} onClick={()=>setTab(t)} className={`shrink-0 rounded-lg px-4 py-2 text-sm ${tab===t?"bg-slate-900 text-white":"border bg-white"}`}>{t}</button>)}
-  </nav>
   <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
    {([["Loaded parcels",rows.length],["Review flagged (loaded page)",queue],["Known gate assignments (page)",gateRows],["Overdue in-app alerts",overdue]] as const).map(([label,value])=><div key={label} className="rounded-xl border bg-white p-4"><p className="text-xs text-slate-500">{label}</p><p className="text-2xl font-bold">{value}</p></div>)}
   </div>
-  {tab!=="My alerts"&&tab!=="Team alerts"&&<div className="flex flex-wrap items-end gap-2 rounded-xl border bg-white p-4">
-    <label className="text-xs">From registered date<input type="date" value={from} onChange={e=>setFrom(e.target.value)} className="block rounded border p-2"/></label>
-    <label className="text-xs">Through registered date<input type="date" value={to} onChange={e=>setTo(e.target.value)} className="block rounded border p-2"/></label>
-    <label className="text-xs">Original Way ID<input value={way} onChange={e=>setWay(e.target.value)} placeholder="Search Way ID" className="block rounded border p-2"/></label>
-    <label className="text-xs">Recorded provider<select value={provider} onChange={e=>setProvider(e.target.value)} className="block min-h-10 rounded border bg-white p-2"><option value="">All recorded providers</option>{providerOptions.map(code=><option key={code} value={code}>{code}</option>)}</select></label>
-    <label className="text-xs">Merchant / ကုန်သည်<input value={merchant} onChange={e=>setMerchant(e.target.value)} placeholder="Merchant name" className="block rounded border p-2"/></label>
-    <label className="text-xs">Status / အခြေအနေ<select value={warehouseFilter} onChange={e=>setWarehouseFilter(e.target.value)} className="block rounded border p-2"><option value="">All</option>{["READY_FOR_DELIVERY","DELIVERY_FAILED","RETURN_TO_SENDER","SUBMITTED"].map(v=><option key={v}>{v}</option>)}</select></label>
-    <button onClick={()=>void load()} className="rounded bg-slate-900 px-4 py-2 text-sm text-white">Refresh</button>
-    <button disabled={printBusy} onClick={()=>void excel()} className="rounded border px-4 py-2 text-sm disabled:opacity-50">Export Excel</button>
-    <button disabled={printBusy} onClick={()=>void pdf()} className="rounded border px-4 py-2 text-sm disabled:opacity-50">Print / Save as PDF</button>
-    <button className="rounded border px-4 py-2 text-sm" onClick={()=>{setFrom("");setTo("");setWay("");setProvider("");setMerchant("");setWarehouseFilter("");setTab("All parcels");}}>Clear filters / ရှင်းရန်</button>
-   </div>}
-  <ProviderCorrectionQueue />
+  {tab!=="My alerts"&&tab!=="Team alerts"&&<section aria-label="Parcel follow-up filters and exports" className="rounded-xl border bg-white p-3">
+    <div className="be-register-filters">
+      <label className="text-xs">From registered date<input type="date" value={from} onChange={e=>setFrom(e.target.value)} className="block rounded border p-2"/></label>
+      <label className="text-xs">Through registered date<input type="date" value={to} onChange={e=>setTo(e.target.value)} className="block rounded border p-2"/></label>
+      <label className="text-xs">Original Way ID<input value={way} onChange={e=>setWay(e.target.value)} placeholder="Search Way ID" className="block rounded border p-2"/></label>
+      <label className="text-xs">Recorded provider<select value={provider} onChange={e=>setProvider(e.target.value)} className="block min-h-10 rounded border bg-white p-2"><option value="">All recorded providers</option>{providerOptions.map(code=><option key={code} value={code}>{code}</option>)}</select></label>
+      <label className="text-xs">Merchant / ကုန်သည်<input value={merchant} onChange={e=>setMerchant(e.target.value)} placeholder="Merchant name" className="block rounded border p-2"/></label>
+      <label className="text-xs">Status / အခြေအနေ<select value={warehouseFilter} onChange={e=>setWarehouseFilter(e.target.value)} className="block rounded border p-2"><option value="">All</option>{["READY_FOR_DELIVERY","DELIVERY_FAILED","RETURN_TO_SENDER","SUBMITTED"].map(v=><option key={v}>{v}</option>)}</select></label>
+    </div>
+    <div className="be-register-actions">
+      <button onClick={()=>void load()} className="rounded bg-slate-900 px-4 py-2 text-sm text-white">Refresh</button>
+      <button disabled={printBusy} onClick={()=>void excel()} className="rounded border px-4 py-2 text-sm disabled:opacity-50">Export Excel</button>
+      <button disabled={printBusy} onClick={()=>void pdf()} className="rounded border px-4 py-2 text-sm disabled:opacity-50">Print / Save as PDF</button>
+      <button className="rounded border px-4 py-2 text-sm" onClick={()=>{setFrom("");setTo("");setWay("");setProvider("");setMerchant("");setWarehouseFilter("");setTab("All parcels");}}>Clear filters / ရှင်းရန်</button>
+    </div>
+   </section>}
   {error&&<p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{error}</p>}
   {message&&<p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{message}</p>}
-  {(tab==="My alerts"||tab==="Team alerts")?<div className="overflow-x-auto rounded-xl border bg-white">
+  {(tab==="My alerts"||tab==="Team alerts")?<div role="region" aria-label="Follow-up alerts" tabIndex={0} className="be-operations-scroll rounded-xl border bg-white">
     <h2 className="p-4 font-semibold">{tab==="My alerts"?"My assigned follow-up tasks / ကျွန်ုပ်၏တာဝန်များ":"Team alerts / ဌာနအဖွဲ့တာဝန်များ"}</h2>
-    <table className="min-w-[900px] w-full text-left text-sm"><thead className="bg-slate-100"><tr>{["Way ID","Department","Task","Due","Status","Action"].map(x=><th key={x} className="p-3">{x}</th>)}</tr></thead><tbody>{tasks.map(t=><tr key={t.id} className="border-t">
+    <table className="min-w-[900px] w-full text-left text-sm"><thead className="sticky top-0 z-10 bg-slate-100"><tr>{["Way ID","Department","Task","Due","Status","Action"].map(x=><th key={x} className="p-3">{x}</th>)}</tr></thead><tbody>{tasks.map(t=><tr key={t.id} className="border-t">
      <td className="p-3 font-semibold">{t.original_delivery_way_id}</td><td className="p-3">{t.assigned_department}</td><td className="p-3">{t.task_type}: {t.task_note}</td>
      <td className="p-3">{stamp(t.due_at)}</td><td className="p-3">{t.status}{!["RESOLVED","CANCELLED"].includes(t.status)&&new Date(t.due_at).getTime()<Date.now()?" · OVERDUE":""}</td>
      <td className="p-3">{user?.id===t.assigned_user_id&&!["RESOLVED","CANCELLED"].includes(t.status)&&<div className="flex gap-1">
@@ -258,13 +264,13 @@ export default function ParcelFollowUpPage(){
        <button className="rounded border px-2 py-1" onClick={()=>void markTask(t,"RESOLVED")}>Resolve with evidence</button>
      </div>}</td></tr>)}</tbody></table></div>:
    <>
-    <div className="overflow-x-auto rounded-xl border bg-white">
+    <div role="region" aria-label="Parcel follow-up results" tabIndex={0} className="be-operations-scroll rounded-xl border bg-white">
       <div className="flex flex-wrap gap-3 border-b bg-slate-50 p-3 text-xs">
        <label className="flex items-center gap-2"><input type="checkbox" checked={pageSelected} onChange={e=>setBatchSelected(old=>{const next={...old};rows.forEach(p=>{if(e.target.checked)next[p.delivery_way_id]=p;else delete next[p.delivery_way_id]});return next;})}/> Select page / လက်ရှိစာမျက်နှာအားလုံး</label>
        <span>{chosen.length} Ways selected across pages</span>
        <button className="rounded border px-2 py-1" onClick={()=>setBatchSelected({})}>Clear selection</button>
       </div><table className="min-w-[1240px] w-full text-left text-sm">
-     <thead className="bg-slate-100"><tr><th className="p-3">Select</th>{["Original Way ID","Merchant / Township","Provider (recorded)","App warehouse","Actual dispatch scan","Finance","Last evidence / idle","Exception / action","Next process / ဆက်လက်လုပ်ငန်း"].map(h=><th key={h} className="p-3">{h}</th>)}</tr></thead>
+     <thead className="sticky top-0 z-10 bg-slate-100"><tr><th className="p-3">Select</th>{["Original Way ID","Merchant / Township","Provider (recorded)","App warehouse","Actual dispatch scan","Finance","Last evidence / idle","Exception / action","Next process / ဆက်လက်လုပ်ငန်း"].map(h=><th key={h} className="p-3">{h}</th>)}</tr></thead>
      <tbody>{rows.map(p=><tr key={p.delivery_way_id} className="border-t hover:bg-slate-50">
       <td className="p-3"><input aria-label={"Select "+p.delivery_way_id} type="checkbox" checked={!!batchSelected[p.delivery_way_id]} onChange={e=>toggle(p,e.target.checked)}/></td>
       <td className="p-3"><button className="font-semibold text-blue-700 underline" onClick={()=>setSelected(p)}>{p.delivery_way_id}</button><button className="mt-1 block rounded border px-2 py-1 text-xs text-blue-700" onClick={()=>setSelected(p)}>Notify / အကြောင်းကြား</button></td>
@@ -287,7 +293,7 @@ export default function ParcelFollowUpPage(){
      </tr>)}</tbody></table>
      {!rows.length&&!loading&&<p className="p-5 text-sm text-slate-500">No visible parcel records in this filter; check UAT access or dates.</p>}
     </div>
-    <div className="flex items-center justify-between text-sm"><span>Page {page+1} · {count??"Unknown"} total matching before optional local gate grouping</span>
+    <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span>Page {page+1} · {count??"Unknown"} total matching before optional local gate grouping</span>
       <div className="flex gap-2"><button disabled={page===0||loading} onClick={()=>setPage(p=>Math.max(p-1,0))} className="rounded border px-3 py-2 disabled:opacity-40">Previous</button>
       <button disabled={loading||count==null||(page+1)*pageSize>=count} onClick={()=>setPage(p=>p+1)} className="rounded border px-3 py-2 disabled:opacity-40">Next</button></div>
     </div>
@@ -304,5 +310,6 @@ export default function ParcelFollowUpPage(){
       <ParcelActionComposer wayId={selected.delivery_way_id}/>
      </section>}
    </>}
- </main>;
+  <ProviderCorrectionQueue />
+ </div>;
 }

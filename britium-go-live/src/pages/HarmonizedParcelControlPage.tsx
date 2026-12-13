@@ -160,11 +160,17 @@ export default function HarmonizedParcelControlPage() {
   const toggle=(p:Parcel,checked:boolean)=>setBatchSelected(old=>{const next={...old};if(checked)next[p.delivery_way_id]=p;else delete next[p.delivery_way_id];return next;});
   const currentPageSelected=rows.length>0&&rows.every(p=>!!batchSelected[p.delivery_way_id]);
   return <div className="space-y-5 p-4 md:p-6 text-slate-800">
-    <header className="space-y-1">
-      <h1 className="text-2xl font-bold">Harmonized Parcel Control Center</h1>
+    <header data-scroll-screen-chrome className="be-reporting-header rounded-xl border bg-white px-3 py-2 shadow-sm">
+      <h1 className="mb-2 text-lg font-bold sm:text-xl">Harmonized Parcel Control Center</h1>
+      <nav className="be-register-tabs" aria-label="Parcel monitoring workflows">
+        {views.map(view => <button type="button" key={view} aria-pressed={tab === view} onClick={() => setTab(view)}
+          className={`shrink-0 rounded-lg border px-3 py-2 text-sm font-medium ${tab === view ? "border-slate-900 bg-slate-900 text-white" : "bg-white hover:bg-slate-50"}`}>{view}</button>)}
+      </nav>
+    </header>
+    <div className="space-y-1">
       <p className="text-sm text-slate-600">Original Way ID · provider & branch custody · warehouse · wayplans · delivery/RTO · COD settlement</p>
       <p className="text-xs text-amber-800">Read-only monitoring. Routing labels are not physical handover evidence; missing records are not automatic parcel-loss findings. Insein and other transfer hubs are custody stages unless specifically registered as service providers.</p>
-    </header>
+    </div>
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       {[
         ["Matching waybills", count === null ? "—" : count.toLocaleString(), "Full filtered match count"],
@@ -175,48 +181,47 @@ export default function HarmonizedParcelControlPage() {
         <N>{label}</N><div className="mt-1 text-2xl font-semibold">{value}</div><N>{detail}</N>
       </div>)}
     </div>
-    <nav className="flex gap-2 overflow-x-auto border-b pb-3" aria-label="Parcel monitoring workflows">
-      {views.map(v => <button type="button" key={v} onClick={() => setTab(v)}
-        className={`shrink-0 rounded-lg px-4 py-2 text-sm font-medium ${tab === v ? "bg-slate-900 text-white" : "border bg-white hover:bg-slate-50"}`}>{v}</button>)}
-    </nav>
-    <div className="flex flex-wrap items-end gap-3 rounded-xl border bg-white p-4">
-      <label className="flex min-w-64 flex-1 flex-col gap-1 text-xs font-medium">Original Delivery Way ID
-        <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search Way ID" className="rounded-lg border px-3 py-2 text-sm" />
-      </label>
-      <label className="flex min-w-52 flex-col gap-1 text-xs font-medium">Recorded service provider
-        <select value={provider} onChange={e=>setProvider(e.target.value)} className="rounded-lg border px-3 py-2 text-sm">
-          {providers.map(p=><option value={p} key={p}>{p === "ALL" ? "All registered providers" : p === "MDY BRANCH" ? "Mandalay Branch (MDY BRANCH)" : p}</option>)}
-        </select>
-      </label>
-      <label className="flex flex-col gap-1 text-xs font-medium">Merchant / ကုန်သည်
-        <input value={merchant} onChange={e=>setMerchant(e.target.value)} className="rounded-lg border px-3 py-2 text-sm" placeholder="All merchants"/>
-      </label>
-      <label className="flex flex-col gap-1 text-xs font-medium">Warehouse status / အခြေအနေ
-        <select value={warehouseFilter} onChange={e=>setWarehouseFilter(e.target.value)} className="rounded-lg border px-3 py-2 text-sm">
-          <option value="">All statuses</option>{["READY_FOR_DELIVERY","DELIVERY_FAILED","RETURN_TO_SENDER","SUBMITTED"].map(x=><option key={x}>{x}</option>)}
-        </select>
-      </label>
-      <label className="flex flex-col gap-1 text-xs font-medium">From / စတင်ရက်
-        <input type="date" value={from} onChange={e=>setFrom(e.target.value)} className="rounded-lg border px-3 py-2 text-sm"/>
-      </label>
-      <label className="flex flex-col gap-1 text-xs font-medium">Through / နောက်ဆုံးရက်
-        <input type="date" value={to} onChange={e=>setTo(e.target.value)} className="rounded-lg border px-3 py-2 text-sm"/>
-      </label>
-      <button onClick={()=>void load()} disabled={loading} className="rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">Refresh / ပြန်လည်ကြည့်ရန်</button>
-      <button onClick={()=>void exportExcel()} disabled={busyExport} className="rounded-lg border px-4 py-2 text-sm disabled:opacity-50">Export Excel</button>
-      <button onClick={()=>void exportPdf()} disabled={busyExport} className="rounded-lg border px-4 py-2 text-sm disabled:opacity-50">Export PDF</button>
-      <button onClick={()=>{setSearch("");setMerchant("");setProvider("ALL");setWarehouseFilter("");setFrom("");setTo("");setTab("All");}} className="rounded-lg border px-4 py-2 text-sm">Clear filters</button>
-    </div>
-    <ProviderCorrectionQueue />
+    <section aria-label="Parcel filters and exports" className="rounded-xl border bg-white p-3">
+      <div className="be-register-filters">
+        <label className="flex flex-col gap-1 text-xs font-medium">Original Delivery Way ID
+          <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search Way ID" className="rounded-lg border px-3 py-2 text-sm" />
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-medium">Recorded service provider
+          <select value={provider} onChange={e=>setProvider(e.target.value)} className="rounded-lg border px-3 py-2 text-sm">
+            {providers.map(p=><option value={p} key={p}>{p === "ALL" ? "All registered providers" : p === "MDY BRANCH" ? "Mandalay Branch (MDY BRANCH)" : p}</option>)}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-medium">Merchant / ကုန်သည်
+          <input value={merchant} onChange={e=>setMerchant(e.target.value)} className="rounded-lg border px-3 py-2 text-sm" placeholder="All merchants"/>
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-medium">Warehouse status / အခြေအနေ
+          <select value={warehouseFilter} onChange={e=>setWarehouseFilter(e.target.value)} className="rounded-lg border px-3 py-2 text-sm">
+            <option value="">All statuses</option>{["READY_FOR_DELIVERY","DELIVERY_FAILED","RETURN_TO_SENDER","SUBMITTED"].map(x=><option key={x}>{x}</option>)}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-medium">From / စတင်ရက်
+          <input type="date" value={from} onChange={e=>setFrom(e.target.value)} className="rounded-lg border px-3 py-2 text-sm"/>
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-medium">Through / နောက်ဆုံးရက်
+          <input type="date" value={to} onChange={e=>setTo(e.target.value)} className="rounded-lg border px-3 py-2 text-sm"/>
+        </label>
+      </div>
+      <div className="be-register-actions">
+        <button onClick={()=>void load()} disabled={loading} className="rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">Refresh / ပြန်လည်ကြည့်ရန်</button>
+        <button onClick={()=>void exportExcel()} disabled={busyExport} className="rounded-lg border px-4 py-2 text-sm disabled:opacity-50">Export Excel</button>
+        <button onClick={()=>void exportPdf()} disabled={busyExport} className="rounded-lg border px-4 py-2 text-sm disabled:opacity-50">Export PDF</button>
+        <button onClick={()=>{setSearch("");setMerchant("");setProvider("ALL");setWarehouseFilter("");setFrom("");setTo("");setTab("All");}} className="rounded-lg border px-4 py-2 text-sm">Clear filters</button>
+      </div>
+    </section>
     {error && <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">{error}</div>}
-    <div className="overflow-x-auto rounded-xl border bg-white">
+    <div role="region" aria-label="Parcel monitoring results" tabIndex={0} className="be-operations-scroll rounded-xl border bg-white">
       <div className="flex flex-wrap gap-2 border-b bg-slate-50 p-3 text-xs">
         <label className="flex items-center gap-2"><input type="checkbox" checked={currentPageSelected} onChange={e=>{const add=e.target.checked;setBatchSelected(old=>{const next={...old};rows.forEach(p=>{if(add)next[p.delivery_way_id]=p;else delete next[p.delivery_way_id]});return next;});}}/> Select loaded page / လက်ရှိစာမျက်နှာမှအားလုံး</label>
         <span className="font-semibold">{chosen.length} Ways selected across pages</span>
         <button className="rounded border px-2 py-1" onClick={()=>setBatchSelected({})}>Clear</button>
       </div>
       <table className="min-w-[1250px] w-full text-left text-sm">
-        <thead className="bg-slate-100 text-xs uppercase tracking-wide"><tr><th className="px-3 py-3">Select</th>
+        <thead className="sticky top-0 z-10 bg-slate-100 text-xs uppercase tracking-wide"><tr><th className="px-3 py-3">Select</th>
           {["Way ID", "Merchant / destination", "Recorded provider", "Custody evidence", "Warehouse", "Wayplan", "Delivery / proof", "COD (MMK)", "Finance", "Attention", "Action / တာဝန်ပေး"].map(h=><th key={h} className="whitespace-nowrap px-3 py-3">{h}</th>)}
         </tr></thead>
         <tbody className="divide-y">{rows.map(row=><tr key={row.delivery_way_id} className="hover:bg-slate-50">
@@ -246,7 +251,7 @@ export default function HarmonizedParcelControlPage() {
       </table>
       {!loading && !error && !rows.length && <p className="p-6 text-sm text-slate-500">No matching parcel evidence found.</p>}
     </div>
-    <div className="flex items-center justify-between text-sm">
+    <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
       <span>Page {page+1} · {rows.length} displayed · {count === null ? "count unavailable" : count+" matching"}</span>
       <div className="flex gap-2">
         <button disabled={!page || loading} onClick={()=>setPage(p=>Math.max(p-1,0))} className="rounded border px-3 py-2 disabled:opacity-50">Previous</button>
@@ -282,5 +287,6 @@ export default function HarmonizedParcelControlPage() {
       <ParcelActionComposer wayId={selected.delivery_way_id}/>
       <GroundEvidenceReviewPanel wayId={selected.delivery_way_id}/>
     </section>}
+    <ProviderCorrectionQueue />
   </div>;
 }

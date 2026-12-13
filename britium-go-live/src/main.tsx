@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import "./index.css";
 import "./scrollingWorkspace";
 import "./styles/enterprise.css";
+import "./styles/enterpriseWorkflow.css";
 import "./styles/opsUiPolish.css";
 import "./styles/printActionStudios.css";
 import "./styles/warehouseWayId.css";

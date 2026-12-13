@@ -243,3 +243,36 @@
   .be-dashboard-metrics > * { min-width: 0; }
   .be-dashboard-metrics svg { flex-shrink: 0; }
 }
+
+@media screen {
+  .be-register-tabs {
+    display: flex;
+    gap: .45rem;
+    overflow-x: auto;
+    padding: 2px 2px 4px;
+    scrollbar-width: thin;
+  }
+
+  .be-register-filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+    align-items: end;
+    gap: .65rem;
+    min-width: 0;
+  }
+
+  .be-register-filters label, .be-register-filters label > * { min-width: 0; }
+  .be-register-filters label > :is(input, select) { width: 100%; }
+
+  .be-register-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .45rem;
+    margin-top: .75rem;
+    padding-top: .65rem;
+    border-top: 1px solid #e2e8f0;
+  }
+
+  .be-register-target { scroll-margin-top: 4px; }
+  .be-register-target:focus-visible { outline: 2px solid #79cafa; outline-offset: 2px; }
+}

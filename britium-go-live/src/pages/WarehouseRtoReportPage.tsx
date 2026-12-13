@@ -124,9 +124,9 @@ export default function WarehouseRtoReportPage(){
 
   const printDate=generatedAt||new Date().toISOString();
   const controls="min-h-11 w-full rounded-xl border border-slate-400 bg-white px-3 py-2 text-slate-900 placeholder:text-slate-500";
-  return <main data-rto-report="true" className="min-h-screen min-w-0 bg-[#061524] p-3 text-slate-100 md:p-5">
+  return <div data-rto-report="true" className="min-h-screen min-w-0 bg-[#061524] p-3 text-slate-100 md:p-5">
     <style>{String.raw`
-      .rto-screen-scroll { scrollbar-width: thin; scrollbar-color: #5a8aaf #092037; }
+      .rto-screen-scroll { --be-table-heading-bg: #f6b84b; scrollbar-width: thin; scrollbar-color: #5a8aaf #092037; }
       .rto-print-document {display:none;}
       @media print {
         @page { size: A4 portrait; margin: 12mm 11mm; }
@@ -145,11 +145,12 @@ export default function WarehouseRtoReportPage(){
         #rto-print-document .print-subhead { font-weight:700; margin:4mm 0 2mm; }
       }
     `}</style>
-    <section className="mb-4 rounded-2xl border border-[#1a3a5c] bg-[#0b2236] p-4 md:p-5">
+    <header data-scroll-screen-chrome className="be-reporting-header mb-3 rounded-xl border border-[#1a3a5c] bg-[#0b2236] px-3 py-2 shadow-sm">
+      <h1 className="text-lg font-black sm:text-xl">RTO Report</h1>
+    </header>
+    <section aria-label="RTO report actions" className="mb-3 rounded-xl border border-[#1a3a5c] bg-[#0b2236] p-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-[10px] font-black uppercase tracking-[.18em] text-amber-300">Merchant Return Report</p>
-          <h1 className="mt-2 text-2xl font-black">RTO Report</h1>
           <p className="mt-1 text-sm text-slate-300">Recorded return scans, failed delivery reasons and attempt history for merchant reconciliation.</p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -160,28 +161,28 @@ export default function WarehouseRtoReportPage(){
       </div>
       {message&&<div role="alert" className="mt-3 rounded-lg border border-rose-500 bg-rose-950/30 p-3 text-sm text-rose-200">{message}</div>}
     </section>
-    <section aria-label="RTO report filters" className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
-      <label className="text-xs font-semibold text-slate-300 xl:col-span-2">Search way / recipient / reason
+    <section aria-label="RTO report filters" className="be-register-filters mb-3 rounded-xl border border-[#1a3a5c] bg-[#0b2236] p-3">
+      <label className="text-xs font-semibold text-slate-300">Search way / recipient / reason
         <div className="mt-1 flex items-center gap-2 rounded-xl bg-white px-3 text-slate-900"><Search size={15}/><input aria-label="Search RTO records" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Way ID, name, phone, township..." className="min-h-11 w-full bg-transparent outline-none"/></div>
       </label>
-      <label className="text-xs font-semibold text-slate-300 xl:col-span-2">Merchant
+      <label className="text-xs font-semibold text-slate-300">Merchant
         <select aria-label="Filter merchant" value={merchant} onChange={e=>setMerchant(e.target.value)} className={"mt-1 "+controls}>
           <option value="">All merchants</option>{merchants.map((m:any)=><option key={m.value} value={m.value}>{m.label}</option>)}
         </select>
       </label>
       <label className="text-xs font-semibold text-slate-300">RTO from<input aria-label="RTO date from" type="date" value={dateFrom} onChange={e=>setDateFrom(e.target.value)} className={"mt-1 "+controls}/></label>
       <label className="text-xs font-semibold text-slate-300">RTO to<input aria-label="RTO date to" type="date" value={dateTo} min={dateFrom||undefined} onChange={e=>setDateTo(e.target.value)} className={"mt-1 "+controls}/></label>
-      <label className="text-xs font-semibold text-slate-300 xl:col-span-2">Failure reason
+      <label className="text-xs font-semibold text-slate-300">Failure reason
         <select aria-label="Filter reason" value={reasonFilter} onChange={e=>setReasonFilter(e.target.value)} className={"mt-1 "+controls}><option value="">All recorded reasons</option>{rtoReasons.map(reason=><option key={reason} value={reason}>{reason}</option>)}</select>
       </label>
-      <label className="text-xs font-semibold text-slate-300 xl:col-span-2">Recorded return attempts
+      <label className="text-xs font-semibold text-slate-300">Recorded return attempts
         <select aria-label="Filter attempt count" value={attemptFilter} onChange={e=>setAttemptFilter(e.target.value)} className={"mt-1 "+controls}><option value="">All attempts</option><option value="1">At least 1 attempt</option><option value="2">At least 2 attempts</option><option value="3">At least 3 attempts</option></select>
       </label>
-      <div className="flex items-end gap-2 xl:col-span-2"><button type="button" className="min-h-11 rounded-lg border border-slate-600 px-4 text-xs font-bold" onClick={()=>{setQuery("");setMerchant("");setDateFrom("");setDateTo("");setAttemptFilter("");setReasonFilter("");}}>Clear filters</button><span className="pb-3 text-xs text-slate-300">{visible.length} of {rows.length} loaded RTO records</span></div>
+      <div className="flex items-end gap-2"><button type="button" className="min-h-11 rounded-lg border border-slate-600 px-4 text-xs font-bold" onClick={()=>{setQuery("");setMerchant("");setDateFrom("");setDateTo("");setAttemptFilter("");setReasonFilter("");}}>Clear filters</button><span className="pb-3 text-xs text-slate-300">{visible.length} of {rows.length} loaded RTO records</span></div>
     </section>
     <section aria-label="RTO parcel list" className="rounded-2xl border border-[#1a3a5c] bg-[#0b2236] p-3">
-      <div className="mb-3 flex items-center justify-between gap-2 text-xs"><strong>{visible.length} RTO parcels</strong><span>Snapshot: {dt(generatedAt)||"Not loaded"} · Yangon Time</span></div>
-      <div data-rto-scroll="true" className="rto-screen-scroll max-h-[65vh] min-h-[300px] w-full overflow-auto rounded-xl border border-[#31506a]" style={{overscrollBehavior:"contain"}}>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs"><strong>{visible.length} RTO parcels</strong><span>Snapshot: {dt(generatedAt)||"Not loaded"} · Yangon Time</span></div>
+      <div data-rto-scroll="true" role="region" aria-label="Return-to-origin records" tabIndex={0} className="rto-screen-scroll max-h-[65vh] min-h-[300px] w-full overflow-auto rounded-xl border border-[#31506a]" style={{overscrollBehavior:"contain"}}>
         <table className="w-full min-w-[1600px] border-collapse text-left text-xs">
           <thead className="sticky top-0 z-20 bg-[#f6b84b] text-[#061524]"><tr>{["Merchant","Delivery Way","Recipient / Phone","Township","COD","Attempt 1 · Date & Reason","Attempt 2 · Date & Reason","Attempt 3 · Date & Reason","Final RTO Reason","RTO Date","Rider","Wayplan"].map(t=><th key={t} className="whitespace-normal px-3 py-3 font-extrabold">{t}</th>)}</tr></thead>
           <tbody>{visible.map((r:any,i:number)=><tr key={text(r.delivery_way_id)+i} className="border-b border-[#31506a] align-top">
@@ -214,5 +215,5 @@ export default function WarehouseRtoReportPage(){
       </article>)}
       {!visible.length&&<p>No records match the selected filters.</p>}
     </section>
-  </main>;
+  </div>;
 }

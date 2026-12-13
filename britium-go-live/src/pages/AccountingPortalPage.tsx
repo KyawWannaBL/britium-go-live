@@ -115,18 +115,40 @@ export default function AccountingPortalPage() {
   );
 
   return (
-    <main
+    <div
       data-be-accounting-portal="true"
       className="min-h-screen bg-[#061524] p-4 text-[#eef8ff] md:p-6"
       style={{ fontFamily: '"Poppins","Noto Sans Myanmar",system-ui,sans-serif' }}
     >
       <div className="mx-auto max-w-[1700px] space-y-4">
+        <header data-scroll-screen-chrome className="be-reporting-header space-y-2 rounded-xl border border-[#244967] bg-[#0b2236] px-3 py-2 shadow-sm">
+          <h1 className="text-lg font-black sm:text-xl">Britium Express Enterprise Accounting</h1>
+          <nav className="be-register-tabs" aria-label="Accounting workflows">
+            {visibleTabs.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={tab === item.id}
+                onClick={() => {
+                  setMessage("");
+                  setTab(item.id);
+                }}
+                className={`shrink-0 rounded-lg border px-3 py-2 text-sm font-black transition ${
+                  tab === item.id
+                    ? "border-[#f6b84b] bg-[#f6b84b]/15 text-[#ffd783]"
+                    : "border-[#244967] bg-[#071b2c] text-[#aac5d7] hover:border-[#3c6d8d]"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+        </header>
         <section className={cardClass}>
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <div className="text-xs font-black uppercase tracking-[0.22em] text-[#f6b84b]">ACCOUNTING ERP</div>
-              <h1 className="mt-2 text-2xl font-black md:text-3xl">Britium Express Enterprise Accounting</h1>
-              <p className="mt-2 max-w-4xl text-sm text-[#9bbbd0]">
+              <h2 className="text-xs font-black tracking-wide text-[#f6b84b]">ACCOUNTING ERP</h2>
+              <p className="mt-1 max-w-4xl text-sm text-[#9bbbd0]">
                 Double-entry Finance workspace for locked daily submissions, accounting-event review, immutable posted journals,
                 and management financial statements. Existing COD operations remain available in the Finance Portal.
               </p>
@@ -153,24 +175,6 @@ export default function AccountingPortalPage() {
               ) : null}
             </div>
           </div>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {visibleTabs.map((item) => (
-              <button
-                key={item.id}
-                onClick={() => {
-                  setMessage("");
-                  setTab(item.id);
-                }}
-                className={`rounded-xl border px-4 py-2.5 text-sm font-black transition ${
-                  tab === item.id
-                    ? "border-[#f6b84b] bg-[#f6b84b]/15 text-[#ffd783]"
-                    : "border-[#244967] bg-[#071b2c] text-[#aac5d7] hover:border-[#3c6d8d]"
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
         </section>
 
         <Message text={message} />
@@ -182,7 +186,7 @@ export default function AccountingPortalPage() {
         {tab === "ledger" ? <GeneralLedger setMessage={setMessage} /> : null}
         {tab === "reports" ? <FinancialReports setMessage={setMessage} authority={authority} /> : null}
       </div>
-    </main>
+    </div>
   );
 }
 
