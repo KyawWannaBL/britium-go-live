@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Ellipsis, Info, KeyRound, Pencil, RefreshCw, Search, UserPlus } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 
-type Props = {workforceType?:'rider'|'driver'|'helper';workforceCode?:string;branchCode?:string;merchantCode?:string;employeeCode?:string;name?:string;email?:string;phone?:string;defaultOpen?:boolean;heading?:string};
+type Props = {workforceType?:'rider'|'driver'|'helper';workforceCode?:string;branchCode?:string;merchantCode?:string;employeeCode?:string;name?:string;email?:string;phone?:string;defaultOpen?:boolean;heading?:string;workspaceNavigation?:ReactNode};
 type Account = {user_id?:string;auth_user_id:string|null;full_name:string;email:string;phone_number?:string;role_code?:string;role?:string;status:string;active?:boolean;is_active?:boolean;worker_code?:string};
 const administrators=new Set(['admin','superadmin','super-admin','app-owner','sys']);
 const roles=['rider','driver','helper','customer-service','data-entry','warehouse','dispatch','supervisor','finance','marketing','business-development','branch-manager'];
@@ -36,7 +36,7 @@ function accountStatus(account: Account): Exclude<AccountFilter, 'all'> {
 }
 
 
-export default function AccountAccessPanel({merchantCode,employeeCode,workforceType,workforceCode,branchCode='',name='',email='',phone='',defaultOpen=false,heading='Account Management'}:Props){
+export default function AccountAccessPanel({merchantCode,employeeCode,workforceType,workforceCode,branchCode='',name='',email='',phone='',defaultOpen=false,heading='Account Management',workspaceNavigation}:Props){
  const {role}=useAuth();const allowed=administrators.has(String(role||'').toLowerCase().replace(/[ _]+/g,'-'));
  const [open,setOpen]=useState(defaultOpen),[rows,setRows]=useState<Account[]>([]),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[editing,setEditing]=useState<Account|null>(null),[creating,setCreating]=useState(false);
  const [form,setForm]=useState({full_name:name,email,phone,password:'',role:merchantCode?'merchant':workforceType||'rider',branch_code:branchCode,link_type:merchantCode?'merchant':'employee',link_code:merchantCode||employeeCode||''});
@@ -132,24 +132,25 @@ export default function AccountAccessPanel({merchantCode,employeeCode,workforceT
  }
 
  return <>
-  {workspace&&<header className="flex flex-wrap items-center justify-between gap-5 rounded-2xl border border-[#244568] bg-gradient-to-br from-[#0a1628] to-[#183a61] px-5 py-6 sm:px-7">
+  {workspace&&<header className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#244568] bg-gradient-to-br from-[#0a1628] to-[#183a61] p-4">
    <div>
-    <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">{heading}</h1>
+    <h1 className="be-workflow-title">{heading}</h1>
     <p className="mt-2 text-sm text-[#a2bacd]">Manage linked sign-in accounts, passwords and login access.</p>
    </div>
-   <dl className="grid grid-cols-3 divide-x divide-[#21485f] rounded-xl border border-[#21485f] bg-[#0a2132]">
+   <dl className="grid w-full grid-cols-3 divide-x divide-[#21485f] sm:w-auto rounded-xl border border-[#21485f] bg-[#0a2132]">
     {([['Total accounts',counts.all],['Active',counts.active],['Needs review',counts.unassigned]] as const).map(([label,count])=>
-     <div key={label} className="min-w-24 px-3 py-2 sm:px-4"><dt className="text-xs font-medium text-[#9bb3c7]">{label}</dt><dd className="text-xl font-bold text-white">{count}</dd></div>
+     <div key={label} className="min-w-0 px-2 py-2 sm:px-4"><dt className="text-xs font-medium text-[#9bb3c7]">{label}</dt><dd className="text-xl font-bold text-white">{count}</dd></div>
     )}
    </dl>
   </header>}
-  <section className={workspace?'rounded-2xl border border-[#1d405b] bg-[#0a2132] text-[#eef8ff]':'mt-3 rounded-xl border border-[#1a3a5c] bg-[#0b2236] p-3 text-[#eef8ff]'}>
+  {workspace && workspaceNavigation}
+  <section id={workspace ? "linked-sign-in-accounts" : undefined} tabIndex={workspace ? -1 : undefined} className={workspace?'be-operations-target rounded-xl border border-[#1d405b] bg-[#0a2132] text-[#eef8ff]':'mt-3 rounded-xl border border-[#1a3a5c] bg-[#0b2236] p-3 text-[#eef8ff]'}>
    {!workspace&&<button type="button" className={buttonClass} onClick={()=>setOpen(value=>!value)} aria-expanded={open}>{open?'Hide login access':'Login access'}</button>}
    {open&&<div className={workspace?'px-4 pb-4 sm:px-5':'mt-3 space-y-3'}>
     <div className="flex flex-wrap items-end justify-between gap-3 py-4">
      {workspace&&<div><h2 className="text-base font-bold text-white">Linked sign-in accounts</h2><p className="mt-1 text-xs text-[#9bb3c7]">Find an account and manage its access.</p></div>}
-     <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
-      {workspace&&<label className="relative min-w-48 flex-1 sm:max-w-lg">
+     <div className="flex min-w-0 flex-1 basis-full flex-wrap items-center justify-start gap-2 lg:basis-auto lg:justify-end">
+      {workspace&&<label className="relative min-w-0 flex-1 basis-full sm:basis-auto sm:max-w-lg">
        <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#80a8c3]"/>
        <input aria-label="Search accounts" placeholder="Search by name, email, role, or ID" className="w-full rounded-lg border border-[#28506b] bg-[#091d2d] py-2.5 pl-9 pr-3 text-sm placeholder:text-[#8ba7bd]" value={search} onChange={event=>{setSearch(event.target.value);setPage(0);}}/>
       </label>}
@@ -165,7 +166,7 @@ export default function AccountAccessPanel({merchantCode,employeeCode,workforceT
      </div>
      <span className="text-xs text-[#9bb3c7]">{matchingRows.length} {matchingRows.length===1?'account':'accounts'}</span>
     </div>}
-    <p className="my-3 flex items-start gap-2 rounded-lg border border-[#21485f] bg-[#0d293e] p-3 text-xs text-[#bbd5e6]"><Info size={15} className="shrink-0 text-sky-300" aria-hidden="true"/>Removing login access keeps the linked employee, merchant and operational history.</p>
+    <p className="my-3 flex items-start gap-2 text-xs text-[#bbd5e6]"><Info size={15} className="shrink-0 text-sky-300" aria-hidden="true"/>Removing login access keeps the linked employee, merchant and operational history.</p>
     {message&&<p role="status" className="my-3 rounded-lg border border-[#f6b84b]/40 p-3 text-sm text-[#f6b84b]">{message}</p>}
     {busy&&<p className="my-3 text-xs" aria-live="polite">Updating login access…</p>}
     {!busy&&!shownRows.length&&<p className="my-4 text-sm text-[#a2bacd]">{rows.length?'No accounts match your filters.':'No linked login accounts found.'}</p>}
@@ -226,7 +227,7 @@ export default function AccountAccessPanel({merchantCode,employeeCode,workforceT
         <button type="button" title="Reset password" className={buttonClass+' bg-[#0d2b41]'} disabled={busy} onClick={()=>openAccount(account)}><KeyRound size={15} aria-hidden="true"/><span className="sr-only">Reset password</span></button>
         <details className="relative">
          <summary title="More account actions" className={buttonClass+' cursor-pointer list-none bg-[#0d2b41] [&::-webkit-details-marker]:hidden'}><Ellipsis size={15} aria-hidden="true"/><span className="sr-only">More account actions</span></summary>
-         <div className="absolute right-0 z-10 mt-1 w-36 rounded-lg border border-[#28506b] bg-[#0d2b41] p-1 shadow-lg">
+         <div className="absolute left-0 z-10 mt-1 w-36 lg:left-auto lg:right-0 rounded-lg border border-[#28506b] bg-[#0d2b41] p-1 shadow-lg">
           <button type="button" className="block w-full rounded px-2 py-2 text-left text-xs hover:bg-[#19394f] disabled:opacity-50" disabled={busy} onClick={()=>{if(window.confirm(`${status==='active'?'Block':'Restore'} login access for ${account.email}?`))void mutate({action:status==='active'?'block_user':'unblock_user',user_id:account.auth_user_id});}}>{status==='active'?'Block login':'Restore login'}</button>
           <button type="button" className="block w-full rounded px-2 py-2 text-left text-xs text-rose-300 hover:bg-[#19394f] disabled:opacity-50" disabled={busy} onClick={()=>{if(window.confirm(`Remove login access for ${account.email}? Their operational history is retained.`))void mutate({action:'delete_account',user_id:account.auth_user_id});}}>Delete login</button>
          </div>
@@ -235,7 +236,7 @@ export default function AccountAccessPanel({merchantCode,employeeCode,workforceT
       </li>;
      })}
     </ul>
-    {workspace&&lastPage>0&&<nav aria-label="Account pages" className="mt-2 flex items-center justify-end gap-3 border-t border-[#19394f] pt-3 text-sm">
+    {workspace&&lastPage>0&&<nav aria-label="Account pages" className="mt-2 flex flex-wrap items-center justify-end gap-3 border-t border-[#19394f] pt-3 text-sm">
      <button type="button" className={buttonClass} disabled={shownPage===0} onClick={()=>setPage(shownPage-1)}>Previous</button>
      <span className="text-xs text-[#a2bacd]">Page {shownPage+1} of {lastPage+1}</span>
      <button type="button" className={buttonClass} disabled={shownPage===lastPage} onClick={()=>setPage(shownPage+1)}>Next</button>

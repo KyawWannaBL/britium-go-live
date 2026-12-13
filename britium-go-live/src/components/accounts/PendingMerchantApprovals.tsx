@@ -75,7 +75,7 @@ export default function PendingMerchantApprovals() {
     }
   }
 
-  return <section className="space-y-3 rounded-xl border border-[#1a3a5c] bg-[#0b2236] p-4">
+  return <section id="merchant-signup-approvals" tabIndex={-1} className="be-operations-target space-y-3 rounded-xl border border-[#1a3a5c] bg-[#0b2236] p-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="font-bold">Pending Merchant Approvals</h2>
       <button type="button" className="rounded-lg border border-[#31506a] px-3 py-2 text-sm disabled:opacity-50" onClick={() => void load()} disabled={loading || approving}>Refresh</button>

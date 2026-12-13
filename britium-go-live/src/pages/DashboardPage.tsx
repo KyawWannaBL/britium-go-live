@@ -1,4 +1,5 @@
 // @ts-nocheck
+import WorkspaceSections from "@/components/WorkspaceSections";
 import { useEffect, useRef, useState } from "react";
 import { Activity, Building2, DollarSign, RefreshCw, Store, Truck, Users, Warehouse } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -9,9 +10,9 @@ const money=(v:any)=>v===null||v===undefined||v===""||!Number.isFinite(Number(v)
 const num=(v:any)=>v===null||v===undefined||v===""||!Number.isFinite(Number(v))?"Not available":Number(v).toLocaleString();
 
 function Card({title,value,icon:Icon,accent=C.gold,sub}:{title:string;value:any;icon:any;accent?:string;sub?:string}){
-  return <div className="rounded-2xl border p-5" style={{background:C.panel,borderColor:C.border}}>
+  return <div className="min-w-0 rounded-xl border p-3 md:p-4" style={{background:C.panel,borderColor:C.border}}>
     <div className="flex items-center justify-between gap-3"><div className="text-[11px] font-black uppercase tracking-wider" style={{color:C.sub}}>{title}</div><Icon size={18} color={accent}/></div>
-    <div className="mt-2 text-2xl font-black text-white">{value}</div>
+    <div className="mt-2 text-xl font-black tabular-nums text-white md:text-2xl">{value}</div>
     {sub&&<div className="mt-1 text-xs" style={{color:C.sub}}>{sub}</div>}
   </div>;
 }
@@ -73,14 +74,14 @@ export default function DashboardPage(){
   const codReconciles=[cod.total,cod.settled,cod.pending,cod.other].every(x=>x!==undefined&&x!==null)?Number(cod.total)===Number(cod.settled)+Number(cod.pending)+Number(cod.other):null;
   const merchantReconciles=[merchant.total,merchant.waiting_delivery,merchant.waiting_cod_remittance,merchant.ready_to_settle,merchant.settled,merchant.other].every(x=>x!==undefined&&x!==null)?Number(merchant.total)===Number(merchant.waiting_delivery)+Number(merchant.waiting_cod_remittance)+Number(merchant.ready_to_settle)+Number(merchant.settled)+Number(merchant.other):null;
   const snapshotAge=data?.as_of?Math.floor((Date.now()-new Date(data.as_of).getTime())/60000):null;
-  return <div className="min-h-full bg-[#061524] p-2 text-[#eef8ff]">
-    <section className="rounded-3xl border p-6" style={{background:C.panel,borderColor:C.border}}>
-      <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-        <div><div className="text-[11px] font-black uppercase tracking-[.24em]" style={{color:C.gold}}>{superView?"SUPER ADMIN BIRD'S-EYE VIEW":"ROLE DASHBOARD"}</div>
-          <h1 className="mt-2 text-3xl font-black">{superView?"Britium Express Monthly Dashboard":"Monthly Dashboard"}</h1>
-          <p className="mt-2 text-sm" style={{color:C.sub}}>Role: {role||"—"} · Scope: {data?.scope||"—"} · Branch: {data?.branch_code||"—"} · {monthLabel} · Myanmar time</p>
+  return <div className="be-operations-page min-h-full bg-[#061524] text-[#eef8ff]">
+    <header data-scroll-screen-chrome className="be-reporting-header rounded-xl border p-3" style={{background:C.panel,borderColor:C.border}}>
+      <div className="be-operations-heading">
+        <div>
+          <h1 className="be-workflow-title">{superView?"Britium Express Monthly Dashboard":"Monthly Dashboard"}</h1>
+          <p className="mt-1 text-xs" style={{color:C.sub}}>Role: {role||"—"} · Scope: {data?.scope||"—"} · Branch: {data?.branch_code||"—"} · {monthLabel} · Myanmar time</p>
         </div>
-        <div className="flex flex-wrap items-end gap-3">
+        <div className="flex min-w-0 flex-wrap items-end gap-2">
           <label className="grid gap-1 text-xs font-bold text-slate-300">
             Reporting month
             <input type="month" value={month} max={myanmarMonth()} className="h-11 rounded-xl border border-slate-700 bg-[#061524] px-3 text-white [color-scheme:dark]"
@@ -91,9 +92,17 @@ export default function DashboardPage(){
       </div>
       {loading&&!data&&<p role="status" className="mt-3 text-sm text-slate-300">Loading {monthLabel} statistics…</p>}
       {error&&<div role="alert" className="mt-4 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm font-bold text-rose-300">{error}</div>}
-    </section>
+    </header>
+    {(opsView || financeView || hrView || growthView || branchView) && <WorkspaceSections label="Dashboard sections" sections={[
+      ...(opsView ? [["dashboard-operations", "Operations"]] : []),
+      ...(financeView ? [["dashboard-finance", "Finance & Settlement"]] : []),
+      ...(opsView ? [["dashboard-warehouse", "Warehouse"]] : []),
+      ...(hrView ? [["dashboard-hr", "Admin / HR"]] : []),
+      ...(growthView ? [["dashboard-growth", "Marketing & Business Development"]] : []),
+      ...(branchView ? [["dashboard-branches", "Branch Network"]] : []),
+    ]} />}
 
-    {opsView&&<section className="mt-5">
+    {opsView&&<section id="dashboard-operations" tabIndex={-1} className="be-reporting-target mt-4">
       <div className="mb-3 flex items-center gap-2"><Activity size={19} color={C.blue}/><h2 className="font-black">Operations</h2></div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
         <Card title="Pickup Requests" value={num(o.pickup_requests)} icon={Truck} accent={C.blue} sub="Requests created in the selected month"/>
@@ -109,9 +118,9 @@ export default function DashboardPage(){
       </div>
     </section>}
 
-    {financeView&&<section className="mt-5" data-dual-finance-settlement="true">
+    {financeView&&<section id="dashboard-finance" tabIndex={-1} className="be-reporting-target mt-4" data-dual-finance-settlement="true">
       <div className="mb-3 flex items-center gap-2"><DollarSign size={19} color={C.green}/><h2 className="font-black">Finance & Settlement</h2></div>
-      <div className="mb-4 grid gap-3 sm:grid-cols-2">
+      <div className="mb-4 be-dashboard-metrics">
         <Card title="COD Handovers Confirmed This Month" value={num(f.cod_settled_in_month)} icon={DollarSign} accent={C.green} sub="Counted by COD settlement date"/>
         <Card title="Merchant Settlements Completed This Month" value={num(f.merchant_settled_in_month)} icon={DollarSign} accent={C.green} sub="Counted by merchant settlement date"/>
       </div>
@@ -144,7 +153,7 @@ export default function DashboardPage(){
       </div>
     </section>}
 
-    {opsView&&<section className="mt-5">
+    {opsView&&<section id="dashboard-warehouse" tabIndex={-1} className="be-reporting-target mt-4">
       <div className="mb-3 flex items-center gap-2"><Warehouse size={19} color={C.gold}/><h2 className="font-black">Warehouse Activity</h2></div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Card title="Received" value={num(w.inbound)} icon={Warehouse} accent={C.blue}/>
@@ -154,7 +163,7 @@ export default function DashboardPage(){
       <p className="mt-2 text-xs" style={{color:C.sub}}>Counts use each parcel’s receipt, dispatch scan, or return scan date. A parcel can appear in more than one total.</p>
     </section>}
 
-    {hrView&&<section className="mt-5">
+    {hrView&&<section id="dashboard-hr" tabIndex={-1} className="be-reporting-target mt-4">
       <div className="mb-3 flex items-center gap-2"><Users size={19} color={C.blue}/><h2 className="font-black">Admin / HR · Current</h2></div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
         <Card title="Employees" value={num(h.total_employees)} icon={Users}/>
@@ -167,7 +176,7 @@ export default function DashboardPage(){
       </div>
     </section>}
 
-    {growthView&&<section className="mt-5">
+    {growthView&&<section id="dashboard-growth" tabIndex={-1} className="be-reporting-target mt-4">
       <div className="mb-3 flex items-center gap-2"><Store size={19} color={C.gold}/><h2 className="font-black">Marketing & Business Development</h2></div>
       <p className="mb-3 text-xs text-slate-300">Current stages and pipeline value for records created during the selected month.</p>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -179,7 +188,7 @@ export default function DashboardPage(){
       </div>
     </section>}
 
-    {branchView&&<section className="mt-5">
+    {branchView&&<section id="dashboard-branches" tabIndex={-1} className="be-reporting-target mt-4">
       <div className="mb-3 flex items-center gap-2"><Building2 size={19} color={C.blue}/><h2 className="font-black">Branch Network · Current</h2></div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Card title="Branches" value={num(b.total_branches)} icon={Building2}/>

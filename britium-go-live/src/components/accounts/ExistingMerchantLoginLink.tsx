@@ -47,10 +47,10 @@ export default function ExistingMerchantLoginLink() {
     } finally { setBusy(false); }
   }
 
-  return <section className="space-y-3 rounded-xl border border-[#1a3a5c] bg-[#0b2236] p-4">
+  return <section id="merchant-existing-login-link" tabIndex={-1} className="be-operations-target space-y-3 rounded-xl border border-[#1a3a5c] bg-[#0b2236] p-4">
     <h2 className="font-bold">Link an existing merchant login</h2>
     {accounts.length ? <form className="flex flex-wrap items-end gap-3" onSubmit={submit}>
-      <label className="grid min-w-48 flex-1 gap-1 text-sm">Merchant login
+      <label className="grid min-w-0 flex-1 basis-full gap-1 text-sm sm:basis-auto">Merchant login
         <select className={input} value={account} onChange={event => setAccount(event.target.value)} required>
           <option value="">Select an unlinked login</option>
           {accounts.map(login => <option key={login.auth_user_id} value={login.auth_user_id}>{login.email}</option>)}

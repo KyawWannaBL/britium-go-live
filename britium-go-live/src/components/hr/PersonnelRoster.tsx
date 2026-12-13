@@ -13,14 +13,17 @@ const api = supabase as unknown as {
 
 export default function PersonnelRoster() {
   const [records, setRecords] = useState<RecordSummary[]>();
+  const [rosterError, setRosterError] = useState(false);
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState<RecordSummary>();
   const [detail, setDetail] = useState<{ code: string; record: Personnel | null }>();
   useEffect(() => {
     let current = true;
     void Promise.resolve(api.rpc("be_personnel_directory_v1")).then(({ data, error }) => {
-      if (current) setRecords(!error && Array.isArray(data) ? data : undefined);
-    }, () => { if (current) setRecords(undefined); });
+      if (!current) return;
+      if (error || !Array.isArray(data)) setRosterError(true);
+      else setRecords(data);
+    }, () => { if (current) setRosterError(true); });
     return () => { current = false; };
   }, []);
   const selectedCode = selection?.employee_code;
@@ -33,7 +36,12 @@ export default function PersonnelRoster() {
     return () => { current = false; };
   }, [selectedCode]);
 
-  if (!records?.length) return null;
+  if (!records?.length) return <section className="be-workflow-section">
+    <h2 className="be-workflow-subtitle">Personnel profiles</h2>
+    <p role={rosterError ? "alert" : "status"} className="mt-2 text-sm text-slate-300">
+      {rosterError ? "Personnel profiles could not be loaded." : records ? "No personnel profiles are available." : "Loading personnel profiles…"}
+    </p>
+  </section>;
   const search = query.trim().toLocaleLowerCase();
   const matches = records.filter(person => [person.full_name, person.position, person.department, person.employee_code]
     .some(value => value?.toLocaleLowerCase().includes(search)));

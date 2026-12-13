@@ -1,4 +1,5 @@
 // @ts-nocheck
+import WorkspaceSections from "@/components/WorkspaceSections";
 import { useEffect, useRef, useState } from "react";
 import { Download, FileText, RefreshCw, UploadCloud, X } from "lucide-react";
 import AccountAccessPanel from "@/components/accounts/AccountAccessPanel";
@@ -122,27 +123,36 @@ export default function AdminHRPage(){
     window.open(data.signedUrl,"_blank","noopener,noreferrer");
   }
 
-  return <div className="space-y-5 text-[#eef8ff]">
-    <section className="rounded-3xl border border-[#1a3a5c] bg-[#0b2236] p-6">
-      <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between"><div><div className="text-[11px] font-black uppercase tracking-[.22em] text-[#f6b84b]">ADMINISTRATION & HUMAN RESOURCES</div><h1 className="mt-2 text-3xl font-black">Admin / HR Control Center</h1><p className="mt-2 text-sm text-[#8fb2c9]">Employee master, contracts, agreements, HR policies, IDs, disciplinary records and required evidence in one controlled workspace.</p></div><button onClick={()=>void load()} className="flex h-11 items-center gap-2 rounded-xl border border-[#1a3a5c] bg-[#061524] px-4 font-black"><RefreshCw size={16} className={loading?"animate-spin":""}/>Refresh</button></div>
-      {message&&<div className="mt-4 rounded-xl border border-[#1a3a5c] bg-[#061524] p-3 text-sm font-bold text-[#f6b84b]">{message}</div>}
-    </section>
+  return <div className="be-operations-page space-y-4 text-[#eef8ff]">
+    <header className="rounded-xl border border-[#1a3a5c] bg-[#0b2236] p-4">
+      <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between"><div><h1 className="be-workflow-title">Admin / HR Control Center</h1><p className="mt-1 text-sm text-[#a8c3d6]">Employee records, personnel roster and HR documents.</p></div><button onClick={()=>void load()} className="flex h-11 items-center gap-2 rounded-xl border border-[#1a3a5c] bg-[#061524] px-4 font-black"><RefreshCw size={16} className={loading?"animate-spin":""}/>Refresh</button></div>
+      {message&&<div role="status" className="mt-3 rounded-xl border border-[#1a3a5c] bg-[#061524] p-3 text-sm font-bold text-[#f6b84b]">{message}</div>}
+    </header>
+    <WorkspaceSections label="Admin and HR sections" sections={[
+      ["hr-employee-directory", "Employee directory"],
+      ...(user?.id ? [["hr-personnel-roster", "Personnel roster"]] : []),
+      ["hr-document-register", "Document register"],
+      ["hr-document-upload", "Upload document"],
+      ["hr-reports", "Reports & exports"],
+    ]} />
 
-    <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+    <section className="be-dashboard-metrics" aria-label="HR snapshot">
       {[["Employees",summary.total_employees||employees.length],["Active",summary.active_employees||0],["Departments",summary.departments||0],["Branches",summary.branches||0],["Field Team",(summary.riders||0)+(summary.drivers||0)+(summary.helpers||0)],["HR Documents",docs.length]].map(([l,v])=><div key={l} className="rounded-2xl border border-[#1a3a5c] bg-[#0b2236] p-4"><div className="text-[10px] font-black uppercase text-[#8fb2c9]">{l}</div><div className="mt-2 text-xl font-black text-[#f6b84b]">{Number(v||0).toLocaleString()}</div></div>)}
     </section>
 
-    {user?.id && <PersonnelRoster key={user.id} />}
-
+    <section id="hr-employee-directory" tabIndex={-1} className="be-operations-target">
     <EmployeeDirectory employees={employees} portraits={portraitDocs} loading={loading} busy={employeeBusy}
       onAdd={()=>setEmployeeEdit({employee_code:"",employee_name:"",display_name:"",department:"Operations",role_id:"",branch_code:"YGN",email:"",phone_primary:"",status:"active"})}
       onEdit={(employee,template)=>setEmployeeEdit({...employee,
         ...(template?{employee_name:template.name,display_name:template.name,
           designation:template.position||employee.designation,department:template.department||employee.department}:{}),
         _existing:true})} onDeactivate={employee=>void deleteEmployee(employee)} />
+    </section>
 
-    <section className="grid gap-5 xl:grid-cols-[.9fr_1.1fr]">
-      <div className="rounded-3xl border border-[#1a3a5c] bg-[#0b2236] p-5">
+    {user?.id && <section id="hr-personnel-roster" tabIndex={-1} className="be-operations-target"><PersonnelRoster key={user.id} /></section>}
+
+    <section className="be-operations-grid grid items-start gap-4 xl:grid-cols-[minmax(0,.9fr)_minmax(0,1.1fr)]">
+      <div id="hr-document-upload" tabIndex={-1} className="be-operations-target rounded-xl border border-[#1a3a5c] bg-[#0b2236] p-5">
         <div className="flex items-center gap-2"><UploadCloud size={18} className="text-[#38bdf8]"/><h2 className="font-black">Collect / Upload HR Document</h2></div>
         <p className="mt-1 text-xs text-[#8fb2c9]">Corporate policies may be stored without an employee code. Select an employee code for employee-specific records. Choose Employee Portrait to show an approved photo in the directory.</p>
         <div className="mt-4 grid gap-3 md:grid-cols-2">
@@ -157,15 +167,15 @@ export default function AdminHRPage(){
         <button onClick={()=>void upload()} disabled={loading||!file||!form.title.trim()} className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#f6b84b] font-black text-[#061524] disabled:opacity-50"><UploadCloud size={16}/>Upload + Register in HR Vault</button>
       </div>
 
-      <div className="rounded-3xl border border-[#1a3a5c] bg-[#0b2236] p-5">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between"><div className="flex items-center gap-2"><FileText size={18} className="text-[#38bdf8]"/><h2 className="font-black">HR Document Register</h2></div><div className="flex gap-2"><input value={docSearch} onChange={e=>setDocSearch(e.target.value)} placeholder="Search documents..." className="h-10 rounded-xl border border-[#1a3a5c] bg-[#061524] px-3"/><button onClick={()=>void load()} className="h-10 rounded-xl border border-[#1a3a5c] px-4 font-black">Search</button></div></div>
+      <div id="hr-document-register" tabIndex={-1} className="be-operations-target rounded-xl border border-[#1a3a5c] bg-[#0b2236] p-5">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between"><div className="flex items-center gap-2"><FileText size={18} className="text-[#38bdf8]"/><h2 className="font-black">HR Document Register</h2></div><form className="flex min-w-0 flex-wrap gap-2" onSubmit={event=>{event.preventDefault();void load();}}><input type="search" aria-label="Search HR documents" value={docSearch} onChange={e=>setDocSearch(e.target.value)} placeholder="Search documents..." className="h-10 min-w-0 flex-1 rounded-xl border border-[#1a3a5c] bg-[#061524] px-3"/><button type="submit" className="h-10 rounded-xl border border-[#1a3a5c] px-4 font-black">Search</button></form></div>
         <div className="mt-4 max-h-[630px] space-y-2 overflow-auto">{docs.map((d:any)=><div key={d.id} className="rounded-2xl border border-[#1a3a5c] bg-[#061524] p-4"><div className="flex items-start justify-between gap-3"><div><div className="text-xs font-black text-[#38bdf8]">{d.document_type}</div><div className="mt-1 font-black">{d.title}</div><div className="mt-1 text-xs text-[#8fb2c9]">{d.employee_code||"CORPORATE"} · {d.file_name}</div></div><button onClick={()=>void downloadDoc(d)} className="flex h-9 items-center gap-1 rounded-lg border border-[#1a3a5c] px-3 text-xs font-black"><Download size={14}/>Open</button></div><div className="mt-2 flex flex-wrap gap-3 text-[11px] text-[#6f91aa]"><span>Effective: {d.effective_date||"-"}</span><span>Expiry: {d.expiry_date||"-"}</span><span>Status: {d.status}</span></div></div>)}{!docs.length&&<div className="p-10 text-center text-[#6f91aa]">No HR documents registered yet.</div>}</div>
       </div>
     </section>
 
-    <HrReportExportPanel employees={employees} documents={docs}/>
+    <section id="hr-reports" tabIndex={-1} className="be-operations-target"><HrReportExportPanel employees={employees} documents={docs}/></section>
 
-    {employeeEdit&&<div className="fixed inset-0 z-[220] flex items-center justify-center bg-black/70 p-4"><div className="max-h-[90vh] w-full max-w-3xl overflow-auto rounded-3xl border border-[#1a3a5c] bg-[#0b2236] p-5"><div className="flex items-center justify-between"><div><div className="text-[10px] font-black uppercase tracking-[.2em] text-[#f6b84b]">{employeeEdit._existing?"EDIT EMPLOYEE":"NEW EMPLOYEE"}</div><h3 className="mt-1 text-xl font-black">{employeeEdit.display_name||employeeEdit.employee_name||employeeEdit.full_name||employeeEdit.employee_code||employeeEdit.employee_id}</h3></div><button disabled={employeeBusy} onClick={()=>setEmployeeEdit(null)}><X size={20}/></button></div><p className="mt-2 text-xs text-[#8fb2c9]">Employee codes stay fixed to preserve history. Set status to ACTIVE to restore a deactivated employee.</p><div className="mt-5 grid gap-3 md:grid-cols-2">{[
+    {employeeEdit&&<div className="fixed inset-0 z-[220] flex items-center justify-center bg-black/70 p-4"><div role="dialog" aria-modal="true" aria-label={employeeEdit._existing ? "Edit employee" : "New employee"} className="max-h-[90vh] w-full max-w-3xl overflow-auto rounded-3xl border border-[#1a3a5c] bg-[#0b2236] p-5"><div className="flex items-center justify-between"><div><div className="text-[10px] font-black uppercase tracking-[.2em] text-[#f6b84b]">{employeeEdit._existing?"EDIT EMPLOYEE":"NEW EMPLOYEE"}</div><h3 className="mt-1 text-xl font-black">{employeeEdit.display_name||employeeEdit.employee_name||employeeEdit.full_name||employeeEdit.employee_code||employeeEdit.employee_id}</h3></div><button type="button" aria-label="Close employee editor" disabled={employeeBusy} onClick={()=>setEmployeeEdit(null)}><X size={20}/></button></div><p className="mt-2 text-xs text-[#8fb2c9]">Employee codes stay fixed to preserve history. Set status to ACTIVE to restore a deactivated employee.</p><div className="mt-5 grid gap-3 md:grid-cols-2">{[
       ["employee_code","Employee Code"],["employee_name","Employee Name"],["display_name","Display Name"],["department","Department"],["designation","Position"],["role_id","Role"],["branch_code","Branch"],["email","Email"],["phone_primary","Phone"],["status","Status"]
     ].map(([k,l])=><label key={k} className="text-xs font-bold text-[#9cc2d9]"><span className="mb-1 block">{l}</span><input disabled={employeeBusy||(k==="employee_code"&&!!employeeEdit._existing)} value={employeeEdit[k]??""} onChange={e=>setEmployeeEdit({...employeeEdit,[k]:e.target.value})} className="h-11 w-full rounded-xl border border-[#1a3a5c] bg-[#061524] px-3 text-white"/></label>)}</div>{employeeEdit._existing&&<div className="mt-5"><AccountAccessPanel key={employeeEdit.employee_id||employeeEdit.employee_code} employeeCode={employeeEdit.employee_id||employeeEdit.employee_code} name={employeeEdit.display_name||employeeEdit.employee_name} email={employeeEdit.email} phone={employeeEdit.phone_primary}/></div>}<div className="mt-5 flex justify-end gap-2"><button disabled={employeeBusy} onClick={()=>setEmployeeEdit(null)} className="h-11 rounded-xl border border-[#1a3a5c] px-5 font-black">Cancel</button><button onClick={()=>void saveEmployee()} disabled={employeeBusy} className="h-11 rounded-xl bg-[#f6b84b] px-6 font-black text-[#061524] disabled:opacity-50">{employeeBusy?"Saving...":"Save Employee"}</button></div></div></div>}
   </div>;
