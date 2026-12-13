@@ -227,3 +227,17 @@ button.merchant-link:not(:disabled):hover, a.merchant-link:hover { text-decorati
 .merchant-journey { display:grid; gap:12px; padding-left:8px; }
 .merchant-journey li { position:relative; border-left:1px solid var(--merchant-rim); padding:0 0 12px 16px; }
 .merchant-journey li::before { content:""; position:absolute; left:-4px; top:.45em; width:7px; height:7px; border-radius:50%; background:var(--merchant-gold); }
+
+@media screen {
+  .merchant-top { padding-inline: max(12px, calc((100% - 1388px)/2)); }
+  .merchant-table-wrap { max-height: max(12rem, 62dvh); overscroll-behavior-inline: contain; }
+  .merchant-table { border-collapse: separate; }
+  .merchant-command { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+}
+@media screen and (max-width: 680px) {
+  .merchant-command { grid-template-columns: minmax(0, 1fr); }
+  .merchant-header { gap: 6px; padding-block: 6px; }
+  .merchant-header > :first-child { flex: 1 1 155px; }
+  .merchant-header > :last-child { flex: 0 1 auto; }
+  .merchant-panel { box-shadow: none; }
+}

@@ -68,7 +68,7 @@ function scan() {
   const horizontalAreas = new Set<HTMLElement>();
   for (const head of root.querySelectorAll<HTMLTableSectionElement>(eligibleTable)) {
     const table = head.parentElement as HTMLTableElement;
-    if (!table.tBodies.length || table.closest("[data-scroll-freeze='off'], [aria-hidden='true'], .print-only, .print\\:block")) continue;
+    if (!table.tBodies.length || table.closest(".be-table-scroll, [data-scroll-freeze='off'], [aria-hidden='true'], .print-only, .print\\:block")) continue;
     const clips: HTMLElement[] = [];
     let horizontal: HTMLElement | undefined;
     for (let element = table.parentElement; element && element !== document.body; element = element.parentElement) {

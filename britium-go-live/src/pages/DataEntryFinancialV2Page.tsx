@@ -4493,7 +4493,7 @@ export default function DataEntryFinancialV2Page() {
             </div>:null}
           </div>
 
-          <div className="min-h-[350px] flex-1 overflow-auto bg-[#f7f8fa] lg:min-h-0">
+          <div className="be-table-scroll min-h-0 flex-1 bg-[#f7f8fa]" tabIndex={0} role="region" aria-label="Registration grid">
             <table data-registration-grid-v137="true" className="w-full min-w-[1450px] border-collapse text-[11px] text-slate-800">
               <thead className="sticky top-0 z-20 bg-[#fbbf24] text-left text-[#06101e]">
                 <tr>
@@ -4614,7 +4614,7 @@ export default function DataEntryFinancialV2Page() {
             <button type="button" data-address-action className="rounded-lg bg-emerald-500 px-3 py-2 text-[11px] font-black text-[#06101e] disabled:opacity-40" disabled={!activeWorkspace||!rows.length||loadingRows||gridOpening||bulkSaving||bulkCalculating||waybillBusy} onClick={()=>void saveAll()}><Save size={13} className="mr-1 inline"/>Save all</button>
             </div>
           </div>
-            <nav role="tablist" aria-label="Data Entry workspace tabs" className="flex max-w-full gap-1 overflow-x-auto p-0.5">
+            <nav role="tablist" aria-label="Data Entry workspace tabs" className="be-tab-strip gap-1 p-0.5">
               {([{key:"ENTRY",label:"Parcel Registration"},{key:"STAFF_PROGRESS",label:"Staff Progress"},{key:"RECONCILIATION",label:"Reconciliation"},{key:"DATA_TOOLS",label:"Data Tools"},{key:"PHOTOS",label:"Parcel Photos"}] as const).map(t=><button key={t.key} type="button" role="tab" aria-selected={dataEntryTab===t.key} className={`shrink-0 min-h-9 rounded-md px-3 py-2 text-xs font-extrabold ${dataEntryTab===t.key?"bg-[#fbbf24] text-[#06101e]":"text-slate-300 hover:bg-[#112240]"}`} onClick={()=>{setDataEntryTab(t.key);setToolDrawer(null);if(t.key==="STAFF_PROGRESS")void loadStaffProgress(progressDate);}}>{t.label}</button>)}
             </nav>
         </header>
@@ -4713,7 +4713,7 @@ export default function DataEntryFinancialV2Page() {
                 {!(staffProgress.staff||[]).length?<div className="col-span-full rounded-lg border border-dashed border-[#31506a] px-3 py-5 text-center text-[10px] text-[#8db4ce]">No active Data Entry staff activity for this date yet.</div>:null}
               </div>
             </div>
-            <div className="mt-4 max-h-80 overflow-auto rounded-lg border border-[#1a3a5c]">
+            <div className="be-table-scroll mt-4 max-h-80 rounded-lg border border-[#1a3a5c]" tabIndex={0} role="region" aria-label="Staff progress records">
               <table className="w-full min-w-[1180px] text-[10px]">
                 <thead className="sticky top-0 z-10 bg-[#12314a] text-left text-[#8fd3ff]"><tr><th className="px-3 py-2">Pickup</th><th className="px-3 py-2">Merchant</th><th className="px-3 py-2">Expected</th><th className="px-3 py-2">Registered</th><th className="px-3 py-2">Draft</th><th className="px-3 py-2">Remaining</th><th className="px-3 py-2">Status</th><th className="px-3 py-2 min-w-[280px]">Worked by / စာရင်းသွင်းသူ</th><th className="px-3 py-2">Action</th></tr></thead>
                 <tbody>

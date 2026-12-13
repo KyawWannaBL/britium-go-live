@@ -1,9 +1,10 @@
 import BranchDepartmentRoute from '@/components/branch/BranchDepartmentRoute';
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { HashRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
-import { Globe } from "lucide-react";
+import { Globe, Menu } from "lucide-react";
 import GlobalNextProcessGuide from "@/components/GlobalNextProcessGuide";
-import Sidebar from "@/components/Sidebar";
+import Sidebar, { workspaceTitle } from "@/components/Sidebar";
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import AppErrorBoundary from "@/components/system/AppErrorBoundary";
 import EnvironmentBadge from "@/components/system/EnvironmentBadge";
 import WarehousePendingGlobalAlert from "@/components/WarehousePendingGlobalAlert";
@@ -197,16 +198,38 @@ function PageLoader() {
 
 function AppShell({ children }: { children: ReactNode }) {
   const { toggleLang, lang } = useLanguage();
+  const { pathname } = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const title = workspaceTitle(pathname);
+
+  useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 1024px)");
+    const closeOnDesktop = () => { if (desktop.matches) setMenuOpen(false); };
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, []);
 
   return (
     <div data-be-app-shell="true" className={`flex h-screen w-full overflow-hidden bg-[#061524] ${GLOBAL_FONT}`}>
       <Sidebar />
       <div data-be-workspace="true" className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="z-50 flex h-14 w-full shrink-0 items-center justify-end border-b border-[#1a3a5c] bg-[#0a1628] px-6 shadow-md">
+        <header className="be-workspace-bar">
+          <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+            <SheetTrigger asChild>
+              <button type="button" className="be-workspace-menu" aria-label={lang === "my" ? "လုပ်ငန်း မီနူး" : "Open navigation"}>
+                <Menu size={20} aria-hidden="true" />
+              </button>
+            </SheetTrigger>
+            <SheetContent side="left" className="be-navigation-drawer" aria-describedby={undefined}>
+              <SheetTitle className="sr-only">{lang === "my" ? "လုပ်ငန်း မီနူး" : "Enterprise navigation"}</SheetTitle>
+              <Sidebar onNavigate={() => setMenuOpen(false)} />
+            </SheetContent>
+          </Sheet>
+          {title && <span className="be-workspace-title">{title}</span>}
           <button
             type="button"
             onClick={toggleLang}
-            className="flex cursor-pointer items-center gap-2 rounded-lg border border-[#1a3a5c] bg-[#1a3a5c] px-4 py-1.5 text-[12px] font-bold tracking-wider text-[#f6b84b] shadow-sm transition-colors hover:border-[#f6b84b] hover:bg-[#0f243b]"
+            className="be-workspace-language"
           >
             <Globe size={14} />
             <span>{lang === "en" ? "မြန်မာ" : "English"}</span>
@@ -214,8 +237,8 @@ function AppShell({ children }: { children: ReactNode }) {
         </header>
         <WarehousePendingGlobalAlert />
         <main data-be-main="true" className="custom-scrollbar relative flex-1 overflow-auto">
-          <div data-scroll-screen-title aria-hidden="true"><span /></div>
-          <div data-be-content="true" className="h-full min-w-0 p-4 md:p-6">
+          {!title && <div data-scroll-screen-title aria-hidden="true"><span /></div>}
+          <div data-be-content="true" className="min-h-full min-w-0 p-4 md:p-6">
             {children}
           </div>
         </main>

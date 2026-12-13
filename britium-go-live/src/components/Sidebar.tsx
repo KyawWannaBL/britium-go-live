@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
   Activity,
@@ -53,7 +53,6 @@ const SIDEBAR_COLLAPSED_STORAGE_KEY = "be_sidebar_collapsed_v1";
 
 function initialSidebarCollapsed(): boolean {
   if (typeof window === "undefined") return false;
-  if (window.innerWidth < 1024) return true;
   try {
     return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === "1";
   } catch {
@@ -197,24 +196,31 @@ function isRouteActive(pathname: string, path: string) {
   return pathname === path || pathname.startsWith(`${path}/`);
 }
 
-export default function Sidebar() {
+export function workspaceTitle(pathname: string) {
+  const links = NAV_GROUPS.flatMap((group) => group.links);
+  return (links.find((link) => link.path === pathname) ??
+    links.find((link) => isRouteActive(pathname, link.path)))?.name ?? "";
+}
+
+export default function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { profile } = useAuth();
-  const [collapsed,setCollapsed]=useState(initialSidebarCollapsed);
+  const [desktopCollapsed, setCollapsed] = useState(initialSidebarCollapsed);
+  const groupId = useId();
+  const inDrawer = Boolean(onNavigate);
+  const collapsed = !inDrawer && desktopCollapsed;
   const [screenSearch, setScreenSearch] = useState("");
 
   useEffect(()=>{
+    if (inDrawer) return;
     try {
-      window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY,collapsed?"1":"0");
+      window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY,desktopCollapsed?"1":"0");
     } catch {
       // Storage can be unavailable in hardened/private browser contexts.
     }
-  },[collapsed]);
-  useEffect(() => {
-    if (window.innerWidth < 1024) setCollapsed(true);
-    setScreenSearch("");
-  }, [location.pathname]);
+  }, [desktopCollapsed, inDrawer]);
+  useEffect(() => { setScreenSearch(""); }, [location.pathname]);
   const role = profile?.role;
   const searchTerms = collapsed ? [] : screenSearch.trim().toLowerCase().split(/[\s-]+/).filter(Boolean);
   const visibleGroups = NAV_GROUPS.map((group) => ({
@@ -227,12 +233,14 @@ export default function Sidebar() {
 
   async function signOut() {
     await supabase.auth.signOut();
+    onNavigate?.();
     navigate("/", { replace: true });
   }
 
   return (
     <aside
       data-be-sidebar="true"
+      data-be-sidebar-mode={inDrawer ? "drawer" : "desktop"}
       aria-label="Enterprise navigation"
       data-be-sidebar-collapsed={collapsed?"true":"false"}
       style={{
@@ -258,7 +266,7 @@ export default function Sidebar() {
               </p>
             </div>
           )}
-          {!collapsed ? (
+          {!collapsed && !inDrawer ? (
             <button
               type="button"
               onClick={()=>setCollapsed(true)}
@@ -290,13 +298,13 @@ export default function Sidebar() {
         </label>}
       </div>
 
-      <nav aria-label="Authorized screens" className={`custom-scrollbar flex-1 overflow-y-auto pb-24 ${collapsed?"space-y-3 p-2":"space-y-4 p-3"}`}>
+      <nav aria-label="Authorized screens" className={`custom-scrollbar flex-1 overflow-y-auto ${collapsed?"space-y-3 p-2":"space-y-4 p-3"}`}>
         {visibleGroups.length === 0 && searchTerms.length > 0 && <p role="status" className="px-2 pt-3 text-xs text-slate-300">No screens match your search.</p>}
         {visibleGroups.map((group) => (
-          <section key={group.title} aria-labelledby={`nav-${group.title.replaceAll(" ", "-").toLowerCase()}`}>
+          <section key={group.title} aria-labelledby={`${groupId}-${group.title.replaceAll(" ", "-").toLowerCase()}`}>
             {!collapsed ? (
               <div
-                id={`nav-${group.title.replaceAll(" ", "-").toLowerCase()}`}
+                id={`${groupId}-${group.title.replaceAll(" ", "-").toLowerCase()}`}
                 className="mb-2 px-3 text-[10px] font-black uppercase tracking-widest text-[#89a8c0]"
               >
                 {group.title}
@@ -313,8 +321,8 @@ export default function Sidebar() {
                   <Link
                     key={link.path}
                     to={link.path}
+                    onClick={onNavigate}
                     data-be-nav-path={link.path}
-                    aria-current={active ? "page" : undefined}
                     aria-current={active ? "page" : undefined}
                     aria-label={collapsed?link.name:undefined}
                     title={collapsed?link.name:undefined}
