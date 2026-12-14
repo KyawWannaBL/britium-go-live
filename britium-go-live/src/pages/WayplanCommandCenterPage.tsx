@@ -200,6 +200,17 @@ export default function WayplanCommandCenterPage() {
   const allVisibleSelected = filteredEligibleRows.length > 0 && filteredSelectedRows.length === filteredEligibleRows.length;
   const canEditCreatedWayplan = activeWayplan?.wayplan_status === "CREATED";
   const removeCount = Object.values(revisionRemoveSelected).filter(Boolean).length;
+  const revisionSourceId = text(revisionSource?.wayplan_id);
+  // Navigate only after React has mounted the editor, not while the snapshot RPC is pending.
+  useEffect(() => {
+    if (!revisionSourceId) return;
+    const frame = requestAnimationFrame(() => {
+      const section = document.getElementById("wayplan-planning");
+      section?.focus({ preventScroll: true });
+      section?.scrollIntoView({ block: "start", behavior: "auto" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [revisionSourceId]);
 
   const manifestStops = useMemo(() => {
     const stops = activeWayplan?.stops;
@@ -649,7 +660,7 @@ export default function WayplanCommandCenterPage() {
             <div className="be-wayplan-actions be-tab-strip" style={{ display: "flex", gap: 8 }}>
               <button onClick={loadAll} disabled={loading} style={btn("plain")}><RefreshCw size={16} /> Refresh</button>
               <button onClick={printManifest} style={btn("gold")}><Printer size={16} /> Print Manifest</button>
-              <button onClick={dispatchWayplan} disabled={loading || !activeWayplan || activeWayplan.wayplan_status === "CANCELLED"} style={btn("green")}><Send size={16} /> Dispatch Wayplan</button>
+              <button onClick={dispatchWayplan} disabled={loading || !activeWayplan || activeWayplan.wayplan_status === "CANCELLED" || Boolean(revisionSource)} style={btn("green")}><Send size={16} /> Dispatch Wayplan</button>
             </div>
           </div>
           <nav className="be-wayplan-shortcuts" aria-label="Wayplan workflow">
@@ -766,7 +777,7 @@ export default function WayplanCommandCenterPage() {
             <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
               <div>
                 <div style={{ color: C.gold, fontWeight: 900 }}>CREATED Wayplan Membership Editor</div>
-                <div style={{ color: C.sub, fontSize: 12, marginTop: 4 }}>Editing {revisionSource.wayplan_id}. Add selected filtered READY ways below, or check current ways here and remove them. No change reaches Production data until the replacement saves transactionally.</div>
+                <div style={{ color: C.sub, fontSize: 12, marginTop: 4 }}>Editing {revisionSource.wayplan_id}. Add selected filtered READY ways from the Ready queue, or check current ways here and remove them. No change reaches Production data until the replacement saves transactionally.</div>
               </div>
               <button data-wayplan-cancel-edit-v87="true" style={btn("plain")} onClick={cancelRevision}>Cancel Edit / Back</button>
             </div>
@@ -836,6 +847,7 @@ export default function WayplanCommandCenterPage() {
                 <button onClick={beginRevision} disabled={loading || !canEditCreatedWayplan || branchManager || Boolean(revisionSource)} style={{ ...btn("blue"), opacity: canEditCreatedWayplan ? 1 : 0.45 }}>Edit CREATED Wayplan</button>
                 {revisionSource ? <div data-wayplan-revision-actions-v47="true" style={{ display: "grid", gap: 8, border: `1px solid ${C.gold}`, borderRadius: 12, padding: 10, background: "rgba(246,184,75,0.08)" }}>
                   <div style={{ color: C.gold, fontWeight: 900, fontSize: 12 }}>Editing {revisionSource.wayplan_id} · {revisionRows.length} current/revised ways</div>
+                  <button type="button" style={btn("blue")} onClick={() => { const section = document.getElementById("wayplan-planning"); section?.focus({ preventScroll: true }); section?.scrollIntoView({ block: "start" }); }}>Open revision editor</button>
                   <button style={btn("gold")} disabled={!filteredSelectedRows.length} onClick={addSelectedToRevision}>Add Selected ({filteredSelectedRows.length})</button>
                   <button style={btn("red")} disabled={!removeCount} onClick={removeSelectedFromRevision}>Remove Selected ({removeCount})</button>
                   <button data-wayplan-cancel-edit-v87="true" onClick={cancelRevision} disabled={loading} style={btn("plain")}>Cancel Edit / Back</button>
