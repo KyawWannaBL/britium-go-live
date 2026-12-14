@@ -3,13 +3,13 @@ import { PublicLink as Link } from "../navigation";
 import { PageHeading } from "../components/SiteLayout";
 import { PRIVACY_EMAIL, SUPPORT_PHONE, SUPPORT_TEL } from "../public-site";
 import { useLanguage } from "../language";
+import GooglePrivacyGuidance from "../components/GooglePrivacyGuidance";
 
 type Section = { id: string; title: string; body: string };
 
 const privacy: Section[] = [
   { id: "operator", title: "Who operates Britium Express", body: "Britium Ventures Company Limited operates the Britium Express website, Enterprise Portal, Rider and Merchant applications. This policy covers the information used in those services." },
   { id: "information", title: "Information we process", body: "Depending on your role and service, we process account names, contact details, identifiers and roles; sender and recipient names, phone numbers and addresses; shipment references, pickup and delivery locations, parcel details and evidence; operational status and support records; cash-on-delivery and settlement information; and technical information used to operate and secure the services." },
-  { id: "google", title: "Sign in with Google", body: "If you choose Google sign-in, our authentication provider uses the Google account identifier and email address to verify your identity and link your sign-in to the appropriate Britium Express account. Google may also return basic profile information such as your name and profile image. We use it for account identification and sign-in. Our authentication provider stores the account identifier and email with the linked account, and your browser stores the active session. Access is limited to authorized personnel and providers supporting authentication and account security." },
   { id: "uses", title: "How we use information", body: "We use information to authenticate users, register and deliver parcels, coordinate routes and staff, verify pickup and delivery, support customers, reconcile payments, resolve disputes, maintain operational records and protect the services." },
   { id: "devices", title: "Device access and browser storage", body: "The applications may request camera, file, location or notification access for features such as parcel proof, shipment files, navigation and alerts. Your browser or device may store sign-in and application information to keep sessions and features working. The public website’s support tools prepare text for you to copy or send through your own email or phone." },
   { id: "sharing", title: "Sharing and security", body: "Authorized personnel and providers supporting hosting, authentication, storage, mapping, delivery and notifications may access the information needed for their work. Infrastructure providers may process information outside Myanmar. We use authentication and access controls to protect operational information." },
@@ -43,6 +43,7 @@ export default function Legal({ kind }: { kind: "privacy" | "terms" }) {
             <span className="eyebrow">{t("ON THIS PAGE")}</span>
             <nav aria-label={t("Document contents")}>
               {sections.map(section => <a href={"#" + section.id} key={section.id}>{t(section.title)}</a>)}
+              {isPrivacy && <a href="#google">{t("Sign in with Google")}</a>}
             </nav>
           </aside>
           <article className="legal-document">
@@ -52,6 +53,7 @@ export default function Legal({ kind }: { kind: "privacy" | "terms" }) {
                 <p>{t(section.body)}</p>
               </section>
             ))}
+            <GooglePrivacyGuidance kind={kind} />
             <section>
               <h2>{t("Contact & Support")}</h2>
               <p>{t("Britium Ventures Company Limited")} · <a href={SUPPORT_TEL}>{SUPPORT_PHONE}</a> · <a href={"mailto:" + PRIVACY_EMAIL}>{PRIVACY_EMAIL}</a></p>

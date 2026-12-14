@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ArrowRight, Check, Copy, FileText, Phone, ShieldCheck } from "lucide-react";
 import { PublicLink as Link } from "../navigation";
 import { PageHeading } from "../components/SiteLayout";
+import GooglePrivacyGuidance from "../components/GooglePrivacyGuidance";
 import { buildDeletionRequest, deletionScopes, PRIVACY_EMAIL, type DeletionScope, SUPPORT_PHONE, SUPPORT_TEL } from "../public-site";
 export default function DataDeletion() {
   const {
@@ -25,5 +26,5 @@ export default function DataDeletion() {
             setScope(event.target.value as DeletionScope);
             setStatus("");
           }}>{Object.entries(deletionScopes).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}</select><label htmlFor="deletion-text">{t("Your prepared request")}</label><textarea id="deletion-text" value={request} readOnly rows={13} /><button type="button" className="copy-request" onClick={copyRequest}><Copy size={16} />{t("Copy request text")}</button><p className="status-line" role="status">{t(status)}</p><div className="helper-boundary"><Check size={15} /><span>{t("Not sent. No information is stored by this helper.")}</span></div><a href={SUPPORT_TEL} className="button button-dark">{"" + t("Call") + " "}{SUPPORT_PHONE}<Phone size={16} /></a></aside>
-    </div></section></>;
+    </div></section><section className="section"><div className="container"><GooglePrivacyGuidance kind="deletion" /></div></section></>;
 }
