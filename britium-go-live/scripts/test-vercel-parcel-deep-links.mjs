@@ -8,12 +8,12 @@ const html=fs.readFileSync(path.join(root,"index.html"),"utf8");
 const js=html.match(/<script>\s*([\s\S]*?)<\/script>/)?.[1];
 assert.ok(js,"Found initial deep-link normalizer script");
 for(const route of ["/parcel-control","/parcel-follow-up","/admin-hr"]){
- assert.ok(vercel.rewrites.some(x=>x.source===route&&x.destination==="/index.html"),route+" rewrite must reach the SPA");
+ assert.ok(vercel.rewrites.some(x=>x.source===route&&x.destination==="/enterprise.html"),route+" rewrite must reach the SPA");
  for(const pathname of [route,route+"/"]){
   let redirected="";
   const win={location:{pathname,search:"?source=manual",hash:""},history:{replaceState:(_a,_b,url)=>{redirected=url;}}};
   vm.runInNewContext(js,{window:win});
-  assert.equal(redirected,"/?source=manual#"+route,route+" must resolve to HashRouter route");
+  assert.equal(redirected,"/enterprise-portal?source=manual#"+route,route+" must resolve to HashRouter route");
  }
 }
 for(const pathName of ["/reset-password","/supabase/auth/v1/token","/map-tiles/street/1/2/3.png"]){

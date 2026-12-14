@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <link rel="icon" href="/favicon.ico">
+    <!-- website-metadata -->
+    <script>
+      // Old portal bookmarks and Supabase return links may still arrive at /.
+      // Preserve their query and fragment while loading the original application.
+      (function () {
+        if (location.pathname !== "/" && location.pathname !== "/index.html") return;
+        var query = new URLSearchParams(location.search);
+        var fragment = new URLSearchParams(location.hash.slice(1));
+        var routedHash = location.hash.startsWith("#/");
+        var authReturn = ["access_token", "refresh_token", "error_description", "error_code", "token_hash"].some(function (key) {
+          return query.has(key) || fragment.has(key);
+        }) || query.has("code") || fragment.has("type");
+        if (routedHash || authReturn || query.has("be_latest")) {
+          document.documentElement.setAttribute("data-enterprise-redirect", "");
+          location.replace("/enterprise-portal" + location.search + location.hash);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="website-root"><!-- website-content --></div>
+    <script type="module" src="/src/website/main.tsx"></script>
+  </body>
+</html>

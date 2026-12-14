@@ -10,7 +10,7 @@ const rewrites = Array.isArray(config.rewrites) ? config.rewrites : [];
 const proxyIndex = rewrites.findIndex(
   (rule) => rule.source === "/supabase/:path*"
 );
-const spaIndex = rewrites.findIndex((rule) => rule.destination === "/index.html");
+const spaIndex = rewrites.findIndex((rule) => rule.source.startsWith("/((?!") && rule.destination === "/enterprise.html");
 
 assert.notEqual(proxyIndex, -1, "Supabase proxy rewrite is missing");
 assert.notEqual(spaIndex, -1, "SPA fallback rewrite is missing");

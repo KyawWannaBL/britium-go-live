@@ -7,7 +7,8 @@
       name="description"
       content="Britium Express enterprise dispatch and rider operations portal"
     />
-    <title>Britium Express</title>
+    <title>Britium Express Enterprise Portal</title>
+    <meta name="robots" content="noindex">
     
     <!-- Google Fonts implementation for Poppins -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -20,11 +21,12 @@
     <script>
       (function () {
         var supported = ["/parcel-control", "/parcel-follow-up", "/admin-hr"];
+        var portal = window.location.hostname === "localhost" || window.location.protocol === "capacitor:" ? "/" : "/enterprise-portal";
         var path = (window.location.pathname.endsWith("/") && window.location.pathname !== "/" ? window.location.pathname.slice(0, -1) : window.location.pathname);
         if (path === "/merchant-accounts" && !window.location.hash) {
-          window.history.replaceState(null, "", "/#" + path + window.location.search);
+          window.history.replaceState(null, "", portal + "#" + path + window.location.search);
         } else if (supported.indexOf(path) !== -1 && !window.location.hash) {
-          window.history.replaceState(null, "", "/" + window.location.search + "#" + path);
+          window.history.replaceState(null, "", portal + window.location.search + "#" + path);
         }
       })();
     </script>

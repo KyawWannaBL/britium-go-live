@@ -1,13 +1,30 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npm run build:web",
   "rewrites": [
     {
       "source": "/privacy-policy",
       "destination": "/privacy-policy.html"
     },
     {
-      "source": "/privacy-policy.html",
-      "destination": "/privacy-policy.html"
+      "source": "/terms-of-service",
+      "destination": "/terms-of-service.html"
+    },
+    {
+      "source": "/about",
+      "destination": "/about.html"
+    },
+    {
+      "source": "/contact",
+      "destination": "/contact.html"
+    },
+    {
+      "source": "/data-deletion",
+      "destination": "/data-deletion.html"
+    },
+    {
+      "source": "/enterprise-portal",
+      "destination": "/enterprise.html"
     },
     {
       "source": "/map-tiles-v158/normal/:z/:x/:y.png",
@@ -63,46 +80,55 @@
     },
     {
       "source": "/login",
-      "destination": "/index.html"
+      "destination": "/enterprise.html"
     },
     {
       "source": "/signup",
-      "destination": "/index.html"
+      "destination": "/enterprise.html"
     },
     {
       "source": "/forgot-password",
-      "destination": "/index.html"
+      "destination": "/enterprise.html"
     },
     {
       "source": "/reset-password",
-      "destination": "/index.html"
+      "destination": "/enterprise.html"
     },
     {
       "source": "/must-change-password",
-      "destination": "/index.html"
+      "destination": "/enterprise.html"
     },
     {
       "source": "/rider-dashboard",
-      "destination": "/index.html"
+      "destination": "/enterprise.html"
     },
     {
       "source": "/parcel-control",
-      "destination": "/index.html"
+      "destination": "/enterprise.html"
     },
     {
       "source": "/parcel-follow-up",
-      "destination": "/index.html"
+      "destination": "/enterprise.html"
     },
     {
       "source": "/admin-hr",
-      "destination": "/index.html"
+      "destination": "/enterprise.html"
     },
     {
-      "source": "/((?!api/).*)",
-      "destination": "/index.html"
+      "source": "/((?!api/|assets/|website-media/).+)",
+      "destination": "/enterprise.html"
     }
   ],
   "headers": [
+    {
+      "source": "/enterprise-portal",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store, max-age=0, must-revalidate"
+        }
+      ]
+    },
     {
       "source": "/merchant",
       "headers": [

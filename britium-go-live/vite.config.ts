@@ -2,6 +2,8 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "node:path";
 
+const buildPublicWebsite = process.env.BRITIUM_PUBLIC_SITE === "1";
+
 export default defineConfig({
   plugins: [
     react(),
@@ -17,7 +19,11 @@ export default defineConfig({
     target: "chrome87",
     cssTarget: "chrome80",
     rollupOptions: {
-      input: { enterprise: path.resolve(__dirname, "index.html"), merchant: path.resolve(__dirname, "merchant.html") },
+      input: {
+        enterprise: path.resolve(__dirname, "index.html"),
+        merchant: path.resolve(__dirname, "merchant.html"),
+        ...(buildPublicWebsite ? { website: path.resolve(__dirname, "website.html") } : {}),
+      },
       output: {
         manualChunks(id) {
           if (!id.includes("node_modules")) return undefined;
