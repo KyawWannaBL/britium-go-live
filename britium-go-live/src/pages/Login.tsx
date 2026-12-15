@@ -295,8 +295,10 @@ export default function Login() {
   }
 
   useEffect(() => {
+    const googleCallback = new URLSearchParams(window.location.search).get("oauth") === "google";
+    const resumeAuth = loc?.state?.resumeAuth === true;
     if (!GOOGLE_WEB_ENABLED || googleReturnHandled.current || auth.loading ||
-        new URLSearchParams(window.location.search).get("oauth") !== "google") return;
+        (!googleCallback && !resumeAuth)) return;
     googleReturnHandled.current = true;
     const url = new URL(window.location.href);
     url.searchParams.delete("oauth");
@@ -319,7 +321,7 @@ export default function Login() {
         setErrorMsg(e?.message || t("Account access denied.", "အကောင့်ဝင်ခွင့် မရှိပါ။"));
       } finally { setLoading(false); }
     })();
-  }, [auth.loading, auth.session, auth.profile]);
+  }, [auth.loading, auth.session, auth.profile, loc?.state?.resumeAuth]);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
