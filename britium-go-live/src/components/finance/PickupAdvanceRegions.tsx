@@ -48,7 +48,7 @@ export default function PickupAdvanceRegions({ onSaved }: { onSaved: () => void 
       onToggle={event => { if (event.currentTarget.open && !regions && !busy) void request(); }}>
       <summary className="cursor-pointer font-bold text-white">Pickup advance regions</summary>
       <p className="mt-2 text-sm text-slate-300">
-        Applies to confirmed pickups handled directly by Britium, with an item price below the regional limit.
+        Applies to confirmed pickups handled directly by Britium, within the item-price limit shown below.
         Royal Express and other carriers settle after delivery.
       </p>
       {busy && !regions && <p role="status" className="mt-2 text-sm">Loading regional settings…</p>}
@@ -66,7 +66,7 @@ export default function PickupAdvanceRegions({ onSaved }: { onSaved: () => void 
             <li key={region.region_code} className="rounded-lg border border-slate-700 p-3">
               <div className="font-semibold">{names[region.region_code]}</div>
               <div className="text-xs text-slate-300">
-                Item price below {Number(region.item_price_limit).toLocaleString("en-US")} MMK
+                Item price {region.region_code === "YANGON" ? "up to" : "below"} {Number(region.item_price_limit).toLocaleString("en-US")} MMK
               </div>
               {region.region_code === "YANGON" ? (
                 <p className="mt-2 text-sm">{region.enabled ? "Enabled" : "Disabled"}</p>
@@ -85,3 +85,4 @@ export default function PickupAdvanceRegions({ onSaved }: { onSaved: () => void 
     </details>
   );
 }
+
