@@ -241,3 +241,68 @@ button.merchant-link:not(:disabled):hover, a.merchant-link:hover { text-decorati
   .merchant-header > :last-child { flex: 0 1 auto; }
   .merchant-panel { box-shadow: none; }
 }
+
+
+.merchant-settlement {
+  min-width: 0;
+}
+
+.merchant-settlement .merchant-settlement-hero {
+  padding: clamp(16px, 2.4vw, 26px);
+  border-color: #e5a92365;
+  background: #091934;
+}
+
+.merchant-settlement-balance {
+  display: grid;
+  gap: 3px;
+  min-width: min(100%, 12rem);
+  padding: 10px 14px;
+  border: 1px solid #e5a92355;
+  border-radius: 12px;
+  background: #0b1e3d;
+  color: #f8d286;
+}
+
+.merchant-settlement-balance span { font-size: .78rem; }
+.merchant-settlement-balance strong { font-size: 1.3rem; overflow-wrap: anywhere; }
+.merchant-settlement-nav { display: flex; flex-wrap: wrap; gap: 8px; }
+.merchant-settlement-nav button[aria-pressed="true"] {
+  background: #f4bd52;
+  border-color: #f4bd52;
+  color: #121b29;
+}
+.merchant-settlement-refresh { margin-inline-start: auto; }
+.merchant-settlement-grid { display: grid; gap: 14px; align-items: start; }
+.merchant-settlement-filters { display: grid; gap: 10px; align-items: end; }
+.merchant-settlement-filters .merchant-filter-field { min-width: 0; }
+.merchant-settlement-selection > dl { font-size: .86rem; }
+.merchant-settlement-state {
+  display: inline-block;
+  border: 1px solid #e5a92355;
+  background: #f4bd5215;
+  color: #ffdd9b;
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: .74rem;
+  font-weight: 650;
+}
+.merchant-settlement-state[data-state="READY_TO_SETTLE"] {
+  border-color: #34d39965;
+  color: #9feac4;
+  background: #10b98118;
+}
+.merchant-settlement .merchant-table thead th {
+  background: #f4bd52;
+  color: #121b29;
+}
+@media (min-width: 640px) {
+  .merchant-settlement-filters { grid-template-columns: minmax(12rem, 2fr) repeat(2,minmax(7rem,1fr)) auto; }
+}
+@media (min-width: 1180px) {
+  .merchant-settlement-grid { grid-template-columns: minmax(0, 1fr) minmax(15rem, 22rem); }
+}
+@media print {
+  .merchant-settlement .merchant-settlement-hero { color: #081629; background: white; }
+  .merchant-settlement-nav { display: none; }
+}
