@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { QRCodeSVG } from "qrcode.react";
 import { MerchantShipmentHistory, MerchantStatementHistory, MerchantStatus } from "./MerchantReports";
 import { merchantReport } from "./merchantReportApi";
+import { MerchantDailyActivities } from "./DailyMerchantParcelActivity";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { merchantLabel } from "./merchantPortalLanguage";
@@ -19,6 +20,7 @@ const tabs = [
   { key: "overview", title: "Overview", icon: LayoutDashboard },
   { key: "pickups", title: "Pickups", icon: Truck },
   { key: "shipments", title: "Shipments", icon: Package },
+  { key: "daily-activity", title: "Daily parcel activity", icon: Package },
   { key: "photos", title: "Parcel Photos", icon: Camera },
   { key: "tracking", title: "Tracking & waybills", icon: Barcode },
   { key: "pending", title: "Pending settlements", icon: Wallet },
@@ -477,6 +479,8 @@ export default function MerchantPortalPage() {
         <div hidden={active !== "shipments"}>
           <MerchantShipmentHistory label={label} onOpen={id => void findShipment(id)} revision={refreshRevision} enabled={active === "shipments"} />
         </div>
+
+        {active === "daily-activity" && <MerchantDailyActivities label={label} revision={refreshRevision} />}
 
         {active === "photos" && <ParcelPhotoGallery scope="merchant" initialReference={photoReference} translate={label} />}
 
