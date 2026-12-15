@@ -1034,6 +1034,19 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
   const type = row.amount_entry_type as AmountType;
   const route = useMemo(()=>routeForRow(row,tariffOptions),[row.township,row.delivery_address,row.item_price,row.service_provider_code,row.sourceWard,row.sourcePostalCode,tariffOptions]);
   const stationReady = handoffStationReady(row,route);
+  const autoDeliveryFee = c.registration_published_base_mmk
+    ?? (route.stationRequired ? automaticDeliveryCharge(row, tariffOptions) : null);
+  const deliveryFeeInput = (
+    <Field label="ပို့ဆောင်ခ / Delivery Fee (MMK)">
+      <BufferedDataEntryInput commitDelayMs={500} type="number" className={inputClass}
+        value={row.delivery_charges}
+        placeholder={autoDeliveryFee == null ? "Auto / အလိုအလျောက်" : String(autoDeliveryFee)}
+        onCommit={(value)=>updateRow(index,{delivery_charges:value===""?"":Number(value)})}/>
+      {!route.stationRequired && <span className="mt-1 block text-[10px] text-[#8db4ce]">
+        အတည်ပြုနှုန်းထား သုံးရန် ကွက်လပ်ထားပါ။ ကုန်သည်သတ်မှတ် ပို့ဆောင်ခ ရှိပါက ထည့်ပါ။
+      </span>}
+    </Field>
+  );
   const tierRule = tierAccess?.tier_rules?.[row.customer_tier] || {};
   const [photoPreviewOpen, setPhotoPreviewOpen] = useState(false);
   const [photoZoom, setPhotoZoom] = useState(1);
@@ -1139,7 +1152,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
                                 <Field label="Weight (kg)"><BufferedDataEntryInput commitDelayMs={500} type="number" step="0.01" className={inputClass} value={row.weight_kg} onCommit={(value)=>updateRow(index,{weight_kg:value===""?"":Number(value)})}/></Field>
                                 {!isExact(type)&&type!=="DELIVERY_CHARGE_ONLY"?<Field label="Item Price"><BufferedDataEntryInput commitDelayMs={500} type="number" className={inputClass} value={row.item_price} onCommit={(value)=>updateRow(index,{item_price:value===""?"":Number(value)})}/></Field>:<div/>}
                               </div>
-                              {!isExact(type)?<Field label="Deli Fee (OS)"><BufferedDataEntryInput commitDelayMs={500} type="number" className={inputClass} value={row.delivery_charges} placeholder={String(row.calculation?.registration_published_base_mmk??(route.stationRequired?automaticDeliveryCharge(row,tariffOptions):null)??"Auto from published tariff")} onCommit={(value)=>updateRow(index,{delivery_charges:value===""?"":Number(value)})}/></Field>:null}
+                              {!isExact(type)?deliveryFeeInput:null}
                               {isExact(type)?<Field label="Final COD to Collect"><BufferedDataEntryInput commitDelayMs={500} type="number" className={inputClass} value={row.merchant_stated_total_amount} onCommit={(value)=>updateRow(index,{merchant_stated_total_amount:value===""?"":Number(value)})}/></Field>:null}
                               <Field label="Remarks"><BufferedDataEntryInput multiline rows={2} className={inputClass} value={row.remarks} onCommit={(value)=>updateRow(index,{remarks:value})}/></Field>
                               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -1344,9 +1357,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
                 }}/>
               </Field>:null}
 
-              {!isExact(type) ? <Field label="ကုန်သည်သတ်မှတ် ပို့ဆောင်ခ / Deli Fee (OS)">
-                <BufferedDataEntryInput commitDelayMs={500} type="number" className={inputClass} value={row.delivery_charges} placeholder={String(row.calculation?.registration_published_base_mmk??(route.stationRequired?automaticDeliveryCharge(row,tariffOptions):null)??"Auto from published tariff")} onCommit={(value)=>updateRow(index,{delivery_charges:value===""?"":Number(value)})}/>
-              </Field>:null}
+              {!isExact(type) ? deliveryFeeInput : null}
 
               {isExact(type) ? <div className="sm:col-span-2"><Field label="အတိအကျ / Final COD to Collect">
                 <BufferedDataEntryInput commitDelayMs={500} type="number" className={inputClass} value={row.merchant_stated_total_amount} onCommit={(value)=>updateRow(index,{merchant_stated_total_amount:value===""?"":Number(value)})}/>
