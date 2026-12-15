@@ -203,6 +203,11 @@ export default function MerchantPortalPage() {
     setNotice("");
   }
 
+  function openParcelPhotos(way: string) {
+    setPhotoReference(way);
+    navigate("photos");
+  }
+
   async function run(action: () => Promise<void>) {
     if (actionLock.current) return;
     actionLock.current = true;
@@ -484,11 +489,11 @@ export default function MerchantPortalPage() {
         </div>
 
         {active === "operations-notifications" &&
-          <MerchantOperationNotifications label={label} onOpenWay={way => void findShipment(way)} />}
+          <MerchantOperationNotifications label={label} onOpenWay={way => void findShipment(way)} onOpenPhotos={openParcelPhotos} />}
 
-        {active === "daily-activity" && <MerchantDailyActivities label={label} revision={refreshRevision} />}
+        {active === "daily-activity" && <MerchantDailyActivities label={label} revision={refreshRevision} onOpenPhotos={openParcelPhotos} />}
 
-        {active === "photos" && <ParcelPhotoGallery scope="merchant" initialReference={photoReference} translate={label} />}
+        {active === "photos" && <ParcelPhotoGallery key={photoReference} scope="merchant" initialReference={photoReference} translate={label} />}
 
         {active === "tracking" && <>
           <section className={`${panel} print:hidden`}><h2 className="text-lg font-bold">{label("Track a shipment")}</h2>
@@ -500,10 +505,7 @@ export default function MerchantPortalPage() {
           </section>
           {tracked && <section className={`${panel} space-y-4`}>
             <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-semibold merchant-muted">Britium Express · {snapshot.merchant_name}</p><h2 className="text-xl font-bold">{tracked.delivery_way_id}</h2></div>
-              <button className={`${button} print:hidden`} type="button" onClick={() => {
-                setPhotoReference(String(tracked.delivery_way_id));
-                navigate("photos");
-              }}><Camera size={16}/>{label("View parcel photos")}</button>
+              <button className={`${button} print:hidden`} type="button" onClick={() => openParcelPhotos(String(tracked.delivery_way_id))}><Camera size={16}/>{label("View parcel photos")}</button>
               <button className={`${button} print:hidden`} type="button" onClick={() => window.print()}>{label(tracked.waybill_published ? "Print waybill summary" : "Print shipment summary")}</button></div>
             <div className="grid items-start gap-4 sm:grid-cols-[auto_1fr]">
             <div className="merchant-qr"><QRCodeSVG value={String(tracked.delivery_way_id)} size={114} marginSize={2}

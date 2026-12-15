@@ -53,7 +53,11 @@ async function activityCall<T>(action: string, payload: Record<string, string | 
 
 const errorText = (error: unknown) => error instanceof Error ? error.message : "Unable to load parcel activity.";
 
-export function MerchantDailyActivities({ label, revision }: { label: (value: string) => string; revision: number }) {
+export function MerchantDailyActivities({ label, revision, onOpenPhotos }: {
+  label: (value: string) => string;
+  revision: number;
+  onOpenPhotos: (way: string) => void;
+}) {
   const [date, setDate] = useState(today);
   const [page, setPage] = useState(1);
   const [result, setResult] = useState<Report>();
@@ -181,6 +185,7 @@ export function MerchantDailyActivities({ label, revision }: { label: (value: st
       <div className="flex flex-wrap gap-2">
         <button type="button" className="merchant-button merchant-primary" disabled={sending} onClick={() => void answer("CONFIRMED")}>{label("Confirm exception")}</button>
         <button type="button" className="merchant-button" disabled={sending || !response.trim()} onClick={() => void answer("DISPUTED")}>{label("Dispute exception")}</button>
+        <button type="button" className="merchant-button" disabled={sending} onClick={() => onOpenPhotos(selected.delivery_way_id)}>{label("View parcel photos")}</button>
         <button type="button" className="merchant-button" disabled={sending} onClick={() => setSelected(undefined)}>{label("Cancel")}</button>
       </div>
     </div>}
@@ -349,9 +354,10 @@ export function CustomerServiceDailyActivity() {
 }
 
 type OperationAlert = Activity & { can_call: boolean; latest_reply?: string };
-export function MerchantOperationNotifications({ label, onOpenWay }: {
+export function MerchantOperationNotifications({ label, onOpenWay, onOpenPhotos }: {
   label: (value: string) => string;
   onOpenWay: (way: string) => void;
+  onOpenPhotos: (way: string) => void;
 }) {
   const [items, setItems] = useState<OperationAlert[]>();
   const [selected, setSelected] = useState<OperationAlert>();
@@ -457,6 +463,7 @@ export function MerchantOperationNotifications({ label, onOpenWay }: {
         <div className="flex flex-wrap gap-2">
           <button className="merchant-button" type="button" disabled={busy} onClick={() => open(item)}>{label("Reply or call")}</button>
           <button className="merchant-button" type="button" disabled={busy} onClick={() => onOpenWay(item.delivery_way_id)}>{label("Open Way")}</button>
+          <button className="merchant-button" type="button" disabled={busy} onClick={() => onOpenPhotos(item.delivery_way_id)}>{label("View parcel photos")}</button>
         </div>
       </li>)}
     </ul>
