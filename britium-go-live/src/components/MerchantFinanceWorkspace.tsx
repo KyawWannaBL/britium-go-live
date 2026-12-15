@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Download, RefreshCw, Search } from "lucide-react";
 import { merchantFinanceRequest } from "@/lib/merchantFinanceWorkspace";
 import { displayReportStatus, statementDate, statementMoney } from "@/pages/merchantReportModel";
 
@@ -21,6 +22,7 @@ type PendingParcel = {
   settlement_state: string;
   parcel_net: number | null;
   batch_number: string | null;
+  created_at: string | null;
 };
 type ReportPage<T> = { rows: T[]; has_more: boolean };
 
@@ -32,18 +34,18 @@ function inquiryWayIds(inquiry: Inquiry) {
   return inquiry.delivery_way_ids?.length ? inquiry.delivery_way_ids : [inquiry.delivery_way_id];
 }
 
-function useReport<T>(action: string, revision: number, offset: number, search = "", filter = "") {
+function useReport<T>(action: string, revision: number, offset: number, search = "", filter = "", fromDate = "", toDate = "") {
   const [state,setState] = useState<{ data?: ReportPage<T>; error?: string; loading: boolean }>({loading:true});
   useEffect(() => {
     const controller = new AbortController();
     setState({loading:true});
-    void merchantFinanceRequest<ReportPage<T>>(action,{offset,search,filter},controller.signal).then(data => {
+    void merchantFinanceRequest<ReportPage<T>>(action,{offset,search,filter,from_date:fromDate,to_date:toDate},controller.signal).then(data => {
       if (!controller.signal.aborted) setState({data,loading:false});
     }).catch(error => {
       if (!controller.signal.aborted) setState({error:error.message,loading:false});
     });
     return () => controller.abort();
-  },[action,revision,offset,search,filter]);
+  },[action,revision,offset,search,filter,fromDate,toDate]);
   return state;
 }
 
@@ -87,23 +89,70 @@ function MessageForm({ send, close, submitLabel, label, buttonClass, fieldClass 
   </form>;
 }
 
-export function MerchantPendingSettlement({ label, revision, openWay }: { label:Label; revision:number; openWay:(way:string)=>void }) {
+const pendingStages = [
+  ["all","All unsettled"], ["ready","Ready to settle"], ["cod","Waiting for COD"],
+  ["review","Under review"], ["payment","Awaiting payment"],
+] as const;
+
+export function MerchantPendingSettlement({ label, revision, openWay, onRefresh, onStatements, merchant, balance }: {
+  label:Label; revision:number; openWay:(way:string)=>void; onRefresh:()=>void; onStatements:()=>void;
+  merchant:string; balance:string;
+}) {
   const [offset,setOffset] = useState(0);
   const [historyOffset,setHistoryOffset] = useState(0);
   const [search,setSearch] = useState("");
-  const [query,setQuery] = useState("");
+  const [filters,setFilters] = useState({query:"",from:"",to:""});
+  const [from,setFrom] = useState("");
+  const [to,setTo] = useState("");
+  const [stage,setStage] = useState<typeof pendingStages[number][0]>("all");
+  const [view,setView] = useState<"parcels"|"messages">("parcels");
+  const [amounts,setAmounts] = useState<Record<string,number|null>>({});
+  const [exporting,setExporting] = useState(false);
+  const [exportError,setExportError] = useState("");
   const [version,setVersion] = useState(0);
   const [selected,setSelected] = useState<Set<string>>(() => new Set());
   const [messageWays,setMessageWays] = useState<string[]>([]);
   const [notice,setNotice] = useState("");
-  const pending = useReport<PendingParcel>("pending",revision,offset,query);
+  const pending = useReport<PendingParcel>("pending",revision,offset,filters.query,stage,filters.from,filters.to);
   const history = useReport<Inquiry>("messages",version+revision,historyOffset);
   const pageWays = pending.data?.rows.map(row=>row.delivery_way_id) ?? [];
   const selectedOnPage = pageWays.filter(way=>selected.has(way)).length;
   const pageChecked = pageWays.length > 0 && selectedOnPage === pageWays.length;
   const composing = messageWays.length > 0;
+  const selectedNet = [...selected].every(way=>amounts[way]!=null)
+    ? [...selected].reduce((total,way)=>total+Number(amounts[way]),0) : null;
+  const invalidDates = Boolean(from&&to&&from>to);
+
+  async function exportPage() {
+    const rows = pending.data?.rows;
+    if (exporting || !rows?.length) return;
+    setExporting(true);
+    setExportError("");
+    try {
+      const xlsx = await import("xlsx");
+      const worksheet = xlsx.utils.aoa_to_sheet([
+        ["Delivery Way ID","Registered date","Recipient","Township","Settlement status","Parcel net (MMK)","Batch"],
+        ...rows.map(row=>[row.delivery_way_id,row.created_at ? statementDate(row.created_at) : "",row.recipient_name,row.township,
+          displayReportStatus(row.settlement_state),row.parcel_net,row.batch_number]),
+      ]);
+      worksheet["!cols"] = [23,18,24,25,28,22,24].map(wch=>({wch}));
+      if (worksheet["!ref"]) worksheet["!autofilter"] = {ref:worksheet["!ref"]};
+      const book = xlsx.utils.book_new();
+      xlsx.utils.book_append_sheet(book,worksheet,"Pending settlements");
+      xlsx.writeFile(book,"Britium_Pending_Settlements.xlsx");
+    } catch {
+      setExportError(label("The settlement export could not be created."));
+    } finally {
+      setExporting(false);
+    }
+  }
 
   function toggleWays(ways: string[], checked: boolean) {
+    if (checked) {
+      const visibleAmounts = Object.fromEntries((pending.data?.rows ?? [])
+        .filter(row=>ways.includes(row.delivery_way_id)).map(row=>[row.delivery_way_id,row.parcel_net]));
+      setAmounts(current=>({...current,...visibleAmounts}));
+    }
     setSelected(current => {
       const next = new Set(current);
       for (const way of ways) {
@@ -118,21 +167,60 @@ export function MerchantPendingSettlement({ label, revision, openWay }: { label:
     setNotice("");
     setMessageWays(ways);
   }
-  return <div className="space-y-4">
-    <section className="merchant-panel space-y-3">
-      <h2 className="merchant-heading">{label("Pending settlements")}</h2>
-      <form className="flex flex-wrap gap-2" onSubmit={event=>{event.preventDefault();setOffset(0);setQuery(search.trim());}}>
-        <input className="merchant-field max-w-sm" aria-label={label("Search pending settlements")} value={search}
-          onChange={e=>setSearch(e.target.value)} placeholder={label("Way ID, recipient or batch")} maxLength={120}/>
-        <button className="merchant-button">{label("Search")}</button>
+  return <div className="merchant-settlement space-y-4">
+    <section className="merchant-panel merchant-settlement-hero">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 className="merchant-heading">{label("Pending settlements")}</h2>
+          <p className="merchant-muted mt-1 text-sm">{merchant}</p>
+        </div>
+        <div className="merchant-settlement-balance">
+          <span>{label("Britium owes you")}</span><strong>{balance}</strong>
+        </div>
+      </div>
+      <div className="merchant-settlement-nav mt-4" aria-label={label("Settlement views")}>
+        <button type="button" className="merchant-button" aria-pressed={view==="parcels"}
+          onClick={()=>setView("parcels")}>{label("Pending parcels")}</button>
+        <button type="button" className="merchant-button" aria-pressed={view==="messages"} disabled={composing}
+          onClick={()=>setView("messages")}>{label("Messages to Finance")}</button>
+        <button type="button" className="merchant-button" onClick={onStatements}>{label("COD & statements")}</button>
+        <button type="button" className="merchant-button merchant-settlement-refresh" onClick={onRefresh} disabled={pending.loading}>
+          <RefreshCw size={15} aria-hidden="true"/>{label("Refresh")}
+        </button>
+      </div>
+    </section>
+    {view==="parcels" && <div className="merchant-settlement-grid">
+    <section className="merchant-panel min-w-0 space-y-4">
+      <div className="merchant-settlement-nav" aria-label={label("Settlement status")}>
+        {pendingStages.map(([key,title])=><button key={key} type="button" className="merchant-button" aria-pressed={stage===key}
+          onClick={()=>{setStage(key);setOffset(0);}}>{label(title)}</button>)}
+      </div>
+      <form className="merchant-settlement-filters" onSubmit={event=>{
+        event.preventDefault();
+        if (invalidDates) return;
+        setOffset(0);
+        setFilters({query:search.trim(),from,to});
+      }}>
+        <label className="merchant-filter-field">{label("Search pending settlements")}
+          <input className="merchant-field" value={search} onChange={e=>setSearch(e.target.value)}
+            placeholder={label("Way ID, recipient or batch")} maxLength={120}/>
+        </label>
+        <label className="merchant-filter-field">{label("Registered from")}
+          <input className="merchant-field" type="date" max={to||undefined} value={from} onChange={e=>setFrom(e.target.value)}/>
+        </label>
+        <label className="merchant-filter-field">{label("Registered to")}
+          <input className="merchant-field" type="date" min={from||undefined} value={to} onChange={e=>setTo(e.target.value)}/>
+        </label>
+        <button className="merchant-button" disabled={invalidDates}><Search size={15} aria-hidden="true"/>{label("Search")}</button>
       </form>
-      {(pageWays.length>0||selected.size>0) && <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm" aria-live="polite">{label("Parcels selected")} {selected.size}/{selectionLimit}</span>
-        <button type="button" className="merchant-button merchant-primary" disabled={composing||selected.size===0}
-          onClick={()=>compose([...selected])}>{label("Message Finance about selected parcels")}</button>
-        <button type="button" className="merchant-button" disabled={composing||selected.size===0}
-          onClick={()=>setSelected(new Set())}>{label("Clear selection")}</button>
-      </div>}
+      {invalidDates && <p role="alert" className="merchant-error">{label("The end date must be on or after the start date.")}</p>}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="merchant-heading">{label("Pending parcels")}</h3>
+        <button type="button" className="merchant-button" onClick={()=>void exportPage()} disabled={exporting||!pageWays.length}>
+          <Download size={15} aria-hidden="true"/>{label(exporting?"Preparing Excel…":"Export this page")}
+        </button>
+      </div>
+      {exportError && <p role="alert" className="merchant-error">{exportError}</p>}
       {composing && <div className="merchant-inset rounded-lg p-3">
         <h3 className="font-semibold">{label("Message Finance")}</h3>
         <p className="mt-1 break-words text-sm">{messageWays.join(", ")}</p>
@@ -161,14 +249,32 @@ export function MerchantPendingSettlement({ label, revision, openWay }: { label:
               onChange={event=>toggleWays([row.delivery_way_id], event.target.checked)}/></td>
             <td><button type="button" className="merchant-link" onClick={()=>openWay(row.delivery_way_id)}>{row.delivery_way_id}</button></td>
             <td>{row.recipient_name||"—"}{row.township&&<span className="merchant-subline">{row.township}</span>}</td>
-            <td>{label(displayReportStatus(row.settlement_state||"REVIEW_REQUIRED"))}{row.batch_number&&<span className="merchant-subline">{row.batch_number}</span>}</td>
+            <td><span className="merchant-settlement-state" data-state={row.settlement_state}>{label(displayReportStatus(row.settlement_state||"REVIEW_REQUIRED"))}</span>{row.batch_number&&<span className="merchant-subline">{row.batch_number}</span>}</td>
             <td>{row.parcel_net==null?"—":statementMoney(row.parcel_net)}</td>
             <td><button type="button" className="merchant-button" disabled={composing} onClick={()=>compose([row.delivery_way_id])}>{label("Message Finance")}</button></td>
           </tr>)}</tbody></table>
       </div>}
       <PageButtons offset={offset} setOffset={setOffset} hasMore={!!pending.data?.has_more} busy={pending.loading} label={label} buttonClass="merchant-button"/>
     </section>
-    <section className="merchant-panel space-y-3">
+    <aside className="merchant-panel merchant-settlement-selection space-y-4">
+      <h3 className="merchant-heading">{label("Selected parcels")}</h3>
+      <dl className="merchant-inset space-y-2 rounded-xl p-4">
+        <div className="flex items-center justify-between gap-3">
+          <dt>{label("Parcels selected")}</dt><dd className="font-bold" aria-live="polite">{selected.size}/{selectionLimit}</dd>
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <dt>{label("Selected parcel net")}</dt><dd className="font-bold">{selectedNet==null?"—":statementMoney(selectedNet)}</dd>
+        </div>
+      </dl>
+      <div className="grid gap-2">
+        <button type="button" className="merchant-button merchant-primary" disabled={composing||!selected.size}
+          onClick={()=>compose([...selected])}>{label("Message Finance about selected parcels")}</button>
+        <button type="button" className="merchant-button" disabled={composing||!selected.size}
+          onClick={()=>{setSelected(new Set());setAmounts({});}}>{label("Clear selection")}</button>
+      </div>
+    </aside>
+    </div>}
+    {view==="messages" && <section className="merchant-panel space-y-3">
       <h3 className="merchant-heading">{label("Messages to Finance")}</h3>
       {history.loading&&<p role="status">{label("Loading messages…")}</p>}
       {history.error&&<p role="alert" className="merchant-error">{history.error}</p>}
@@ -187,7 +293,7 @@ export function MerchantPendingSettlement({ label, revision, openWay }: { label:
           : <span className="merchant-subline">{label("Awaiting Finance reply")}</span>}</div>
       </article>)}
       <PageButtons offset={historyOffset} setOffset={setHistoryOffset} hasMore={!!history.data?.has_more} busy={history.loading} label={label} buttonClass="merchant-button"/>
-    </section>
+    </section>}
   </div>;
 }
 
@@ -233,3 +339,4 @@ export function EnterpriseMerchantFinanceInbox({ openWay }: { openWay:(code:stri
     <PageButtons offset={offset} setOffset={setOffset} hasMore={!!inbox.data?.has_more} busy={inbox.loading} label={english} buttonClass={financeButton}/>
   </section>;
 }
+

@@ -1,4 +1,16 @@
 const myanmar: Record<string, string> = {
+  "Settlement views": "ငွေစာရင်းရှင်းတမ်း မြင်ကွင်းများ",
+  "Pending parcels": "ငွေရှင်းရန် ကျန်ရှိသည့်ပါဆယ်များ",
+  "All unsettled": "ငွေမရှင်းရသေးသော ပါဆယ်အားလုံး",
+  "Waiting for COD": "COD ငွေလက်ခံရန် စောင့်ဆိုင်းဆဲ",
+  "Under review": "စစ်ဆေးနေဆဲ",
+  "Registered from": "စာရင်းသွင်းရက်မှ",
+  "Registered to": "စာရင်းသွင်းရက်အထိ",
+  "Selected parcels": "ရွေးချယ်ထားသည့် ပါဆယ်များ",
+  "Selected parcel net": "ရွေးချယ်ထားသည့် ပါဆယ် အသားတင်ငွေ",
+  "Export this page": "ဤစာမျက်နှာကို Excel ထုတ်ယူရန်",
+  "The settlement export could not be created.": "ငွေစာရင်း Excel ဖိုင် ထုတ်ယူ၍မရပါ။",
+  "The end date must be on or after the start date.": "ပြီးဆုံးရက်သည် စတင်ရက်နှင့်တူညီရမည် သို့မဟုတ် နောက်ကျရမည်။",
   "Export Excel with photos": "ဓာတ်ပုံများပါသော Excel ထုတ်ယူရန်",
   "Preparing Excel…": "Excel ဖိုင် ပြင်ဆင်နေသည်…",
   "Photo could not be loaded": "ဓာတ်ပုံကို ရယူ၍မရပါ",
@@ -361,3 +373,4 @@ export function parcelActivityBilingual(value: string) {
   const translated = activityMyanmar[english] ?? merchantLabel(english, "my");
   return translated === english ? english : english + "\n" + translated;
 }
+

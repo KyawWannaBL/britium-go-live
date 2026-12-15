@@ -543,16 +543,20 @@ export default function MerchantPortalPage() {
           </section>}
         </>}
 
-        {active === "pending" && <MerchantPendingSettlement label={label} revision={refreshRevision} openWay={way => void findShipment(way)} />}
+        {active === "pending" && <MerchantPendingSettlement label={label} revision={refreshRevision} openWay={way => void findShipment(way)}
+          merchant={snapshot.merchant_name || snapshot.merchant_code} balance={money(snapshot.wallet?.britium_owes)}
+          onRefresh={() => void load()} onStatements={() => navigate("statements")} />}
 
-        {active === "statements" && <section className={`${panel} space-y-5`}>
+        {active === "statements" && <section className="merchant-settlement space-y-4">
+          <div className="merchant-panel merchant-settlement-hero space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-bold">{label("COD and settlements")}</h2>
-            <div className="flex flex-wrap gap-2 print:hidden"><button type="button" className={button} disabled={busy} onClick={() => void run(() => exportStatement(snapshot))}><Download size={17} /> {label("Export Excel")}</button>
+            <div className="flex flex-wrap gap-2 print:hidden"><button type="button" className={button} onClick={() => navigate("pending")}>{label("Pending settlements")}</button><button type="button" className={button} disabled={busy} onClick={() => void run(() => exportStatement(snapshot))}><Download size={17} /> {label("Export Excel")}</button>
               <button type="button" className={button} onClick={() => window.print()}>{label("Print / PDF")}</button></div></div>
-          <dl className="grid gap-3 rounded-xl merchant-inset p-4 sm:grid-cols-3">
+          <dl className="grid gap-3 sm:grid-cols-3">
             {[["Britium owes you", snapshot.wallet?.britium_owes], ["Confirmed payments", snapshot.wallet?.paid_amount], ["You owe Britium", snapshot.wallet?.owes_britium]].map(([label, value]) =>
-              <div key={label}><dt className="text-sm font-semibold merchant-muted">{merchantLabel(String(label), lang)}</dt><dd className="mt-1 text-xl font-bold">{money(value)}</dd></div>)}
+              <div key={label} className="merchant-inset rounded-xl p-4"><dt className="text-sm font-semibold merchant-muted">{merchantLabel(String(label), lang)}</dt><dd className="mt-1 text-xl font-bold">{money(value)}</dd></div>)}
           </dl>
+          </div>
           <MerchantStatementHistory label={label} revision={refreshRevision}>
             <section className="merchant-panel space-y-3"><h3 className="merchant-heading">{label("Confirmed payments")}</h3>
               <Records columns={paymentColumns} rows={snapshot.payments || []} empty={label("No confirmed payments are available.")} /></section>
@@ -632,3 +636,4 @@ export default function MerchantPortalPage() {
     </div>
   </div>;
 }
+
