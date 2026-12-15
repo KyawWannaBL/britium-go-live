@@ -316,7 +316,7 @@ export default function MerchantPortalPage() {
     <div className="merchant-top print:hidden">
       <header className="merchant-header">
         <div className="flex min-w-0 items-center gap-3">
-          <img src="/merchant-portal/logo.webp" alt="" width="40" height="40" className="shrink-0 rounded-lg bg-white" />
+          <img src="/merchant-portal/logo-dashboard.webp" alt="" width="40" height="40" className="shrink-0 rounded-lg bg-white" />
           <div className="min-w-0"><p className="merchant-brand"><span>BRITIUM</span> EXPRESS</p>
             <p className="merchant-subline">{label("Merchant Portal")} · {snapshot.account_name || snapshot.merchant_name}</p></div>
         </div>
@@ -376,7 +376,7 @@ export default function MerchantPortalPage() {
               </div>
             </div>
             <div className="merchant-fleet relative overflow-hidden rounded-2xl">
-              <img className="absolute inset-0 h-full w-full object-cover" src="/merchant-portal/fleet.webp" alt={label("Britium Express fleet")} />
+              <img className="absolute inset-0 h-full w-full object-cover" src="/merchant-portal/fleet-neon-night.webp" alt={label("Britium Express fleet")} />
             </div>
           </section>
           <section className="grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label={label("Merchant summary")}>
