@@ -314,3 +314,39 @@ const myanmar: Record<string, string> = {
 export function merchantLabel(value: string, locale: "en" | "my") {
   return locale === "my" ? myanmar[value] || value : value;
 }
+
+
+const activityMyanmar: Record<string, string> = {
+  "Way ID": "ပါဆယ်မှတ်ပုံတင်အမှတ်",
+  "Outcome": "ရလဒ်",
+  "Branch or provider": "ရုံးခွဲ သို့မဟုတ် ဝန်ဆောင်မှုပေးသူ",
+  "Source": "အချက်အလက်ရင်းမြစ်",
+  "Update": "နောက်ဆုံးအခြေအနေ",
+  "System": "စနစ်",
+  "Partner confirmation": "မိတ်ဖက်၏ အတည်ပြုချက်",
+  "Attempted failed": "ပို့ဆောင်ရန် ကြိုးစားသော်လည်း မအောင်မြင်ပါ",
+  "Delivery failed": "ပို့ဆောင်မှု မအောင်မြင်ပါ",
+  "Delivery exception": "ပို့ဆောင်မှု အခက်အခဲ",
+  "Postponed": "ရက်ရွှေ့ထားသည်",
+  "Handed to partner": "မိတ်ဖက်ထံ လွှဲပြောင်းပြီး",
+  "Return received": "ပြန်လာသော ပါဆယ် လက်ခံပြီး",
+  "RTO": "ပေးပို့သူထံ ပြန်ပို့ခြင်း",
+  "No attempt": "ပို့ဆောင်ရန် မကြိုးစားရသေးပါ",
+  "Disputed": "ကန့်ကွက်ထားသည်",
+  "Phone off": "ဖုန်းပိတ်ထားသည်",
+  "Not answering": "ဖုန်းမကိုင်ပါ",
+  "Recipient absent": "လက်ခံသူ မရှိပါ",
+  "Recipient refused": "လက်ခံသူ ငြင်းဆန်သည်",
+  "Address incorrect": "လိပ်စာ မမှန်ပါ",
+  "Customer requested postponement": "ဖောက်သည်က ရက်ရွှေ့ရန် တောင်းဆိုသည်",
+  "Other customer exception": "အခြား ဖောက်သည်ဆိုင်ရာ အခက်အခဲ",
+};
+
+export function parcelActivityBilingual(value: string) {
+  const words = value.replaceAll("_", " ");
+  const english = /^[A-Z0-9 ]+$/.test(words) && words !== "RTO"
+    ? words.charAt(0) + words.slice(1).toLowerCase()
+    : words;
+  const translated = activityMyanmar[english] ?? merchantLabel(english, "my");
+  return translated === english ? english : english + "\n" + translated;
+}

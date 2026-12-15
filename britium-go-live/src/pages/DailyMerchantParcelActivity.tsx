@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { parcelActivityBilingual } from "./merchantPortalLanguage";
 
 const outcomes = ["DELIVERED", "FAILED", "HANDED_TO_PARTNER", "RTO", "POSTPONED", "NO_ATTEMPT"];
 const exceptions = [
@@ -115,32 +116,32 @@ export function MerchantDailyActivities({ label, revision }: { label: (value: st
           const evidence = pending ? await findComplaintPhoto(item.delivery_way_id, item.activity_date).catch(() => ({
             kind: null, photo: undefined, unavailable: true,
           })) : undefined;
-          const photoStatus = !evidence ? "" : evidence.kind === "DELIVERY" ? label("Delivery proof")
-            : evidence.kind === "PICKUP" ? label("Pickup photo")
-            : label(evidence.unavailable ? "Photo could not be loaded" : "No archived photo");
+          const photoStatus = !evidence ? "" : evidence.kind === "DELIVERY" ? parcelActivityBilingual("Delivery proof")
+            : evidence.kind === "PICKUP" ? parcelActivityBilingual("Pickup photo")
+            : parcelActivityBilingual(evidence.unavailable ? "Photo could not be loaded" : "No archived photo");
           return {
             cells: [
               item.activity_date, item.delivery_way_id,
               item.source === "Customer Service" ? "" : new Intl.DateTimeFormat("en-GB", {
                 timeStyle: "short", timeZone: "Asia/Yangon", hour12: false,
               }).format(new Date(item.happened_at)),
-              label(display(item.outcome)), item.provider ?? "", label(item.source),
-              [item.customer_exception && label(display(item.customer_exception)), item.merchant_message].filter(Boolean).join(" · "),
-              pending ? label("Awaiting confirmation") : [item.merchant_decision && label(display(item.merchant_decision)), item.merchant_response].filter(Boolean).join(" · "),
+              parcelActivityBilingual(item.outcome), item.provider ?? "", parcelActivityBilingual(item.source),
+              [item.customer_exception && parcelActivityBilingual(item.customer_exception), item.merchant_message].filter(Boolean).join("\n"),
+              pending ? parcelActivityBilingual("Awaiting confirmation") : [item.merchant_decision && parcelActivityBilingual(item.merchant_decision), item.merchant_response].filter(Boolean).join("\n"),
               photoStatus, "",
             ],
             photo: evidence?.photo,
           };
         })));
       }
-      const headers = ["Activity date", "Way ID", "Time", "Outcome", "Branch or provider", "Source", "Update", "Confirmation", "Photo evidence", "Parcel photo"].map(label);
+      const headers = ["Activity date", "Way ID", "Time", "Outcome", "Branch or provider", "Source", "Update", "Confirmation", "Photo evidence", "Parcel photo"].map(parcelActivityBilingual);
       const bytes = buildParcelActivityWorkbook(xlsx, headers, rows);
       const url = URL.createObjectURL(new Blob([Uint8Array.from(bytes)], {
         type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       }));
       const link = document.createElement("a");
       link.href = url;
-      link.download = `Britium-Daily-Parcel-Activity-${date}.xlsx`;
+      link.download = `Britium-Daily-Parcel-Activity-EN-MY-${date}.xlsx`;
       document.body.append(link);
       link.click();
       link.remove();
