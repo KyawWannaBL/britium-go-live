@@ -16,6 +16,7 @@ const today = () => {
 
 type Activity = {
   delivery_way_id: string;
+  manual_way_ids?: string[];
   activity_date: string;
   happened_at: string;
   outcome: string;
@@ -28,10 +29,11 @@ type Activity = {
   revision: number;
 };
 
-type Pending = Pick<Activity, "delivery_way_id" | "activity_date" | "merchant_message" | "customer_exception" | "revision">;
+type Pending = Pick<Activity, "delivery_way_id" | "manual_way_ids" | "activity_date" | "merchant_message" | "customer_exception" | "revision">;
 type Report = { items: Activity[]; total: number; pending: Pending[] };
 type StaffParcel = {
   way_id: string;
+  manual_way_ids?: string[];
   merchant_code: string;
   branch: string | null;
   update: Activity | null;
@@ -102,12 +104,12 @@ export function MerchantDailyActivities({ label, revision }: { label: (value: st
       <h3 className="font-semibold">{label("Exceptions awaiting your confirmation")}</h3>
       <ul className="space-y-2">{result.pending.map(item => <li key={item.delivery_way_id + item.activity_date}>
         <button type="button" className="merchant-button" disabled={sending} onClick={() => { setSelected(item); setResponse(""); }}>
-          {item.delivery_way_id} · {item.activity_date} · {display(item.customer_exception ?? "")}
+          {item.delivery_way_id}{item.manual_way_ids?.length ? " (" + item.manual_way_ids.join(", ") + ")" : ""} · {item.activity_date} · {display(item.customer_exception ?? "")}
         </button>
       </li>)}</ul>
     </section>}
     {selected && <div className="space-y-2 rounded border p-3">
-      <p><strong>{selected.delivery_way_id}</strong> · {selected.merchant_message}</p>
+      <p><strong>{selected.delivery_way_id}</strong>{selected.manual_way_ids?.length ? " (" + selected.manual_way_ids.join(", ") + ")" : ""} · {selected.merchant_message}</p>
       <label className="block">{label("Response")}
         <textarea className="block w-full" value={response} maxLength={1000} onChange={event => setResponse(event.target.value)} />
       </label>
@@ -120,10 +122,11 @@ export function MerchantDailyActivities({ label, revision }: { label: (value: st
     {result && (result.items.length ? <>
       <div className="overflow-x-auto">
         <table className="w-full text-left">
-          <thead><tr>{["Way ID", "Time", "Outcome", "Branch or provider", "Source", "Update"].map(title =>
+          <thead><tr>{["System Way ID", "Manual Way ID", "Time", "Outcome", "Branch or provider", "Source", "Update"].map(title =>
             <th key={title} scope="col" className="p-2">{label(title)}</th>)}</tr></thead>
           <tbody>{result.items.map(item => <tr key={[item.delivery_way_id, item.source, item.outcome].join(":")} className="border-t">
             <td className="p-2">{item.delivery_way_id}</td>
+            <td className="p-2">{item.manual_way_ids?.join(", ") || "—"}</td>
             <td className="p-2">{item.source === "Customer Service" ? item.activity_date : new Intl.DateTimeFormat(undefined, { timeStyle: "short", timeZone: "Asia/Yangon" }).format(new Date(item.happened_at))}</td>
             <td className="p-2">{display(item.outcome)}</td>
             <td className="p-2">{item.provider ?? "—"}</td>
@@ -200,12 +203,12 @@ export function CustomerServiceDailyActivity() {
     <form onSubmit={search} className="flex flex-wrap items-end gap-3">
       <label className="grid gap-1">Activity date <input className={field} type="date" required max={today()} value={date} disabled={busy}
         onChange={event => { setDate(event.target.value); setParcel(undefined); }} /></label>
-      <label className="grid gap-1">Way ID <input className={field} value={way} required maxLength={120} disabled={busy}
+      <label className="grid gap-1">System or manual Way ID <input className={field} value={way} required maxLength={120} disabled={busy}
         onChange={event => { setWay(event.target.value); setParcel(undefined); }} /></label>
       <button type="submit" className={field} disabled={busy || !way.trim()}>Find parcel</button>
     </form>
     {parcel && <form onSubmit={save} className="space-y-3">
-      <p>{parcel.way_id} · {parcel.merchant_code}{parcel.branch && ` · ${parcel.branch}`}</p>
+      <p>{parcel.way_id} · Manual Way ID: {parcel.manual_way_ids?.join(", ") || "—"} · {parcel.merchant_code}{parcel.branch && ` · ${parcel.branch}`}</p>
       <div className="flex flex-wrap items-end gap-3">
         <label className="grid gap-1">Outcome <select className={field} required value={outcome} disabled={busy}
           onChange={event => { setOutcome(event.target.value); if (["DELIVERED","HANDED_TO_PARTNER"].includes(event.target.value)) setException(""); }}>

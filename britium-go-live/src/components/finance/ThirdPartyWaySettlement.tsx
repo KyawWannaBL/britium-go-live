@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 type IncomeBasis = "COMMISSION" | "DELIVERY_SHARE" | "PROVIDER_COST";
 type Way = {
   delivery_way_id: string;
+  manual_way_ids?: string[];
   merchant_code: string | null;
   provider_code: string | null;
   outcome?: string;
@@ -134,7 +135,7 @@ export default function ThirdPartyWaySettlement({
       <div className="overflow-x-auto rounded-lg border border-slate-600">
         <table className="w-full text-left text-sm">
           <thead className="bg-[#20415b]"><tr>
-            <th className={cells}>Way ID</th><th className={cells}>Provider</th><th className={cells}>{t("Merchant","ကုန်သည်")}</th>
+            <th className={cells}>System Way ID</th><th className={cells}>Manual Way ID</th><th className={cells}>Provider</th><th className={cells}>{t("Merchant","ကုန်သည်")}</th>
             <th className={cells}>{t("Expected COD (MMK)","မျှော်မှန်း COD (MMK)")}</th>
             {mode === "PENDING" ? <>
               <th className={cells}>{t("Delivery status","ပို့ဆောင်မှုအခြေအနေ")}</th>
@@ -148,7 +149,7 @@ export default function ThirdPartyWaySettlement({
             </>}
           </tr></thead>
           <tbody>{page.rows.map(way => <tr key={way.delivery_way_id} className="border-t border-white/15">
-            <td className={cells}>{way.delivery_way_id}</td><td className={cells}>{way.provider_code || "—"}</td>
+            <td className={cells}>{way.delivery_way_id}</td><td className={cells}>{way.manual_way_ids?.join(", ") || "—"}</td><td className={cells}>{way.provider_code || "—"}</td>
             <td className={cells}>{way.merchant_code || "—"}</td>
             <td className={cells}>
               {money(way.expected_cod_mmk)}
@@ -223,6 +224,7 @@ function ReviewForm({ way, providers, onCancel, onSave }: {
 
   return <form className="space-y-3 rounded-lg border border-sky-400/40 bg-[#102f49] p-4" onSubmit={submit} aria-label={"Finance settlement for " + way.delivery_way_id}>
     <h3 ref={heading} tabIndex={-1} className="font-semibold">Confirm {way.delivery_way_id}</h3>
+    <p>Manual Way ID: {way.manual_way_ids?.join(", ") || "—"}</p>
     <p className="text-sm">
       Expected customer collection {money(way.expected_cod_mmk)} MMK
       {Number(way.additional_customer_delivery_fee_mmk) > 0 && <>
