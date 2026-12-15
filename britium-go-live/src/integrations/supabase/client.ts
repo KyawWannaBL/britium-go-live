@@ -154,6 +154,55 @@ export async function createMerchantTemporaryLogin(
   if (!result.ok) throw new Error(response?.message || "Activation could not be confirmed. Refresh the account list before retrying.");
 }
 
+
+const EnterpriseGoogleStorage = "britium-enterprise-google-pkce";
+const EnterpriseGooglePending = EnterpriseGoogleStorage + "-pending";
+
+function EnterpriseGoogleClient() {
+  if (!supabaseUrl || !supabaseAnonKey) throw new Error("Authentication configuration is missing.");
+  return createClient(supabaseUrl, supabaseAnonKey, {
+    auth: { flowType: "pkce", storage: sessionStorage, storageKey: EnterpriseGoogleStorage,
+      detectSessionInUrl: false, autoRefreshToken: false, persistSession: true },
+  });
+}
+
+export async function startEnterpriseGoogleSignIn() {
+  const callback = new URL("/enterprise-portal?oauth=google", window.location.origin);
+  const { data, error } = await EnterpriseGoogleClient().auth.signInWithOAuth({
+    provider: "google",
+    options: { redirectTo: callback.href, skipBrowserRedirect: true, queryParams: { prompt: "select_account" } },
+  });
+  if (error) throw error;
+  if (!data.url) throw new Error("Google sign-in could not be started.");
+  sessionStorage.setItem(EnterpriseGooglePending, "1");
+  window.location.assign(data.url);
+}
+
+export function hasEnterpriseGoogleReturn() {
+  const query = new URLSearchParams(window.location.search);
+  return sessionStorage.getItem(EnterpriseGooglePending) === "1" &&
+    (query.has("code") || query.has("error") || query.has("error_code"));
+}
+
+export async function finishEnterpriseGoogleSignIn() {
+  const callback = new URL(window.location.href);
+  const code = callback.searchParams.get("code");
+  const canceled = callback.searchParams.has("error") || callback.searchParams.has("error_code");
+  for (const name of ["code", "error", "error_code", "error_description", "oauth"]) callback.searchParams.delete(name);
+  window.history.replaceState(window.history.state, "", callback);
+  sessionStorage.removeItem(EnterpriseGooglePending);
+  try {
+    if (canceled || !code) throw new Error("Google sign-in did not complete. Try again.");
+    const { data, error } = await EnterpriseGoogleClient().auth.exchangeCodeForSession(code);
+    if (error) throw error;
+    if (!data.session) throw new Error("Google sign-in returned no session.");
+    return data.session;
+  } finally {
+    sessionStorage.removeItem(EnterpriseGoogleStorage);
+    sessionStorage.removeItem(EnterpriseGoogleStorage + "-code-verifier");
+  }
+}
+
 export default supabase;
 
 // Resolves Vite build error for connection status checks
