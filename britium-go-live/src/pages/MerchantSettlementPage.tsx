@@ -6,6 +6,7 @@ import { uploadSettlementReceipt } from "@/lib/merchantSettlementReceipt";
 import MerchantReturnQueue from "@/components/warehouse/MerchantReturnQueue";
 import { EnterpriseMerchantFinanceInbox } from "@/components/MerchantFinanceWorkspace";
 import SettlementReceiptLink from "@/components/SettlementReceiptLink";
+import PickupAdvanceRegions from "@/components/finance/PickupAdvanceRegions";
 import WayCodReconciliation from "@/components/finance/WayCodReconciliation";
 type Row = Record<string, any>;
 type RtoRow = {
@@ -361,6 +362,9 @@ export default function MerchantSettlementPage(){
     <EnterpriseMerchantFinanceInbox openWay={(code,way)=>void openInquiryParcel(code,way)}/>
   </section>}
   {activeTab==="parcels"&&<section id="settlement-parcels" role="tabpanel" aria-labelledby="settlement-tab-parcels" tabIndex={0} className="min-w-0">
+   {["FINANCE_ADMIN","FINANCE_MANAGER","ADMIN","SUPERADMIN"].includes(role) && (
+     <PickupAdvanceRegions onSaved={() => void load()}/>
+   )}
    <WayCodReconciliation/>
    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-[#0a192f] px-3 py-3">
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
@@ -502,3 +506,4 @@ export default function MerchantSettlementPage(){
   </div></aside></div>}
  </div>;
 }
+
