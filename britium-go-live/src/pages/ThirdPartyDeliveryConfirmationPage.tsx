@@ -1,6 +1,7 @@
 import React, {useEffect,useMemo,useState} from 'react';
 import * as XLSX from 'xlsx';
 import {supabase} from '@/integrations/supabase/client';
+import { CustomerServiceDailyActivity } from "./DailyMerchantParcelActivity";
 import ProviderCustodyForm from '@/components/parcel/ProviderCustodyForm';
 import {CorporateThirdPartyContext} from '@/components/tariff/CorporateTariffPanel';
 
@@ -71,6 +72,7 @@ export default function ThirdPartyDeliveryConfirmationPage(){
  return <div style={{color:'#e2e8f0',padding:12,maxWidth:1500,margin:'auto'}}>
   <h1 style={{fontSize:23,fontWeight:700}}>Third-party Delivery Confirmation / ပြင်ပပို့ဆောင်မှု အတည်ပြုခြင်း</h1>
   <p style={{color:'#fbbf24'}}>The schedule is not proof of delivery. CS confirmations create dedicated merchant-account Finance reviews, never automatic cash receipts or settled payments.</p>
+  <CustomerServiceDailyActivity />
   <ProviderCustodyForm />
 
   <div style={{display:'flex',gap:9,flexWrap:'wrap',margin:'14px 0'}}>
