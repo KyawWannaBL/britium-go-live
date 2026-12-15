@@ -339,6 +339,7 @@ function readyForAutomaticQuote(row:ParcelRow,pickup:Pickup,options:TariffOption
 
   const validAmount = (value: number | "" | undefined) =>
     typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+  if(row.collectionPricing?.royalItemOnly) return validAmount(row.item_price) && Number(row.item_price)>0;
   const override = row.collectionPricing?.collectionOverride;
   if(override!==undefined&&override!=="") return validAmount(override);
   if(isExact(row.amount_entry_type)) return validAmount(row.merchant_stated_total_amount);
@@ -1036,6 +1037,14 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
   const stationReady = handoffStationReady(row,route);
   const autoDeliveryFee = c.registration_published_base_mmk
     ?? (route.stationRequired ? automaticDeliveryCharge(row, tariffOptions) : null);
+  const royalItemOnly = row.collectionPricing?.royalItemOnly===true;
+  const royalCollectionOption = (royalItemOnly || (route.providerCode==="ROYAL EXPRESS" && type==="ITEM_PRICE_PLUS_DECLARED_DELIVERY")) && (
+    <label className="flex items-start gap-2 rounded-lg border border-cyan-400/30 p-2 text-sm">
+      <input type="checkbox" checked={royalItemOnly} disabled={row.registrationEditLocked||busy}
+        onChange={event=>updateRow(index,{collectionPricing:{...row.collectionPricing,royalItemOnly:event.target.checked}})}/>
+      <span>Royal Express collects item price only<br/>ပစ္စည်းတန်ဖိုးကိုသာ ကောက်ခံမည်။ ပို့ဆောင်ခကို ကုန်သည်နှင့် သီးခြားရှင်းမည်။</span>
+    </label>
+  );
   const deliveryFeeInput = (
     <Field label="ပို့ဆောင်ခ / Delivery Fee (MMK)">
       <BufferedDataEntryInput commitDelayMs={500} type="number" className={inputClass}
@@ -1152,7 +1161,8 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
                                 <Field label="Weight (kg)"><BufferedDataEntryInput commitDelayMs={500} type="number" step="0.01" className={inputClass} value={row.weight_kg} onCommit={(value)=>updateRow(index,{weight_kg:value===""?"":Number(value)})}/></Field>
                                 {!isExact(type)&&type!=="DELIVERY_CHARGE_ONLY"?<Field label="Item Price"><BufferedDataEntryInput commitDelayMs={500} type="number" className={inputClass} value={row.item_price} onCommit={(value)=>updateRow(index,{item_price:value===""?"":Number(value)})}/></Field>:<div/>}
                               </div>
-                              {!isExact(type)?deliveryFeeInput:null}
+                              {royalCollectionOption}
+                              {!isExact(type)&&!royalItemOnly?deliveryFeeInput:null}
                               {isExact(type)?<Field label="Final COD to Collect"><BufferedDataEntryInput commitDelayMs={500} type="number" className={inputClass} value={row.merchant_stated_total_amount} onCommit={(value)=>updateRow(index,{merchant_stated_total_amount:value===""?"":Number(value)})}/></Field>:null}
                               <Field label="Remarks"><BufferedDataEntryInput multiline rows={2} className={inputClass} value={row.remarks} onCommit={(value)=>updateRow(index,{remarks:value})}/></Field>
                               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -1357,7 +1367,8 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
                 }}/>
               </Field>:null}
 
-              {!isExact(type) ? deliveryFeeInput : null}
+              {royalCollectionOption}
+              {!isExact(type)&&!royalItemOnly ? deliveryFeeInput : null}
 
               {isExact(type) ? <div className="sm:col-span-2"><Field label="အတိအကျ / Final COD to Collect">
                 <BufferedDataEntryInput commitDelayMs={500} type="number" className={inputClass} value={row.merchant_stated_total_amount} onCommit={(value)=>updateRow(index,{merchant_stated_total_amount:value===""?"":Number(value)})}/>
@@ -2692,7 +2703,14 @@ export default function DataEntryFinancialV2Page() {
       const result=await quote(original);
       return {input:original,result,validationRow:row,details:null};
     }
-    const {manual,volume,volumetricWeight}=registrationCollectionPricing(row.collectionPricing);
+    const {manual:collectionOverride,volume,volumetricWeight}=registrationCollectionPricing(row.collectionPricing);
+    const royalItemOnly=row.collectionPricing.royalItemOnly===true;
+    const item=Number(row.item_price);
+    if(royalItemOnly&&(routeForRow(row,tariffOptions).providerCode!=="ROYAL EXPRESS"
+      ||row.amount_entry_type!=="ITEM_PRICE_PLUS_DECLARED_DELIVERY"||!Number.isSafeInteger(item)||item<=0)){
+      throw new Error("Item-price-only COD requires a Royal Express route and a positive item price.");
+    }
+    const manual=royalItemOnly?item:collectionOverride;
     const actual=Number(row.weight_kg);
     if(volumetricWeight!==null&&(!Number.isFinite(actual)||actual<=0)){
       throw new Error("Enter the actual weight before calculating volumetric charges.");
@@ -2706,6 +2724,11 @@ export default function DataEntryFinancialV2Page() {
     };
     const adjusted=payload(validationRow,pickup);
     const result=await quote(adjusted);
+    const quotedProvider=text(result.data?.service_provider_code||result.raw?.server_resolution?.service_provider_code).toUpperCase();
+    if(royalItemOnly&&result.ok&&quotedProvider&&quotedProvider!=="ROYAL EXPRESS"){
+      throw new Error("The server resolved a non-Royal provider. Review the route before saving item-price-only COD.");
+    }
+
     if(result.ok&&row.collectionPricing.usePublishedBase&&validationRow.delivery_charges===""&&!isExact(validationRow.amount_entry_type)){
       const base=result.data?.registration_published_base_mmk;
       if(base==null||!Number.isSafeInteger(Number(base))||Number(base)<0){

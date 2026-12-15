@@ -9,11 +9,12 @@ export type RegistrationCollectionInputs = {
   packageCount?: number|"";
   cbmRateMmk?: number|"";
   usePublishedBase?: boolean;
+  royalItemOnly?: boolean;
   collectionOverride?: number|"";
 };
 
 export function hasRegistrationCollectionInputs(inputs:RegistrationCollectionInputs) {
-  return inputs.usePublishedBase === true || Object.values({
+  return inputs.royalItemOnly === true || inputs.usePublishedBase === true || Object.values({
     length:inputs.lengthCm, width:inputs.widthCm, height:inputs.heightCm,
     count:inputs.packageCount, rate:inputs.cbmRateMmk, override:inputs.collectionOverride,
   }).some(value=>value!==undefined&&value!=="");

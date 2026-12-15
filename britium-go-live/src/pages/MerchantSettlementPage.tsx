@@ -204,7 +204,7 @@ export default function MerchantSettlementPage(){
    if(basePayable<=0){setError("Merchant payout must be positive before creating a batch.");return;}
    if(adjustment.type!=="NONE"&&adjustment.direction==="DEDUCTION"&&amount>=basePayable){setError("Deduction exceeds this draft merchant payable. Use a separately approved recovery transaction rather than creating negative payout.");return;}
    if(!validAdvance){setError("Enter a positive advance recovery amount and the pickup advance payment reference.");return;}
-   if(basePayable+manualAdjustment-advanceAmount<=0){
+   if(payoutBeforeRto<0 || (payoutBeforeRto===0 && !fullyAdvancedSelection)){
      setError("No positive payout remains. Reconcile a fully advanced or recoverable balance separately.");
      return;
    }
@@ -217,7 +217,10 @@ export default function MerchantSettlementPage(){
  const paymentTotal=paymentDraft.total;
  const selectedPayable=chosen.reduce((total,r)=>total+Number(r.merchant_final_settlement_amount||0),0);
  const manualAdjustment=adjustment.type==="NONE"?0:(adjustment.direction==="CREDIT"?1:-1)*Number(adjustment.amount||0);
- const payoutBeforeRto=selectedPayable+manualAdjustment-advanceAmount;
+ const verifiedSelection=chosen.some(r=>r.verified_way_net!=null);
+ const fullyAdvancedSelection=chosen.length>0&&chosen.every(r=>r.verified_way_net!=null&&Number(r.verified_way_net)===0);
+ const verifiedDifference=chosen.reduce((sum,r)=>sum+(r.verified_way_net==null?0:Number(r.verified_way_net)-Number(r.merchant_final_settlement_amount)),0);
+ const payoutBeforeRto=selectedPayable+verifiedDifference+manualAdjustment-advanceAmount;
  let draftReturnFee=0;
  if (chosen.length) {
    const capacityInCents=Math.round(payoutBeforeRto*100);
@@ -229,7 +232,7 @@ export default function MerchantSettlementPage(){
    }
    draftReturnFee=feesInCents/100;
  }
- const canDraft=canCreate&&Boolean(currentRtoPreview&&!currentRtoPreview.error)&&!loading&&!busy&&selected.length>0&&chosen.length===selected.length&&chosen.every(r=>r.settlement_eligible&&Number(r.merchant_final_settlement_amount)>0)&&selectedPayable>0&&validAdvance&&payoutBeforeRto>0;
+ const canDraft=canCreate&&Boolean(currentRtoPreview&&!currentRtoPreview.error)&&!loading&&!busy&&selected.length>0&&chosen.length===selected.length&&chosen.every(r=>r.settlement_eligible&&Number(r.merchant_final_settlement_amount)>0)&&selectedPayable>0&&validAdvance&&(payoutBeforeRto>0||fullyAdvancedSelection)&&(!verifiedSelection||(adjustment.type==="NONE"&&!advanceRecovery.amount));
  const canSubmitAdjustment=canCreate&&!busy&&Boolean(post.batch)&&postAmountValid&&postEvidenceValid&&post.reason.trim().length>=8;
  const stageButton="inline-flex min-h-10 shrink-0 items-center justify-center rounded-lg px-3 py-2 text-xs font-extrabold transition disabled:cursor-not-allowed disabled:opacity-50";
  const primaryStageButton=stageButton+" bg-amber-400 text-[#06101e] hover:bg-amber-300";
@@ -385,7 +388,7 @@ export default function MerchantSettlementPage(){
        <thead className="sticky top-0 z-10 bg-amber-400 text-[10px] font-extrabold uppercase tracking-wide text-[#06101e]"><tr>{["Select","Way ID / date","Collection type","Delivery state","Expected COD","Britium Fee","Net Payable"].map(h=><th key={h} className="px-3 py-3">{h}</th>)}</tr></thead>
        <tbody className="divide-y divide-slate-200 bg-slate-50 text-slate-900">{visibleRows.slice(0,200).map((r:Row)=><tr key={r.parcel_id} className={selected.includes(r.parcel_id)?"bg-amber-100":"hover:bg-sky-50"}><td className="px-3 py-2"><input type="checkbox" aria-label={"Select "+r.delivery_way_id} checked={selected.includes(r.parcel_id)} disabled={!r.settlement_eligible||Number(r.merchant_final_settlement_amount)<=0||busy||!canCreate} onChange={()=>toggle(r)}/></td><td className="px-3 py-2 font-mono font-bold text-sky-950">{r.delivery_way_id}<div className="text-[10px] font-normal text-slate-500">{String(r.created_at||"").slice(0,10)}</div></td><td className="px-3 py-2 text-[10px]">{r.amount_entry_type}{r.settlement_timing&&<div className="mt-1 font-semibold text-slate-700">
         {r.settlement_timing==="ADVANCE_REVIEW"?"Advance review":r.settlement_timing==="NO_CUSTOMER_COD"?"No customer COD":"After delivery"}
-      </div>}</td><td className="px-3 py-2"><span className={"rounded px-2 py-1 text-[10px] font-bold "+(r.settlement_eligible?"bg-emerald-100 text-emerald-800":isRto(r)?"bg-rose-100 text-rose-800":"bg-slate-200 text-slate-700")}>{statusLabel(r)}</span>{r.validation_status!=="OK"&&<p className="mt-1 max-w-[160px] text-[10px] text-rose-700">{r.validation_message}</p>}</td><td className="px-3 py-2 text-right font-mono">{money(r.customer_total_collection)}</td><td className="px-3 py-2 text-right font-mono">{money(r.net_system_delivery_charge)}</td><td className={"px-3 py-2 text-right font-mono font-extrabold "+(Number(r.merchant_final_settlement_amount)<0?"text-rose-700":"text-emerald-800")}>{money(r.merchant_final_settlement_amount)}</td></tr>)}</tbody>
+      </div>}</td><td className="px-3 py-2"><span className={"rounded px-2 py-1 text-[10px] font-bold "+(r.settlement_eligible?"bg-emerald-100 text-emerald-800":isRto(r)?"bg-rose-100 text-rose-800":"bg-slate-200 text-slate-700")}>{statusLabel(r)}</span>{r.validation_status!=="OK"&&<p className="mt-1 max-w-[160px] text-[10px] text-rose-700">{r.validation_message}</p>}</td><td className="px-3 py-2 text-right font-mono">{money(r.customer_total_collection)}</td><td className="px-3 py-2 text-right font-mono">{money(r.net_system_delivery_charge)}</td><td className={"px-3 py-2 text-right font-mono font-extrabold "+(Number(r.merchant_final_settlement_amount)<0?"text-rose-700":"text-emerald-800")}>{money(r.verified_way_net??r.merchant_final_settlement_amount)}{r.verified_way_net!=null&&<div className="text-[10px] font-normal">Verified COD</div>}</td></tr>)}</tbody>
       </table>
       {!loading&&!visibleRows.length&&<p className="p-6 text-center text-sm text-slate-400">No unsettled parcels match this merchant and filter.</p>}
      </div>
@@ -399,7 +402,7 @@ export default function MerchantSettlementPage(){
        <div className="flex justify-between gap-2"><span className="text-slate-400">Finance received COD</span><strong>{money(chosen.reduce((a,r)=>a+Number(r.cod_received||0),0))}</strong></div>
        <div className="flex justify-between gap-2"><span className="text-slate-400">Britium entitlement</span><strong className="text-sky-400">{money(chosen.reduce((a,r)=>a+Number(r.net_system_delivery_charge||0),0))}</strong></div>
        <div className="border-t border-slate-800 pt-2"><p className="text-xs font-semibold text-rose-300">Optional reviewed deduction or credit</p><div className="mt-2 grid grid-cols-2 gap-2"><select aria-label="Adjustment purpose" className={field+" col-span-2 w-full text-xs"} value={adjustment.type} onChange={e=>setAdjustment({...adjustment,type:e.target.value})}>{["NONE","REFUND","PROMOTION","GOODWILL","OTHER"].map(v=><option key={v} value={v}>{v==="NONE"?"No adjustment":v}</option>)}</select><select aria-label="Adjustment direction" className={field+" w-full text-xs"} disabled={adjustment.type==="NONE"} value={adjustment.direction} onChange={e=>setAdjustment({...adjustment,direction:e.target.value})}><option value="CREDIT">Credit (+)</option><option value="DEDUCTION">Deduction (-)</option></select><input aria-label="Adjustment amount" type="number" min="0" step=".01" className="w-full rounded-lg bg-white px-3 py-2 text-xs text-slate-900" disabled={adjustment.type==="NONE"} placeholder="Amount MMK" value={adjustment.amount} onChange={e=>setAdjustment({...adjustment,amount:e.target.value})}/></div><textarea aria-label="Adjustment reason" maxLength={1000} rows={2} className="mt-2 w-full rounded-lg bg-white px-3 py-2 text-xs text-slate-900" disabled={adjustment.type==="NONE"} placeholder="Document the reason and approval reference" value={adjustment.reason} onChange={e=>setAdjustment({...adjustment,reason:e.target.value})}/><button className="text-xs font-bold text-rose-300 underline" onClick={()=>setDrawer("rto")}>Inspect RTO / returns</button></div>
-       <fieldset className="grid grid-cols-1 gap-2 border-t border-slate-800 pt-2 sm:grid-cols-2" disabled={!chosen.length||busy||!canCreate}>
+       <fieldset className="grid grid-cols-1 gap-2 border-t border-slate-800 pt-2 sm:grid-cols-2" disabled={!chosen.length||busy||!canCreate||verifiedSelection}>
         <label className="block text-slate-300">Pickup advance to recover
          <input className={field+" mt-1 w-full"} type="number" min="0" step="0.01" value={advanceRecovery.amount}
           onChange={e=>setAdvanceRecovery(current=>({...current,amount:e.target.value}))}/>
@@ -411,6 +414,8 @@ export default function MerchantSettlementPage(){
         {advanceRecovery.amount&&!validAdvance&&<p className="text-amber-300 sm:col-span-2">Enter the amount already paid and its payment reference.</p>}
         {advanceRecovery.amount&&payoutBeforeRto<=0&&<p className="text-amber-300 sm:col-span-2">No payout remains. Review this Way before creating a batch.</p>}
        </fieldset>
+       {verifiedSelection&&<p className="text-emerald-300">Verified COD adjustments are applied automatically. Keep manual adjustments blank for these Ways.</p>}
+       {fullyAdvancedSelection&&<p className="text-emerald-300">Approving this batch closes the Ways without another transfer.</p>}
        {merchant&&<div className="flex justify-between gap-2"><span className="text-slate-400">Monthly RTO return fee</span><strong>{!currentRtoPreview?"Checking…":currentRtoPreview.error?"Preview unavailable":money(draftReturnFee)}</strong></div>}
        {pendingReturnFee>draftReturnFee&&<p className="text-slate-400">{money(pendingReturnFee-draftReturnFee)} in return fees will remain available for a later settlement.</p>}
        <div className="flex items-center justify-between gap-2 border-t border-slate-700 pt-3"><span className="font-extrabold uppercase text-amber-400">Net Merchant Payout</span><strong className="text-lg text-emerald-400">{money(payoutBeforeRto-draftReturnFee)}</strong></div>

@@ -18,6 +18,10 @@ type Reconciliation = {
   can_save: boolean;
   locked: boolean;
   provider_confirmed: boolean;
+  can_record_advance: boolean;
+  can_verify: boolean;
+  recorded_advance: number | null;
+  verified_version: number | null;
   confirmed_statement_reference?: string;
   inputs: Inputs;
   calculation: {
@@ -47,6 +51,11 @@ export default function WayCodReconciliation() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [dirty, setDirty] = useState(false);
+  const [method, setMethod] = useState("CASH");
+  const [evidence, setEvidence] = useState("");
+  const [savedInputKey, setSavedInputKey] = useState("");
+  const verified = data?.version != null && data.version === data.verified_version;
+  const savedInputs = Boolean(data?.version && inputs && savedInputKey === JSON.stringify(inputs));
 
   async function request(action: "lookup" | "preview" | "save", event?: FormEvent) {
     event?.preventDefault();
@@ -68,10 +77,41 @@ export default function WayCodReconciliation() {
       setInputs(next.inputs);
       setWay(next.way_id);
       setDirty(false);
+      if (action !== "preview") setSavedInputKey(JSON.stringify(next.inputs));
+      if (action === "lookup") setEvidence("");
       if (action === "save") setNotice("Draft saved · စိစစ်ရန် မူကြမ်း သိမ်းပြီးပါပြီ။");
     } catch (failure) {
       if (action === "lookup") { setData(undefined); setInputs(undefined); }
       setError(failure instanceof Error ? failure.message : "Could not load the COD reconciliation.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirm(action: "RECORD_ADVANCE" | "VERIFY") {
+    if (!data || busy || !savedInputs) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const client = supabase as unknown as {
+        rpc(name: string, args: Record<string, unknown>): Promise<{ data: Reconciliation; error: { message: string } | null }>;
+      };
+      const result = await client.rpc("be_finance_confirm_way_cod", {
+        p_way_id: data.way_id, p_action: action, p_version: data.version,
+        p_method: action === "RECORD_ADVANCE" ? method : null,
+        p_evidence: action === "RECORD_ADVANCE" ? evidence.trim() : null,
+      });
+      if (result.error) throw new Error(result.error.message);
+      const updated = await client.rpc("be_finance_way_cod_reconciliation", { p_way_id: data.way_id });
+      if (updated.error) {
+        setNotice("Confirmation succeeded. Reload the Way to see the current status.");
+        return;
+      }
+      setData(updated.data);
+      setNotice(action === "VERIFY" ? "Verified for merchant settlement." : "Pickup payment recorded. Accounting entry is ready for review.");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not confirm this Way.");
     } finally {
       setBusy(false);
     }
@@ -101,7 +141,7 @@ export default function WayCodReconciliation() {
   const calc = data?.calculation;
   return <details className="mx-3 my-3 rounded-xl border border-slate-600 bg-[#0a192f] p-3">
     <summary className="cursor-pointer font-bold text-sky-200">COD reconciliation by Way · Way အလိုက် COD ငွေစာရင်းတိုက်ဆိုင်ခြင်း</summary>
-    <p className="my-2 text-sm text-slate-300">Review and save the calculation. The draft is for Finance review and does not change the official batch balance or record a payment.</p>
+    <p className="my-2 text-sm text-slate-300">Save the calculation, record any confirmed pickup payment, and have a separate Finance approver verify the Way. Verified amounts flow into the payout batch.</p>
     <form className="flex flex-wrap items-end gap-2" onSubmit={event => void request("lookup", event)}>
       <label className="text-sm">Way ID
         <input className={input} value={way} maxLength={100} onChange={event => setWay(event.target.value)} />
@@ -112,6 +152,8 @@ export default function WayCodReconciliation() {
     {notice && <p role="status" className="mt-2 text-sm text-emerald-300">{notice}</p>}
     {data && inputs && calc && <div className="mt-4 space-y-4">
       <p className="text-sm font-bold">{data.way_id} · {data.merchant_id} · {data.status} · {data.settlement_timing.replaceAll("_", " ")}</p>
+      {verified && <p className="text-sm font-bold text-emerald-300">Verified for settlement</p>}
+      {data.recorded_advance != null && <p className="text-sm text-emerald-300">Pickup advance recorded · {money(data.recorded_advance)}</p>}
       {data.locked && <p className="text-sm text-amber-300">This Way is already settled or in an active batch. Draft editing is locked.</p>}
       <fieldset disabled={busy} className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <label className="text-sm">Collection route · ကောက်ခံပုံ
@@ -150,6 +192,22 @@ export default function WayCodReconciliation() {
         <button type="button" className={button} disabled={busy} onClick={() => void request("preview")}>Calculate balance</button>
         <button type="button" className={button} disabled={busy || !data.can_save} onClick={() => void request("save")}>Save reconciliation draft</button>
       </div>
+      {data.can_record_advance && data.recorded_advance == null && data.settlement_timing === "ADVANCE_REVIEW" && Number(inputs.advance) > 0 && (
+        <fieldset className="grid gap-2 rounded-lg border border-slate-600 p-3 sm:grid-cols-3" disabled={!savedInputs || busy}>
+          <label className="text-sm">Actual payment method
+            <select className={input} value={method} onChange={e=>setMethod(e.target.value)}>
+              {["CASH","BANK_TRANSFER","KBZ_PAY","WAVE_PAY","AYA_PAY","CB_PAY","CHEQUE"].map(option=><option key={option}>{option}</option>)}
+            </select>
+          </label>
+          <label className="text-sm">Receipt or evidence reference
+            <input className={input} value={evidence} maxLength={500} onChange={e=>setEvidence(e.target.value)}/>
+          </label>
+          <button className={button+" self-end"} type="button" disabled={evidence.trim().length<3}
+            onClick={()=>void confirm("RECORD_ADVANCE")}>Record confirmed pickup payment</button>
+        </fieldset>
+      )}
+      {data.can_verify && !verified && <button type="button" className={button} disabled={!savedInputs||busy}
+        onClick={()=>void confirm("VERIFY")}>Verify for payout batch</button>}
       {dirty ? <p className="text-sm text-slate-300">Calculate to refresh the balance.</p> : <dl className="grid grid-cols-2 gap-2 rounded-lg bg-slate-950 p-3 text-sm sm:grid-cols-3">
         <div><dt>Customer COD</dt><dd>{money(calc.gross_cod)}</dd></div>
         {inputs.mode === "THIRD_PARTY" && <>
