@@ -6,6 +6,7 @@ import { uploadSettlementReceipt } from "@/lib/merchantSettlementReceipt";
 import MerchantReturnQueue from "@/components/warehouse/MerchantReturnQueue";
 import { EnterpriseMerchantFinanceInbox } from "@/components/MerchantFinanceWorkspace";
 import SettlementReceiptLink from "@/components/SettlementReceiptLink";
+import WayCodReconciliation from "@/components/finance/WayCodReconciliation";
 type Row = Record<string, any>;
 type RtoRow = {
   delivery_way_id: string;
@@ -48,6 +49,13 @@ export default function MerchantSettlementPage(){
    setTransfers(current=>current.map(transfer=>transfer.id===id?{...transfer,...patch}:transfer));
  }
  const [adjustment,setAdjustment]=useState({type:"NONE",direction:"CREDIT",amount:"",reason:""});
+ const [advanceRecovery,setAdvanceRecovery]=useState({amount:"",reference:""});
+ useEffect(()=>{setAdvanceRecovery({amount:"",reference:""});},[merchant,selected]);
+ const advanceAmount=Number(advanceRecovery.amount||0);
+ const validAdvance=advanceRecovery.amount==="" || (Number.isFinite(advanceAmount)
+   && advanceAmount>0 && Math.round(advanceAmount*100)/100===advanceAmount
+   && advanceRecovery.reference.trim().length>=3);
+
  const [post,setPost]=useState({batch:"",type:"REFUND",direction:"CREDIT",amount:"",reason:"",evidence:""});
  const [review,setReview]=useState({id:"",action:"APPROVE",note:""});
  const [requests,setRequests]=useState<Row[]>([]);
@@ -195,14 +203,21 @@ export default function MerchantSettlementPage(){
    const basePayable=chosen.reduce((sum,row)=>sum+Number(row.merchant_final_settlement_amount||0),0);
    if(basePayable<=0){setError("Merchant payout must be positive before creating a batch.");return;}
    if(adjustment.type!=="NONE"&&adjustment.direction==="DEDUCTION"&&amount>=basePayable){setError("Deduction exceeds this draft merchant payable. Use a separately approved recovery transaction rather than creating negative payout.");return;}
+   if(!validAdvance){setError("Enter a positive advance recovery amount and the pickup advance payment reference.");return;}
+   if(basePayable+manualAdjustment-advanceAmount<=0){
+     setError("No positive payout remains. Reconcile a fully advanced or recoverable balance separately.");
+     return;
+   }
    const reason=adjustment.type==="NONE"?"No adjustment":adjustment.type+" / "+adjustment.direction+": "+adjustment.reason.trim();
-   await mutate(()=>rpc("be_finance_create_settlement_batch_v3",{p_parcel_ids:selected,p_period_from:from||null,p_period_to:to||null,p_planned_payment_date:null,p_batch_credits:adjustment.type!=="NONE"&&adjustment.direction==="CREDIT"?amount:0,p_batch_deductions:adjustment.type!=="NONE"&&adjustment.direction==="DEDUCTION"?amount:0,p_advance_recovery:0,p_withholding_tax:0,p_payment_method:payment.method,p_merchant_bank_account:payment.account||null,p_finance_remarks:"Created from live merchant settlement. Manual adjustment: "+reason}),"Draft batch created. Submit for independent review and approval.");
+   const advanceNote=advanceAmount>0?" · Pickup advance recovery evidence: "+advanceRecovery.reference.trim():"";
+
+   await mutate(()=>rpc("be_finance_create_settlement_batch_v3",{p_parcel_ids:selected,p_period_from:from||null,p_period_to:to||null,p_planned_payment_date:null,p_batch_credits:adjustment.type!=="NONE"&&adjustment.direction==="CREDIT"?amount:0,p_batch_deductions:adjustment.type!=="NONE"&&adjustment.direction==="DEDUCTION"?amount:0,p_advance_recovery:advanceAmount,p_withholding_tax:0,p_payment_method:payment.method,p_merchant_bank_account:payment.account||null,p_finance_remarks:"Created from live merchant settlement. Manual adjustment: "+reason+advanceNote}),"Draft batch created. Submit for independent review and approval.");
  }
  const paymentDraft=prepareMerchantTransfers(transfers,new Map(payableBatches.map((batch:Row)=>[String(batch.id),Number(batch.outstanding_amount)])));
  const paymentTotal=paymentDraft.total;
  const selectedPayable=chosen.reduce((total,r)=>total+Number(r.merchant_final_settlement_amount||0),0);
  const manualAdjustment=adjustment.type==="NONE"?0:(adjustment.direction==="CREDIT"?1:-1)*Number(adjustment.amount||0);
- const payoutBeforeRto=selectedPayable+manualAdjustment;
+ const payoutBeforeRto=selectedPayable+manualAdjustment-advanceAmount;
  let draftReturnFee=0;
  if (chosen.length) {
    const capacityInCents=Math.round(payoutBeforeRto*100);
@@ -214,7 +229,7 @@ export default function MerchantSettlementPage(){
    }
    draftReturnFee=feesInCents/100;
  }
- const canDraft=canCreate&&Boolean(currentRtoPreview&&!currentRtoPreview.error)&&!loading&&!busy&&selected.length>0&&chosen.length===selected.length&&chosen.every(r=>r.settlement_eligible&&Number(r.merchant_final_settlement_amount)>0)&&selectedPayable>0;
+ const canDraft=canCreate&&Boolean(currentRtoPreview&&!currentRtoPreview.error)&&!loading&&!busy&&selected.length>0&&chosen.length===selected.length&&chosen.every(r=>r.settlement_eligible&&Number(r.merchant_final_settlement_amount)>0)&&selectedPayable>0&&validAdvance&&payoutBeforeRto>0;
  const canSubmitAdjustment=canCreate&&!busy&&Boolean(post.batch)&&postAmountValid&&postEvidenceValid&&post.reason.trim().length>=8;
  const stageButton="inline-flex min-h-10 shrink-0 items-center justify-center rounded-lg px-3 py-2 text-xs font-extrabold transition disabled:cursor-not-allowed disabled:opacity-50";
  const primaryStageButton=stageButton+" bg-amber-400 text-[#06101e] hover:bg-amber-300";
@@ -343,6 +358,7 @@ export default function MerchantSettlementPage(){
     <EnterpriseMerchantFinanceInbox openWay={(code,way)=>void openInquiryParcel(code,way)}/>
   </section>}
   {activeTab==="parcels"&&<section id="settlement-parcels" role="tabpanel" aria-labelledby="settlement-tab-parcels" tabIndex={0} className="min-w-0">
+   <WayCodReconciliation/>
    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-[#0a192f] px-3 py-3">
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
      <label className="flex w-full min-w-0 items-center gap-2 rounded-xl sm:w-auto sm:min-w-60 border-2 border-amber-400/70 bg-[#06101e] px-3 py-2 text-xs">
@@ -383,6 +399,18 @@ export default function MerchantSettlementPage(){
        <div className="flex justify-between gap-2"><span className="text-slate-400">Finance received COD</span><strong>{money(chosen.reduce((a,r)=>a+Number(r.cod_received||0),0))}</strong></div>
        <div className="flex justify-between gap-2"><span className="text-slate-400">Britium entitlement</span><strong className="text-sky-400">{money(chosen.reduce((a,r)=>a+Number(r.net_system_delivery_charge||0),0))}</strong></div>
        <div className="border-t border-slate-800 pt-2"><p className="text-xs font-semibold text-rose-300">Optional reviewed deduction or credit</p><div className="mt-2 grid grid-cols-2 gap-2"><select aria-label="Adjustment purpose" className={field+" col-span-2 w-full text-xs"} value={adjustment.type} onChange={e=>setAdjustment({...adjustment,type:e.target.value})}>{["NONE","REFUND","PROMOTION","GOODWILL","OTHER"].map(v=><option key={v} value={v}>{v==="NONE"?"No adjustment":v}</option>)}</select><select aria-label="Adjustment direction" className={field+" w-full text-xs"} disabled={adjustment.type==="NONE"} value={adjustment.direction} onChange={e=>setAdjustment({...adjustment,direction:e.target.value})}><option value="CREDIT">Credit (+)</option><option value="DEDUCTION">Deduction (-)</option></select><input aria-label="Adjustment amount" type="number" min="0" step=".01" className="w-full rounded-lg bg-white px-3 py-2 text-xs text-slate-900" disabled={adjustment.type==="NONE"} placeholder="Amount MMK" value={adjustment.amount} onChange={e=>setAdjustment({...adjustment,amount:e.target.value})}/></div><textarea aria-label="Adjustment reason" maxLength={1000} rows={2} className="mt-2 w-full rounded-lg bg-white px-3 py-2 text-xs text-slate-900" disabled={adjustment.type==="NONE"} placeholder="Document the reason and approval reference" value={adjustment.reason} onChange={e=>setAdjustment({...adjustment,reason:e.target.value})}/><button className="text-xs font-bold text-rose-300 underline" onClick={()=>setDrawer("rto")}>Inspect RTO / returns</button></div>
+       <fieldset className="grid grid-cols-1 gap-2 border-t border-slate-800 pt-2 sm:grid-cols-2" disabled={!chosen.length||busy||!canCreate}>
+        <label className="block text-slate-300">Pickup advance to recover
+         <input className={field+" mt-1 w-full"} type="number" min="0" step="0.01" value={advanceRecovery.amount}
+          onChange={e=>setAdvanceRecovery(current=>({...current,amount:e.target.value}))}/>
+        </label>
+        <label className="block text-slate-300">Way IDs and advance payment reference
+         <input className={field+" mt-1 w-full"} maxLength={300} value={advanceRecovery.reference}
+          onChange={e=>setAdvanceRecovery(current=>({...current,reference:e.target.value}))}/>
+        </label>
+        {advanceRecovery.amount&&!validAdvance&&<p className="text-amber-300 sm:col-span-2">Enter the amount already paid and its payment reference.</p>}
+        {advanceRecovery.amount&&payoutBeforeRto<=0&&<p className="text-amber-300 sm:col-span-2">No payout remains. Review this Way before creating a batch.</p>}
+       </fieldset>
        {merchant&&<div className="flex justify-between gap-2"><span className="text-slate-400">Monthly RTO return fee</span><strong>{!currentRtoPreview?"Checking…":currentRtoPreview.error?"Preview unavailable":money(draftReturnFee)}</strong></div>}
        {pendingReturnFee>draftReturnFee&&<p className="text-slate-400">{money(pendingReturnFee-draftReturnFee)} in return fees will remain available for a later settlement.</p>}
        <div className="flex items-center justify-between gap-2 border-t border-slate-700 pt-3"><span className="font-extrabold uppercase text-amber-400">Net Merchant Payout</span><strong className="text-lg text-emerald-400">{money(payoutBeforeRto-draftReturnFee)}</strong></div>
