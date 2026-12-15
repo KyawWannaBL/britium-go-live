@@ -1,8 +1,9 @@
 // @ts-nocheck
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
+import { finishEnterpriseGoogleSignIn, hasEnterpriseGoogleReturn, startEnterpriseGoogleSignIn } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { defaultPortalForRole, normalizeRole } from "@/lib/portalRegistry";
 import { Card, CardContent } from "@/components/ui/card";
@@ -110,6 +111,7 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState<boolean>(() => getRememberMe());
   const [showPassword, setShowPassword] = useState(false);
+  const googleReturnStarted = useRef(false);
   const [portalType, setPortalType] = useState<
     "enterprise" | "merchant" | "rider" | "finance"
   >(() => new URLSearchParams(loc.search).get("mode") === "merchant" ? "merchant" : "enterprise");
@@ -281,6 +283,52 @@ export default function Login() {
     }
   }
 
+  async function finishAuthorizedLogin(user: any, isDefault = false) {
+    const prof = await loadProfile(user.id, Boolean(user.user_metadata?.britium_merchant_application));
+    await auth.refreshProfile();
+    setCurrentRole(prof.role);
+    setTargetPath(defaultPortalForRole(prof.role) || "/dashboard");
+    if (prof.mustChange || isDefault) {
+      setView("force_change");
+      return;
+    }
+    if (await ensureMfa(prof.role)) await goAfterAuth(prof.role);
+  }
+
+  useEffect(() => {
+    if (googleReturnStarted.current || !hasEnterpriseGoogleReturn()) return;
+    googleReturnStarted.current = true;
+    setLoading(true);
+    void (async () => {
+      let sessionSet = false;
+      try {
+        const session = await finishEnterpriseGoogleSignIn();
+        const { data, error } = await supabase.auth.setSession(session);
+        if (error) throw error;
+        sessionSet = true;
+        if (!data.user) throw new Error("Google sign-in returned no account.");
+        await finishAuthorizedLogin(data.user);
+      } catch (failure: any) {
+        if (sessionSet) await supabase.auth.signOut({ scope: "local" });
+        setErrorMsg(failure?.message || t("Google sign-in failed.", "Google ဖြင့် ဝင်ရောက်၍ မရပါ။"));
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
+
+  async function loginWithGoogle() {
+    clearMessages();
+    setLoading(true);
+    try {
+      setRememberMe(remember);
+      await startEnterpriseGoogleSignIn();
+    } catch (failure: any) {
+      setErrorMsg(failure?.message || t("Google sign-in failed.", "Google ဖြင့် ဝင်ရောက်၍ မရပါ။"));
+      setLoading(false);
+    }
+  }
+
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
     clearMessages();
@@ -300,24 +348,8 @@ export default function Login() {
       });
       if (error) throw error;
 
-      const prof = await loadProfile(data.user.id, Boolean(data.user.user_metadata?.britium_merchant_application));
-      await auth.refreshProfile();
-      setCurrentRole(prof.role);
-
-      const dst = defaultPortalForRole(prof.role);
-      setTargetPath(dst || "/dashboard");
-
       const isDefault = password === "P@ssw0rd1" || password.startsWith("Britium@");
-
-      if (prof.mustChange || isDefault) {
-        setView("force_change");
-        return;
-      }
-
-      const passed = await ensureMfa(prof.role);
-      if (!passed) return;
-
-      await goAfterAuth(prof.role);
+      await finishAuthorizedLogin(data.user, isDefault);
     } catch (e: any) {
       console.error("Login failed", e);
       await supabase.auth.signOut();
@@ -669,6 +701,13 @@ export default function Login() {
                 </div>
               )}
 
+
+              {(portalType === "enterprise" || portalType === "finance") && SUPABASE_CONFIGURED && (
+                <Button type="button" variant="outline" className="mt-5 min-h-11 w-full"
+                  disabled={loading} onClick={() => void loginWithGoogle()}>
+                  {t("Sign in with Google", "Google ဖြင့် ဝင်ရောက်ရန်")}
+                </Button>
+              )}
               <form onSubmit={handleLogin} className="mt-6 space-y-5">
                 <div className="space-y-2">
                   <FieldLabel
