@@ -1,4 +1,12 @@
 const myanmar: Record<string, string> = {
+  "Export Excel with photos": "ဓာတ်ပုံများပါသော Excel ထုတ်ယူရန်",
+  "Preparing Excel…": "Excel ဖိုင် ပြင်ဆင်နေသည်…",
+  "Photo could not be loaded": "ဓာတ်ပုံကို ရယူ၍မရပါ",
+  "No archived photo": "မှတ်တမ်းတွင် ဓာတ်ပုံ မရှိပါ",
+  "Awaiting confirmation": "အတည်ပြုချက် စောင့်ဆိုင်းနေသည်",
+  "Confirmation": "အတည်ပြုချက်",
+  "Photo evidence": "ဓာတ်ပုံအထောက်အထား",
+  "Parcel photo": "ပါဆယ်ဓာတ်ပုံ",
   "Operations notifications": "ပို့ဆောင်ရေး အသိပေးချက်များ",
   "Daily parcel activity": "နေ့စဉ်ပါဆယ် လှုပ်ရှားမှု",
   "Activity date": "လှုပ်ရှားမှုရက်စွဲ",

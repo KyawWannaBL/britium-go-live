@@ -61,6 +61,7 @@ export function MerchantDailyActivities({ label, revision }: { label: (value: st
   const [selected, setSelected] = useState<Pending>();
   const [response, setResponse] = useState("");
   const [sending, setSending] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -92,12 +93,74 @@ export function MerchantDailyActivities({ label, revision }: { label: (value: st
     }
   }
 
+  async function exportActivity() {
+    if (exporting) return;
+    setExporting(true);
+    setError("");
+    try {
+      const [xlsx, { buildParcelActivityWorkbook }, { findComplaintPhoto }] = await Promise.all([
+        import("xlsx"), import("@/lib/parcelActivityWorkbook"), import("@/lib/parcelActivityPhotos"),
+      ]);
+      const items: Activity[] = [];
+      for (let exportPage = 1; ; exportPage++) {
+        const report = await activityCall<Report>("report", { date, page: exportPage });
+        items.push(...report.items);
+        if (exportPage * 100 >= report.total || report.items.length < 100) break;
+      }
+      const rows = [];
+      // Limit simultaneous downloads so large reports do not flood the photo archive.
+      for (let index = 0; index < items.length; index += 4) {
+        rows.push(...await Promise.all(items.slice(index, index + 4).map(async item => {
+          const pending = !!item.customer_exception && !item.merchant_decision;
+          const evidence = pending ? await findComplaintPhoto(item.delivery_way_id, item.activity_date).catch(() => ({
+            kind: null, photo: undefined, unavailable: true,
+          })) : undefined;
+          const photoStatus = !evidence ? "" : evidence.kind === "DELIVERY" ? label("Delivery proof")
+            : evidence.kind === "PICKUP" ? label("Pickup photo")
+            : label(evidence.unavailable ? "Photo could not be loaded" : "No archived photo");
+          return {
+            cells: [
+              item.activity_date, item.delivery_way_id,
+              item.source === "Customer Service" ? "" : new Intl.DateTimeFormat("en-GB", {
+                timeStyle: "short", timeZone: "Asia/Yangon", hour12: false,
+              }).format(new Date(item.happened_at)),
+              label(display(item.outcome)), item.provider ?? "", label(item.source),
+              [item.customer_exception && label(display(item.customer_exception)), item.merchant_message].filter(Boolean).join(" · "),
+              pending ? label("Awaiting confirmation") : [item.merchant_decision && label(display(item.merchant_decision)), item.merchant_response].filter(Boolean).join(" · "),
+              photoStatus, "",
+            ],
+            photo: evidence?.photo,
+          };
+        })));
+      }
+      const headers = ["Activity date", "Way ID", "Time", "Outcome", "Branch or provider", "Source", "Update", "Confirmation", "Photo evidence", "Parcel photo"].map(label);
+      const bytes = buildParcelActivityWorkbook(xlsx, headers, rows);
+      const url = URL.createObjectURL(new Blob([Uint8Array.from(bytes)], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Britium-Daily-Parcel-Activity-${date}.xlsx`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setError(errorText(error));
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return <section className="merchant-panel space-y-4">
     <h2 className="text-lg font-semibold">{label("Daily parcel activity")}</h2>
     <div className="flex flex-wrap items-end gap-3">
-      <label>{label("Activity date")} <input type="date" value={date} max={today()} required
+      <label>{label("Activity date")} <input type="date" value={date} max={today()} required disabled={exporting}
         onChange={event => { if (event.target.value) { setDate(event.target.value); setPage(1); } }} /></label>
-      <button className="merchant-button" type="button" onClick={() => setRefresh(value => value + 1)}>{label("Refresh")}</button>
+      <button className="merchant-button" type="button" onClick={() => setRefresh(value => value + 1)}>{label("Refresh")}</button> 
+      <button className="merchant-button" type="button" disabled={exporting || !result?.total} onClick={() => void exportActivity()}>
+        {label(exporting ? "Preparing Excel…" : "Export Excel with photos")}
+      </button>
     </div>
     {error && <p role="alert">{error}</p>}
     {!result && !error && <p role="status">{label("Loading parcel activity…")}</p>}
