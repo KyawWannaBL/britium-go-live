@@ -2,6 +2,7 @@ import BranchDepartmentRoute from '@/components/branch/BranchDepartmentRoute';
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { HashRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { Globe, Menu } from "lucide-react";
+import WayCodStatusLookup from "@/components/finance/WayCodStatusLookup";
 import GlobalNextProcessGuide from "@/components/GlobalNextProcessGuide";
 import Sidebar, { workspaceTitle } from "@/components/Sidebar";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -12,6 +13,10 @@ import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { LanguageProvider, useLanguage } from "@/contexts/LanguageContext";
 import { normalizeRole, defaultPortalForRole } from "@/lib/portalRegistry";
 import { canRoleOpenPath } from "@/lib/accessControl";
+
+function WithWayCodStatus({ children }: { children: ReactNode }) {
+  return <><WayCodStatusLookup />{children}</>;
+}
 
 function BranchDispatchRoute() {
   const { profile } = useAuth();
@@ -300,10 +305,10 @@ function AppRoutes() {
             <Route path="/branch-team/finance" element={<BranchTeamPage />} />
             <Route path="/cs-command" element={<BranchDepartmentRoute module="cs"><CustomerServiceCommandCenterPage /></BranchDepartmentRoute>} />
             <Route path="/cs-portal" element={<BranchDepartmentRoute module="cs"><CustomerServicePortalPage /></BranchDepartmentRoute>} />
-            <Route path="/cs-third-party" element={<ThirdPartyDeliveryConfirmationPage />} />
+            <Route path="/cs-third-party" element={<WithWayCodStatus><ThirdPartyDeliveryConfirmationPage /></WithWayCodStatus>} />
             <Route path="/data-entry" element={<DataEntryFinancialV2Page />} />
             <Route path="/finance/data-entry-review" element={<FinanceDataEntryReviewPage />} />
-            <Route path="/finance/merchant-settlement" element={<MerchantSettlementPage />} />
+            <Route path="/finance/merchant-settlement" element={<WithWayCodStatus><MerchantSettlementPage /></WithWayCodStatus>} />
             <Route path="/finance/accounting" element={<AccountingPortalPage />} />
             <Route path="/finance/accounting-master" element={<AccountingMasterWorkspacePage />} />
             <Route path="/merchant-accounts" element={<MerchantAccountsPage />} />
@@ -333,7 +338,7 @@ function AppRoutes() {
             <Route path="/rider" element={<RiderPage />} />
             <Route path="/rider-settlement" element={<RiderSettlementPage />} />
             <Route path="/settings" element={<SettingsPage />} />
-            <Route path="/supervisor-pickup" element={<SupervisorPickupAssignmentGoLivePage />} />
+            <Route path="/supervisor-pickup" element={<WithWayCodStatus><SupervisorPickupAssignmentGoLivePage /></WithWayCodStatus>} />
             <Route path="/supervisor-portal" element={<SupervisorPickupAssignmentGoLivePage />} />
             <Route path="/supervisor" element={<SupervisorPickupAssignmentGoLivePage />} />
             <Route path="/supervisor-wayplan" element={<SupervisorWayplanReviewPage />} />
@@ -352,8 +357,8 @@ function AppRoutes() {
             <Route path="/workforce-commission" element={<WorkforceCommissionPage />} />
             <Route path="/templates" element={<GoLiveTemplateCenterPage />} />
             <Route path="/go-live-readiness" element={<UATGoLiveCommandCenterPage />} />
-            <Route path="/ops-workflow" element={<UnifiedOperationsWorkflowPage />} />
-            <Route path="/dispatch-command" element={<BranchDispatchRoute />} />
+            <Route path="/ops-workflow" element={<WithWayCodStatus><UnifiedOperationsWorkflowPage /></WithWayCodStatus>} />
+            <Route path="/dispatch-command" element={<WithWayCodStatus><BranchDispatchRoute /></WithWayCodStatus>} />
 
             <Route path="/data-entry-excel" element={<DataEntryExcelRegisterPage />} />
             <Route path="/data-entry-photo" element={<DataEntryPhotoCheckPage />} />
@@ -391,3 +396,4 @@ export default function App() {
     </LanguageProvider>
   );
 }
+
