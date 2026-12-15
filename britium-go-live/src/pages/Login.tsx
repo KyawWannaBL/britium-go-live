@@ -1,5 +1,5 @@
 // @ts-nocheck
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
@@ -28,6 +28,8 @@ import {
 const REMEMBER_ME_KEY = "britium_remember_me";
 
 const SUPABASE_CONFIGURED = isSupabaseConfigured;
+// Enable only after callback, MFA, and backend authorization acceptance tests.
+const GOOGLE_WEB_ENABLED = import.meta.env.VITE_ENTERPRISE_GOOGLE_SIGNIN === 'true' && window.location.protocol === 'https:';
 
 function getRememberMe(): boolean {
   try {
@@ -48,16 +50,7 @@ function setRememberMe(next: boolean) {
 
 type View = "login" | "forgot" | "force_change" | "mfa";
 
-const MFA_REQUIRED_ROLES = new Set([
-  "SYS",
-  "APP_OWNER",
-  "SUPER_ADMIN",
-  "SUPER_A",
-  "ADM",
-  "MGR",
-  "ADMIN",
-  "super-admin",
-]);
+const MFA_REQUIRED_ROLES = new Set(["sys", "app-owner", "super-admin", "superadmin", "super-a", "adm", "mgr", "admin"]);
 
 async function loadProfile(userId: string, merchantApplicant: boolean) {
   const { data, error } = await supabase.rpc("be_login_access_profile");
@@ -102,6 +95,7 @@ export default function Login() {
   const [currentLang, setCurrentLang] = useState(lang || "en");
   const t = (en: string, my: string) => (currentLang === "en" ? en : my);
 
+  const googleReturnHandled = useRef(false);
   const [view, setView] = useState<View>("login");
   const [loading, setLoading] = useState(false);
   const [configMissing, setConfigMissing] = useState(false);
@@ -280,6 +274,54 @@ export default function Login() {
       setLoading(false);
     }
   }
+
+  async function startGoogleLogin() {
+    clearMessages();
+    if (!GOOGLE_WEB_ENABLED || !SUPABASE_CONFIGURED) return;
+    setLoading(true);
+    try {
+      // Do not carry an existing account into an account-selection flow.
+      await supabase.auth.signOut({ scope: "local" });
+      const redirectTo = new URL("/enterprise-portal?oauth=google", window.location.origin).href;
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo, queryParams: { prompt: "select_account" } },
+      });
+      if (error) throw error;
+    } catch (e: any) {
+      setErrorMsg(e?.message || t("Google sign-in failed.", "Google ဖြင့် ဝင်ရောက်၍ မရပါ။"));
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    const googleCallback = new URLSearchParams(window.location.search).get("oauth") === "google";
+    const resumeAuth = loc?.state?.resumeAuth === true;
+    if (!GOOGLE_WEB_ENABLED || googleReturnHandled.current || auth.loading ||
+        (!googleCallback && !resumeAuth)) return;
+    googleReturnHandled.current = true;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("oauth");
+    window.history.replaceState(window.history.state, "", url.href);
+    if (!auth.session?.user || !auth.profile?.authorized) {
+      setErrorMsg(t("Google sign-in was not approved. Use your registered account.", "Google ဝင်ရောက်မှု အတည်မပြုပါ။ မှတ်ပုံတင်ထားသော အကောင့်ကို သုံးပါ။"));
+      return;
+    }
+    setLoading(true);
+    void (async () => {
+      try {
+        const prof = await loadProfile(auth.session.user.id, false);
+        setCurrentRole(prof.role);
+        setTargetPath(defaultPortalForRole(prof.role));
+        if (prof.mustChange) { setView("force_change"); return; }
+        if (!(await ensureMfa(prof.role))) return;
+        await goAfterAuth(prof.role);
+      } catch (e: any) {
+        await supabase.auth.signOut({ scope: "local" });
+        setErrorMsg(e?.message || t("Account access denied.", "အကောင့်ဝင်ခွင့် မရှိပါ။"));
+      } finally { setLoading(false); }
+    })();
+  }, [auth.loading, auth.session, auth.profile, loc?.state?.resumeAuth]);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -765,6 +807,7 @@ export default function Login() {
                   )}
                 </button>
               </form>
+              {GOOGLE_WEB_ENABLED && <button type="button" disabled={loading} onClick={startGoogleLogin} className="mt-3 min-h-12 w-full rounded-xl border border-[#6b87a1] bg-white px-4 py-3 font-bold text-[#10213a] disabled:opacity-60">{t("Sign in with Google", "Google ဖြင့် ဝင်ရောက်ရန်")}</button>}
 
               <button
                 type="button"
