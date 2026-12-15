@@ -12,6 +12,7 @@ import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { LanguageProvider, useLanguage } from "@/contexts/LanguageContext";
 import { normalizeRole, defaultPortalForRole } from "@/lib/portalRegistry";
 import { canRoleOpenPath } from "@/lib/accessControl";
+import { supabase } from "@/lib/supabase";
 
 function BranchDispatchRoute() {
   const { profile } = useAuth();
@@ -250,6 +251,21 @@ function AppShell({ children }: { children: ReactNode }) {
 function AuthLayout() {
   const { loading, session, profile } = useAuth();
   const location = useLocation();
+  // This safeguard is enabled only on the OAuth acceptance branch until
+  // authorization is independently enforced by the backend.
+  const enforcePreviewAuth = import.meta.env.VITE_ENTERPRISE_GOOGLE_SIGNIN === "true";
+  const privileged = ["sys", "app-owner", "super-admin", "superadmin", "super-a", "adm", "mgr", "admin"].includes(normalizeRole(profile?.role));
+  const needsAssurance = enforcePreviewAuth && privileged && Boolean(session && profile?.authorized);
+  const [assurance, setAssurance] = useState<{ token: string; ok: boolean } | null>(null);
+  useEffect(() => {
+    if (!needsAssurance || !session?.access_token) return;
+    let active = true;
+    const token = session.access_token;
+    void supabase.auth.mfa.getAuthenticatorAssuranceLevel().then(({ data, error }) => {
+      if (active) setAssurance({ token, ok: !error && data?.currentLevel === "aal2" });
+    }).catch(() => { if (active) setAssurance({ token, ok: false }); });
+    return () => { active = false; };
+  }, [needsAssurance, session?.access_token]);
 
   if (loading) return <PageLoader />;
   if (!session) {
@@ -257,6 +273,13 @@ function AuthLayout() {
     const merchantAccounts = location.pathname === "/merchant-accounts" ? location.pathname + location.search : null;
     const from = merchantAccounts || (way ? "/cs-portal?way=" + encodeURIComponent(way) : null);
     return <Navigate to="/" replace state={from ? { from } : undefined} />;
+  }
+  if (enforcePreviewAuth && profile?.authorized && profile.must_change_password) {
+    return <Navigate to="/login" replace state={{ resumeAuth: true }} />;
+  }
+  if (needsAssurance) {
+    if (assurance?.token !== session.access_token) return <PageLoader />;
+    if (!assurance.ok) return <Navigate to="/login" replace state={{ resumeAuth: true }} />;
   }
   if (!profile?.authorized || !canRoleOpenPath(profile.role, location.pathname)) {
     return <Navigate to={defaultPortalForRole(profile?.role)} replace />;
