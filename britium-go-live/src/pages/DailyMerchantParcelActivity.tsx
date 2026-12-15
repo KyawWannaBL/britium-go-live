@@ -16,7 +16,6 @@ const today = () => {
 
 type Activity = {
   delivery_way_id: string;
-  manual_way_ids?: string[];
   activity_date: string;
   happened_at: string;
   outcome: string;
@@ -29,14 +28,16 @@ type Activity = {
   revision: number;
 };
 
-type Pending = Pick<Activity, "delivery_way_id" | "manual_way_ids" | "activity_date" | "merchant_message" | "customer_exception" | "revision">;
+type Pending = Pick<Activity, "delivery_way_id" | "activity_date" | "merchant_message" | "customer_exception" | "revision">;
 type Report = { items: Activity[]; total: number; pending: Pending[] };
 type StaffParcel = {
   way_id: string;
-  manual_way_ids?: string[];
   merchant_code: string;
   branch: string | null;
   update: Activity | null;
+  rider_alerted?: boolean;
+  rider_attempts?: { created_at: string; result_status: string; reason: string | null }[];
+  operation_replies?: { sent_at: string; message: string }[];
 };
 
 async function activityCall<T>(action: string, payload: Record<string, string | number>, signal?: AbortSignal) {
@@ -104,12 +105,12 @@ export function MerchantDailyActivities({ label, revision }: { label: (value: st
       <h3 className="font-semibold">{label("Exceptions awaiting your confirmation")}</h3>
       <ul className="space-y-2">{result.pending.map(item => <li key={item.delivery_way_id + item.activity_date}>
         <button type="button" className="merchant-button" disabled={sending} onClick={() => { setSelected(item); setResponse(""); }}>
-          {item.delivery_way_id}{item.manual_way_ids?.length ? " (" + item.manual_way_ids.join(", ") + ")" : ""} · {item.activity_date} · {display(item.customer_exception ?? "")}
+          {item.delivery_way_id} · {item.activity_date} · {display(item.customer_exception ?? "")}
         </button>
       </li>)}</ul>
     </section>}
     {selected && <div className="space-y-2 rounded border p-3">
-      <p><strong>{selected.delivery_way_id}</strong>{selected.manual_way_ids?.length ? " (" + selected.manual_way_ids.join(", ") + ")" : ""} · {selected.merchant_message}</p>
+      <p><strong>{selected.delivery_way_id}</strong> · {selected.merchant_message}</p>
       <label className="block">{label("Response")}
         <textarea className="block w-full" value={response} maxLength={1000} onChange={event => setResponse(event.target.value)} />
       </label>
@@ -122,11 +123,10 @@ export function MerchantDailyActivities({ label, revision }: { label: (value: st
     {result && (result.items.length ? <>
       <div className="overflow-x-auto">
         <table className="w-full text-left">
-          <thead><tr>{["System Way ID", "Manual Way ID", "Time", "Outcome", "Branch or provider", "Source", "Update"].map(title =>
+          <thead><tr>{["Way ID", "Time", "Outcome", "Branch or provider", "Source", "Update"].map(title =>
             <th key={title} scope="col" className="p-2">{label(title)}</th>)}</tr></thead>
           <tbody>{result.items.map(item => <tr key={[item.delivery_way_id, item.source, item.outcome].join(":")} className="border-t">
             <td className="p-2">{item.delivery_way_id}</td>
-            <td className="p-2">{item.manual_way_ids?.join(", ") || "—"}</td>
             <td className="p-2">{item.source === "Customer Service" ? item.activity_date : new Intl.DateTimeFormat(undefined, { timeStyle: "short", timeZone: "Asia/Yangon" }).format(new Date(item.happened_at))}</td>
             <td className="p-2">{display(item.outcome)}</td>
             <td className="p-2">{item.provider ?? "—"}</td>
@@ -155,6 +155,20 @@ export function CustomerServiceDailyActivity() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [notifyRider, setNotifyRider] = useState(false);
+  const [inbox, setInbox] = useState<{id:string; delivery_way_id:string; activity_date:string; merchant_code:string; message:string}[]>([]);
+  const [inboxError, setInboxError] = useState("");
+  const [inboxRefresh, setInboxRefresh] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void activityCall<{items: typeof inbox}>("cs_replies", {}, controller.signal).then(result => {
+      if (!controller.signal.aborted) { setInbox(result.items); setInboxError(""); }
+    }).catch(error => {
+      if (!controller.signal.aborted) setInboxError(errorText(error));
+    });
+    return () => controller.abort();
+  }, [inboxRefresh]);
 
   function populate(current: StaffParcel) {
     setParcel(current);
@@ -164,14 +178,14 @@ export function CustomerServiceDailyActivity() {
     setMessage(current.update?.merchant_message ?? "");
   }
 
-  async function search(event: FormEvent) {
-    event.preventDefault();
+  async function search(reference: string, activityDate: string) {
     setBusy(true);
     setError("");
     setNotice("");
     setParcel(undefined);
     try {
-      populate(await activityCall<StaffParcel>("cs_lookup", { date, way_id: way }));
+      setNotifyRider(false);
+      populate(await activityCall<StaffParcel>("cs_lookup", { date: activityDate, way_id: reference }));
     } catch (error) {
       setError(errorText(error));
     } finally {
@@ -186,10 +200,14 @@ export function CustomerServiceDailyActivity() {
     setError("");
     setNotice("");
     try {
-      populate(await activityCall<StaffParcel>("cs_save", {
-        date, way_id: parcel.way_id, outcome, provider, exception, message, revision: parcel.update?.revision ?? 0,
-      }));
-      setNotice("Saved to the merchant’s daily report.");
+      const saved = await activityCall<StaffParcel>("cs_save", {
+        date, way_id: parcel.way_id, outcome, provider, exception, message, notify_rider: String(notifyRider), revision: parcel.update?.revision ?? 0,
+      });
+      populate(saved);
+      setNotice(saved.rider_alerted === true ? "Published to the merchant and sent to the assigned field team."
+        : saved.rider_alerted === false ? "Published to the merchant. No active assignee was found for the rider alert."
+        : "Saved to the merchant’s daily report.");
+      setNotifyRider(false);
     } catch (error) {
       setError(errorText(error));
     } finally {
@@ -200,15 +218,29 @@ export function CustomerServiceDailyActivity() {
   const field = "rounded border border-slate-500 bg-slate-900 p-2 text-slate-100";
   return <section className="my-4 space-y-3 rounded-lg border border-slate-600 p-4">
     <h2 className="text-lg font-semibold">Daily merchant activity / ကုန်သည်အတွက် နေ့စဉ်ပို့ဆောင်မှု</h2>
-    <form onSubmit={search} className="flex flex-wrap items-end gap-3">
+    <details className="space-y-2 rounded-lg border border-slate-600 p-3">
+      <summary className="cursor-pointer font-semibold">Merchant reply inbox / ကုန်သည်ပြန်စာများ</summary>
+      <button type="button" className={field} onClick={() => setInboxRefresh(value => value + 1)}>Refresh replies</button>
+      {inboxError && <p role="alert">{inboxError}</p>}
+      {!inboxError && !inbox.length && <p>No recent replies in your territory.</p>}
+      {inbox.map(item => <div key={item.id} className="border-t border-slate-600 pt-2">
+        <button type="button" className="text-sky-300 underline" disabled={busy} onClick={() => {
+          setWay(item.delivery_way_id);
+          setDate(item.activity_date);
+          void search(item.delivery_way_id, item.activity_date);
+        }}>{item.delivery_way_id}</button> · {item.merchant_code} · {item.activity_date}
+        <p className="break-words">{item.message}</p>
+      </div>)}
+    </details>
+    <form onSubmit={event => { event.preventDefault(); void search(way, date); }} className="flex flex-wrap items-end gap-3">
       <label className="grid gap-1">Activity date <input className={field} type="date" required max={today()} value={date} disabled={busy}
         onChange={event => { setDate(event.target.value); setParcel(undefined); }} /></label>
-      <label className="grid gap-1">System or manual Way ID <input className={field} value={way} required maxLength={120} disabled={busy}
+      <label className="grid gap-1">Way ID <input className={field} value={way} required maxLength={120} disabled={busy}
         onChange={event => { setWay(event.target.value); setParcel(undefined); }} /></label>
       <button type="submit" className={field} disabled={busy || !way.trim()}>Find parcel</button>
     </form>
     {parcel && <form onSubmit={save} className="space-y-3">
-      <p>{parcel.way_id} · Manual Way ID: {parcel.manual_way_ids?.join(", ") || "—"} · {parcel.merchant_code}{parcel.branch && ` · ${parcel.branch}`}</p>
+      <p>{parcel.way_id} · {parcel.merchant_code}{parcel.branch && ` · ${parcel.branch}`}</p>
       <div className="flex flex-wrap items-end gap-3">
         <label className="grid gap-1">Outcome <select className={field} required value={outcome} disabled={busy}
           onChange={event => { setOutcome(event.target.value); if (["DELIVERED","HANDED_TO_PARTNER"].includes(event.target.value)) setException(""); }}>
@@ -228,10 +260,141 @@ export function CustomerServiceDailyActivity() {
       <label className="grid gap-1">Message visible to merchant
         <textarea className={field} maxLength={1000} required value={message} disabled={busy} onChange={event => setMessage(event.target.value)} />
       </label>
+      {Boolean(parcel.rider_attempts?.length) && <section className="space-y-1">
+        <h3 className="font-semibold">Recent rider delivery attempts</h3>
+        {parcel.rider_attempts?.map((attempt,index)=><p key={attempt.created_at+index} className="break-words text-sm">
+          {new Date(attempt.created_at).toLocaleString("en-GB",{timeZone:"Asia/Yangon"})} · {display(attempt.result_status)} {attempt.reason && ` · ${attempt.reason}`}
+        </p>)}
+      </section>}
+      {Boolean(parcel.operation_replies?.length) && <section className="space-y-1">
+        <h3 className="font-semibold">Merchant replies</h3>
+        {parcel.operation_replies?.map((reply,index)=><p key={reply.sent_at+index} className="break-words text-sm">
+          {new Date(reply.sent_at).toLocaleString("en-GB",{timeZone:"Asia/Yangon"})} · {reply.message}
+        </p>)}
+      </section>}
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={notifyRider} disabled={busy} onChange={event=>setNotifyRider(event.target.checked)} />
+        Also alert the assigned rider or driver
+      </label>
       {parcel.update?.merchant_decision && <p>Merchant response: {display(parcel.update.merchant_decision)} {parcel.update.merchant_response}</p>}
       <button type="submit" className={field} disabled={busy || !message.trim()}>Publish merchant update</button>
     </form>}
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
+  </section>;
+}
+
+type OperationAlert = Activity & { can_call: boolean; latest_reply?: string };
+export function MerchantOperationNotifications({ label, onOpenWay }: {
+  label: (value: string) => string;
+  onOpenWay: (way: string) => void;
+}) {
+  const [items, setItems] = useState<OperationAlert[]>();
+  const [selected, setSelected] = useState<OperationAlert>();
+  const [message, setMessage] = useState("");
+  const [phone, setPhone] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const [busy, setBusy] = useState(false);
+
+  async function request<T>(action: string, payload: Record<string, string> = {}, signal?: AbortSignal): Promise<T> {
+    let call = supabase.rpc("be_merchant_operation_notifications" as never, { p_action: action, p_payload: payload } as never);
+    if (signal) call = call.abortSignal(signal);
+    const { data, error } = await call;
+    if (error) throw new Error(error.message);
+    return data as unknown as T;
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const load = () => void request<{items: OperationAlert[]}>("list", {}, controller.signal)
+      .then(result => {
+        if (!controller.signal.aborted) { setItems(result.items); setError(""); }
+      })
+      .catch(error => {
+        if (!controller.signal.aborted) setError(errorText(error));
+      });
+    load();
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") load(); }, 45000);
+    return () => { window.clearInterval(timer); controller.abort(); };
+  }, [refresh]);
+
+  function open(item: OperationAlert) {
+    setSelected(item);
+    setMessage("");
+    setPhone("");
+    setNotice("");
+    setError("");
+  }
+
+  async function act(action: "reply" | "phone" | "CONFIRMED" | "DISPUTED") {
+    if (!selected || busy) return;
+    setBusy(true);
+    setNotice("");
+    setError("");
+    const reference = { way_id: selected.delivery_way_id, date: selected.activity_date };
+    try {
+      if (action === "phone") {
+        const result = await request<{phone: string}>("phone", reference);
+        setPhone(result.phone);
+        return;
+      }
+      if (action === "reply") await request("reply", { ...reference, message });
+      else await activityCall("respond", { ...reference, revision: selected.revision, decision: action, message });
+      setSelected(undefined);
+      setNotice(label(action === "reply" ? "Reply sent to Customer Service." : "Exception response saved."));
+      setRefresh(value => value + 1);
+    } catch (error) {
+      setError(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="merchant-panel space-y-4">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-lg font-semibold">{label("Operations notifications")}</h2>
+      <button className="merchant-button" type="button" disabled={busy} onClick={() => setRefresh(value => value + 1)}>{label("Refresh")}</button>
+    </div>
+    {error && <p role="alert" className="merchant-error">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
+    {!items && !error && <p role="status">{label("Loading parcel activity…")}</p>}
+    {items?.length === 0 && <p>{label("No operations notifications.")}</p>}
+    {selected && <section className="space-y-3 rounded-lg border border-slate-500 p-3" aria-label={label("Response")}>
+      <h3 className="font-bold">{selected.delivery_way_id} · {label(display(selected.outcome))}</h3>
+      <p>{selected.merchant_message || (selected.customer_exception && label(display(selected.customer_exception)))}</p>
+      {selected.latest_reply && <p className="merchant-muted">{label("Latest reply")}: {selected.latest_reply}</p>}
+      <label className="block">{label("Response")}
+        <textarea className="mt-1 block w-full" value={message} maxLength={1000} disabled={busy}
+          onChange={event => setMessage(event.target.value)} />
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <button className="merchant-button merchant-primary" type="button" disabled={busy || !message.trim()} onClick={() => void act("reply")}>{label("Send reply")}</button>
+        {selected.source === "Customer Service" && selected.customer_exception && !selected.merchant_decision && <>
+          <button className="merchant-button" type="button" disabled={busy} onClick={() => void act("CONFIRMED")}>{label("Confirm exception")}</button>
+          <button className="merchant-button" type="button" disabled={busy || !message.trim()} onClick={() => void act("DISPUTED")}>{label("Dispute exception")}</button>
+        </>}
+        {selected.can_call && (phone
+          ? <a className="merchant-button" href={"tel:" + phone}>{label("Call recipient")}</a>
+          : <button className="merchant-button" type="button" disabled={busy} onClick={() => void act("phone")}>{label("Show call link")}</button>)}
+        <button className="merchant-button" type="button" disabled={busy} onClick={() => setSelected(undefined)}>{label("Cancel")}</button>
+      </div>
+    </section>}
+    <ul className="grid gap-2">
+      {items?.map(item => <li key={item.delivery_way_id + ":" + item.activity_date}
+        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-600 p-3">
+        <div className="min-w-0">
+          <p className="text-sm merchant-muted">{item.activity_date} · {label(item.source)}</p>
+          <p className="font-semibold">{item.delivery_way_id} · {label(display(item.outcome))}</p>
+          {item.merchant_message && <p className="break-words">{item.merchant_message}</p>}
+          {item.customer_exception && <p className="text-sm">{label(display(item.customer_exception))}</p>}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button className="merchant-button" type="button" disabled={busy} onClick={() => open(item)}>{label("Reply or call")}</button>
+          <button className="merchant-button" type="button" disabled={busy} onClick={() => onOpenWay(item.delivery_way_id)}>{label("Open Way")}</button>
+        </div>
+      </li>)}
+    </ul>
   </section>;
 }

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Barcode, Calculator, Camera, CircleHelp, Download, LayoutDashboard, Package, RefreshCw, Search, Truck, Upload, Wallet } from "lucide-react";
+import { Barcode, Bell, Calculator, Camera, CircleHelp, Download, LayoutDashboard, Package, RefreshCw, Search, Truck, Upload, Wallet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { QRCodeSVG } from "qrcode.react";
 import { MerchantShipmentHistory, MerchantStatementHistory, MerchantStatus } from "./MerchantReports";
 import { merchantReport } from "./merchantReportApi";
-import { MerchantDailyActivities } from "./DailyMerchantParcelActivity";
+import { MerchantDailyActivities, MerchantOperationNotifications } from "./DailyMerchantParcelActivity";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { merchantLabel } from "./merchantPortalLanguage";
@@ -20,6 +20,7 @@ const tabs = [
   { key: "overview", title: "Overview", icon: LayoutDashboard },
   { key: "pickups", title: "Pickups", icon: Truck },
   { key: "shipments", title: "Shipments", icon: Package },
+  { key: "operations-notifications", title: "Operations notifications", icon: Bell },
   { key: "daily-activity", title: "Daily parcel activity", icon: Package },
   { key: "photos", title: "Parcel Photos", icon: Camera },
   { key: "tracking", title: "Tracking & waybills", icon: Barcode },
@@ -319,6 +320,8 @@ export default function MerchantPortalPage() {
             {(["en", "my"] as const).map(locale => <button key={locale} type="button" lang={locale} aria-pressed={lang === locale} onClick={() => setLang(locale)}
               className="merchant-button">{locale === "en" ? "EN" : "မြန်မာ"}</button>)}
           </div>
+          <button type="button" className={button} onClick={() => navigate("operations-notifications")}
+            title={label("Operations notifications")} aria-label={label("Operations notifications")}><Bell size={16} aria-hidden="true" /></button>
           <button type="button" className={button} onClick={() => void load()} disabled={loading} title={label("Refresh")} aria-label={label("Refresh")}><RefreshCw size={16} aria-hidden="true" /></button>
           <button type="button" className={button} onClick={() => void signOut()}>{label("Sign out")}</button>
         </div>
@@ -479,6 +482,9 @@ export default function MerchantPortalPage() {
         <div hidden={active !== "shipments"}>
           <MerchantShipmentHistory label={label} onOpen={id => void findShipment(id)} revision={refreshRevision} enabled={active === "shipments"} />
         </div>
+
+        {active === "operations-notifications" &&
+          <MerchantOperationNotifications label={label} onOpenWay={way => void findShipment(way)} />}
 
         {active === "daily-activity" && <MerchantDailyActivities label={label} revision={refreshRevision} />}
 
