@@ -8,6 +8,7 @@ export type DataEntryProviderCode =
   | "DK DELIVERY"
   | "MDY BRANCH"
   | "NPT BRANCH"
+  | "SKY DELI"
   | "ROYAL EXPRESS"
   | "H.TERMINAL DROP-OFF"
   | "GRS"
@@ -54,10 +55,9 @@ export type DataEntryProviderRouting = {
   mapRequired: boolean;
   stationRequired: boolean;
   reason:
-    | "NAYPYITAW_EXCEPTION_OUTSIDE_CORE"
     | "MANDALAY_DK_SERVICE_AREA"
     | "MANDALAY_BRANCH_SERVICE_AREA"
-    | "NAYPYITAW_BRANCH_SERVICE_AREA"
+    | "NAYPYITAW_SKY_DELI_SERVICE_AREA"
     | "EXPLICIT_ROYAL_DAGON"
     | "EXACT_BRITIUM_ROUTE"
     | "OUTSIDE_CORE_ROYAL_DEFAULT"
@@ -83,11 +83,6 @@ function keySet(values: readonly string[]): Set<string> {
   return new Set(values.map(compactLocationKey).filter(Boolean));
 }
 
-const NAYPYITAW_ROYAL_EXCEPTIONS = keySet([
-  "Tatkon", "Tat Kon", "တပ်ကုန်း",
-  "Lewe", "Le Way", "လယ်ဝေး",
-]);
-
 // Britium Mandalay Branch Office serves the seven city townships in the
 // tariff master. Other townships in Mandalay Region continue to Royal.
 const MANDALAY_BRANCH_SERVICE_AREA = keySet([
@@ -101,7 +96,9 @@ const MANDALAY_BRANCH_SERVICE_AREA = keySet([
   "Patheingyi", "Pathein Gyi", "ပုသိမ်ကြီး",
 ]);
 
-const NAYPYITAW_BRANCH_SERVICE_AREA = keySet([
+const NAYPYITAW_SKY_DELI_SERVICE_AREA = keySet([
+  "Elar", "Aye Lar", "ဧလာ", "အေလာ", "အေလာ (Elar)", "ေအလာ (Elar)",
+  "Tatkon", "Tatkone", "Tat Kon", "တပ်ကုန်း", "Lewe", "Le Way", "လယ်ဝေး",
   "Naypyitaw", "Nay Pyi Taw", "Naypyidaw", "နေပြည်တော်",
   "Za Bu Thi Ri", "Zabuthiri", "ဇမ္ဗူသီရိ",
   "Pyinmana", "ပျဉ်းမနား",
@@ -125,8 +122,8 @@ const YANGON_BRITIUM_OUTREACH_SERVICE_AREA = keySet([
 
 export function stripServiceProviderDecoration(value: unknown): string {
   return String(value ?? "")
-    .replace(/[（(]\s*(?:royal(?:\s+express)?|dk(?:\s+delivery)?|grs|npt(?:\s+branch)?|h\.?\s*terminal(?:\s+drop-?off)?)\s*[)）]/gi, " ")
-    .replace(/(?:^|[\s/|·,-])(?:royal(?:\s+express)?|dk(?:\s+delivery)?|grs|npt(?:\s+branch)?|h\.?\s*terminal(?:\s+drop-?off)?)(?=$|[\s/|·,-])/gi, " ")
+    .replace(/[（(]\s*(?:sky\s+del(?:i|ivery)|royal(?:\s+express)?|dk(?:\s+delivery)?|grs|npt(?:\s+branch)?|h\.?\s*terminal(?:\s+drop-?off)?)\s*[)）]/gi, " ")
+    .replace(/(?:^|[\s/|·,-])(?:sky\s+del(?:i|ivery)|royal(?:\s+express)?|dk(?:\s+delivery)?|grs|npt(?:\s+branch)?|h\.?\s*terminal(?:\s+drop-?off)?)(?=$|[\s/|·,-])/gi, " ")
     .replace(/နေပြည်တော်\s*ရုံးခွဲ|မန္တလေး\s*ရုံးခွဲ|ရွိုင်ရယ်(?:\s*အိတ်စပရက်)?|ဒီကေ(?:\s*ဒီလီဗာရီ)?|ဂျီအာရ်အက်စ်|အဝေးပြေး\s*ဂိတ်ချ/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -135,6 +132,7 @@ export function stripServiceProviderDecoration(value: unknown): string {
 export function dataEntryProviderHint(value: unknown): DataEntryProviderCode {
   const source = String(value ?? "").normalize("NFC").toLowerCase();
   if (/h\.?\s*terminal|terminal\s+drop|highway\s+(?:bus\s+)?station|အဝေးပြေး\s*ဂိတ်ချ/.test(source)) return "H.TERMINAL DROP-OFF";
+  if (/\bsky\s+del(?:i|ivery)\b/.test(source)) return "SKY DELI";
   if (/royal|ရွိုင်ရယ်/.test(source)) return "ROYAL EXPRESS";
   if (/mandalay\s+branch(?:\s+office)?|မန္တလေး\s*ရုံးခွဲ/i.test(source)) return "MDY BRANCH";
   if (/(?:^|[^a-z])dk(?:[^a-z]|$)|ဒီကေ/.test(source)) return "DK DELIVERY";
@@ -206,7 +204,7 @@ function computeDataEntryServiceProvider(
   const isAyeyarwadyRegion=/^(ဧရာဝတီတိုင်း(?:ဒေသကြီး)?|(?:Ayeyarwady|Ayeyarwaddy|Irrawaddy) Region)$/i.test(cleanTownship);
   const inputKey=compactLocationKey(cleanTownship);
   const directMatches=tariffOptions.filter(option=>[compactLocationKey(option.destination_name),compactLocationKey(option.destination_key)].includes(inputKey)&&Boolean(inputKey));
-  const explicitTownship=Boolean(dagonTownship)||directMatches.length>0||[NAYPYITAW_ROYAL_EXCEPTIONS,MANDALAY_BRANCH_SERVICE_AREA,NAYPYITAW_BRANCH_SERVICE_AREA,YANGON_BRITIUM_OUTREACH_SERVICE_AREA].some(set=>set.has(inputKey));
+  const explicitTownship=Boolean(dagonTownship)||directMatches.length>0||[MANDALAY_BRANCH_SERVICE_AREA,NAYPYITAW_SKY_DELI_SERVICE_AREA,YANGON_BRITIUM_OUTREACH_SERVICE_AREA].some(set=>set.has(inputKey));
   const candidateKeys = new Set((explicitTownship
     ? [inputKey]
     : [inputKey,compactLocationKey(postal.township),compactLocationKey(postal.townshipMm)]).filter(Boolean));
@@ -232,18 +230,15 @@ function computeDataEntryServiceProvider(
     reason = "EXPLICIT_ROYAL_DAGON";
     routeRegion = "YANGON";
     deliveryMode = "ROYAL_EXPRESS";
-  } else if ([...candidateKeys].some((candidate) => NAYPYITAW_ROYAL_EXCEPTIONS.has(candidate))) {
-    routeRegion = "OUTSIDE_CORE";
-    reason = "NAYPYITAW_EXCEPTION_OUTSIDE_CORE";
   } else if ([...candidateKeys].some((candidate) => MANDALAY_BRANCH_SERVICE_AREA.has(candidate))) {
     providerCode = "MDY BRANCH";
     reason = "MANDALAY_BRANCH_SERVICE_AREA";
     routeRegion = "MANDALAY";
     deliveryMode = "DOORSTEP_MAP";
     mapRequired = true;
-  } else if ([...candidateKeys].some((candidate) => NAYPYITAW_BRANCH_SERVICE_AREA.has(candidate))) {
-    providerCode = "NPT BRANCH";
-    reason = "NAYPYITAW_BRANCH_SERVICE_AREA";
+  } else if ([...candidateKeys].some((candidate) => NAYPYITAW_SKY_DELI_SERVICE_AREA.has(candidate))) {
+    providerCode = "SKY DELI";
+    reason = "NAYPYITAW_SKY_DELI_SERVICE_AREA";
     routeRegion = "NAYPYITAW";
     deliveryMode = "DOORSTEP_MAP";
     mapRequired = true;
@@ -293,7 +288,10 @@ function computeDataEntryServiceProvider(
     }
   }
 
-  const option = explicitRoyalDagon && fullRoyal ? fullRoyal : preferredTariff(exactMatches, providerCode);
+  const skyElarOption = providerCode === "SKY DELI" && ["elar", "ayelar", "ဧလာ", "အေလာ", "အေလာelar", "ေအလာelar"].includes(inputKey)
+    ? tariffOptions.find((option) => option.provider_code === "SKY DELI" && option.destination_key === "အေလာ")
+    : undefined;
+  const option = explicitRoyalDagon && fullRoyal ? fullRoyal : skyElarOption || preferredTariff(exactMatches, providerCode);
   const prefersMyanmar = /[\u1000-\u109f]/.test(raw || String(deliveryAddress ?? ""));
   const township = explicitRoyalDagon && option ? option.destination_name : dagonTownship || option?.destination_name
     || (explicitTownship ? cleanTownship : (prefersMyanmar ? postal.townshipMm : postal.township))
@@ -340,8 +338,7 @@ export function serviceProviderOfficeLabel(providerCode: unknown, fallback?: unk
 export function providerRoutingMessage(route: DataEntryProviderRouting): string {
   switch (route.reason) {
     case "MANDALAY_BRANCH_SERVICE_AREA": return "Mandalay service area · Britium Mandalay Branch Office selected automatically.";
-    case "NAYPYITAW_BRANCH_SERVICE_AREA": return "Naypyitaw service area · NPT Branch selected automatically.";
-    case "NAYPYITAW_EXCEPTION_OUTSIDE_CORE": return "Tatkon / Lewe are outside the NPT Branch area; the item-price routing rule applies.";
+    case "NAYPYITAW_SKY_DELI_SERVICE_AREA": return "Naypyitaw service area · SKY Deli selected automatically.";
     case "EXPLICIT_ROYAL_DAGON": return "Royal Express explicitly selected for this Dagon township.";
     case "EXACT_BRITIUM_ROUTE": return "Britium service area · Britium Express selected automatically.";
     case "OUTSIDE_CORE_ROYAL_DEFAULT": return "Outside Yangon/Britium outreach, Mandalay, and eligible Naypyitaw · Royal Express selected automatically.";
