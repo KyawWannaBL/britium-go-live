@@ -1207,17 +1207,17 @@ export default function WarehousePage() {
           </div>
         </nav>
         <div ref={warehouseTableScroll} role="region" aria-label="Warehouse scan results" tabIndex={0} className="be-operations-scroll">
-          <table className="w-full min-w-[1980px] text-sm">
-            <thead className="sticky top-0 z-10 bg-[#0B2133] text-left text-xs uppercase text-slate-400">
+          <table className="w-full min-w-[3100px] table-auto break-normal text-sm">
+            <thead className="sticky top-0 z-10 whitespace-nowrap bg-[#0B2133] text-left text-xs uppercase text-slate-400">
               <tr>
                 <th className="p-2">#</th>
                 <th className="p-2">Way ID / Waybill</th>
-                <th className="p-2">Merchant</th>
+                <th className="min-w-[144px] p-2">Merchant</th>
                 <th className="p-2">Recipient</th>
-                <th className="p-2">Phone</th>
-                <th className="p-2">Township</th>
-                <th className="p-2 text-right">COD</th>
-                <th className="p-2">WH Status</th>
+                <th className="min-w-[124px] p-2">Phone</th>
+                <th className="min-w-[136px] p-2">Township</th>
+                <th className="min-w-[100px] p-2 text-right">COD</th>
+                <th className="min-w-[168px] p-2">WH Status</th>
                 <th className="p-2">Inbound Scan</th>
                 <th className="p-2">Dispatch Stage</th>
                 <th className="p-2">Wayplan</th>
@@ -1240,15 +1240,15 @@ export default function WarehousePage() {
                 const code = track(r);
                 return (
                   <tr key={code} className="border-t border-slate-800 align-top hover:bg-slate-900/40">
-                    <td className="p-2 text-slate-500">{firstTableRow + idx + 1}</td>
-                    <td className="p-2 min-w-[150px] font-semibold text-sky-300">{code || "-"}</td>
+                    <td className="whitespace-nowrap p-2 text-slate-500">{firstTableRow + idx + 1}</td>
+                    <td className="min-w-[150px] whitespace-nowrap p-2 font-semibold text-sky-300">{code || "-"}</td>
                     <td className="p-2">{r.merchant_name || r.merchant_code || "-"}</td>
                     <td className="p-2 min-w-[180px]">{r.recipient_name || "-"}</td>
-                    <td className="p-2">{r.phone_number || r.recipient_phone || "-"}</td>
+                    <td className="whitespace-nowrap p-2">{r.phone_number || r.recipient_phone || "-"}</td>
                     <td className="p-2">{r.delivery_township || "-"}</td>
-                    <td className="p-2 text-right">{money(r.cod_amount)}</td>
+                    <td className="whitespace-nowrap p-2 text-right">{money(r.cod_amount)}</td>
                     <td className="p-2">
-                      <span className={`inline-flex items-center rounded-full border px-2 py-1 text-xs font-semibold ${statusClass(status)}`}>
+                      <span className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-1 text-xs font-semibold ${statusClass(status)}`}>
                         {status === "DELIVERED" ? "Delivered" : status || "-"}
                       </span>
                     </td>
