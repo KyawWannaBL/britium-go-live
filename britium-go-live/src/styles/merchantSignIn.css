@@ -1,0 +1,96 @@
+/* Merchant authentication is a focused form, not a full-width operational worksheet.
+   Explicit markers and specificity isolate it from index.css's legacy main > section rules. */
+@media screen {
+  html body #root > main[data-be-merchant-sign-in] {
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0 !important;
+    height: auto !important;
+    min-height: 100vh !important;
+    min-height: 100dvh !important;
+    overflow: visible !important;
+    scrollbar-gutter: auto !important;
+    padding: clamp(16px, 4vw, 32px);
+    font-size: 16px;
+    line-height: 1.6;
+  }
+
+  html body #root > main[data-be-merchant-sign-in] > section[data-be-merchant-sign-in-card] {
+    box-sizing: border-box;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 520px !important;
+    margin: 0 auto !important;
+    padding: clamp(20px, 5vw, 36px);
+    border-radius: 20px;
+    overflow-wrap: break-word;
+    scrollbar-gutter: auto !important;
+  }
+
+  [data-be-merchant-sign-in-card] h1 {
+    font-size: clamp(22px, 3vw, 26px) !important;
+    line-height: 1.45 !important;
+    margin-bottom: 24px;
+    overflow-wrap: anywhere;
+  }
+
+  [data-be-merchant-sign-in-card] header {
+    margin-bottom: 20px;
+  }
+
+  [data-be-merchant-sign-in-card] :is(label, p, a, button, input) {
+    font-size: 15px !important;
+    line-height: 1.55;
+  }
+
+  [data-be-merchant-sign-in-card] label {
+    display: block;
+    color: #e5edf7 !important;
+    font-weight: 600;
+  }
+
+  html body #root [data-be-merchant-sign-in-card] input:is([type="email"], [type="password"]) {
+    min-width: 0;
+    width: 100%;
+    min-height: 48px;
+    box-sizing: border-box;
+    font-size: 16px !important;
+    background: #fff !important;
+    color: #10213a !important;
+    -webkit-text-fill-color: #10213a !important;
+    border: 1px solid #9cb2c5 !important;
+    border-radius: 9px !important;
+    color-scheme: light;
+  }
+
+  html body #root [data-be-merchant-sign-in-card] button.w-full {
+    min-height: 48px;
+    padding: 10px 16px;
+    border-radius: 9px !important;
+    white-space: normal;
+    font-weight: 700;
+  }
+
+  [data-be-merchant-sign-in-card] button[aria-pressed] {
+    min-height: 40px;
+    padding: 6px 12px;
+    white-space: nowrap;
+  }
+
+  [data-be-merchant-sign-in-card] :is(input, button, a):focus-visible {
+    outline: 3px solid #f6c772 !important;
+    outline-offset: 3px;
+  }
+
+  @media (max-width: 400px) {
+    html body #root > main[data-be-merchant-sign-in] { padding: 12px; }
+    html body #root > main[data-be-merchant-sign-in] > section[data-be-merchant-sign-in-card] { padding: 20px; }
+    [data-be-merchant-sign-in-card] button[aria-pressed] { min-height: 44px; }
+  }
+
+  @media (max-height: 600px) {
+    html body #root > main[data-be-merchant-sign-in] { align-items: start; }
+  }
+}

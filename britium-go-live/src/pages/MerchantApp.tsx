@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } f
 import { useAuth, getErrorMessage } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { merchantGoogleAvailable, supabase } from "@/integrations/supabase/client";
+import "../styles/merchantSignIn.css";
 
 const MerchantPortalPage = lazy(() => import("./MerchantPortalPage"));
 const inputStyle = "mt-1 block min-h-11 w-full rounded-lg border border-[#9cb2c5] bg-white px-3 text-[#10213a]";
@@ -10,8 +11,8 @@ const buttonStyle = "min-h-11 w-full rounded-lg bg-[#e9be55] px-4 py-2 font-bold
 function MerchantSignIn({ children }: { children: ReactNode }) {
   const { lang, setLang, t } = useLanguage();
   return (
-    <main lang={lang} className="grid min-h-dvh place-items-center bg-[#0b1c30] px-4 py-8 text-white">
-      <section className="w-full max-w-md rounded-2xl border border-[#34516c] bg-[#102a49] p-6 shadow-xl sm:p-8">
+    <main data-be-merchant-sign-in lang={lang} className="grid min-h-dvh place-items-center bg-[#0b1c30] px-4 py-8 text-white">
+      <section data-be-merchant-sign-in-card className="w-full max-w-md rounded-2xl border border-[#34516c] bg-[#102a49] p-6 shadow-xl sm:p-8">
         <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <img src="/merchant-portal/logo.webp" alt="Britium Express" width="54" height="54" className="rounded-lg bg-white" />
           <div className="flex gap-1" role="group" aria-label={t("Language", "ဘာသာစကား")}>
