@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import ProviderStatementReview, { type StatementEvidence } from "./ProviderStatementReview";
+import { useProviderReconciliationLive } from "@/hooks/useProviderReconciliationLive";
 
 type IncomeBasis = "COMMISSION" | "DELIVERY_SHARE" | "PROVIDER_COST";
 type Way = {
@@ -62,6 +64,8 @@ export default function ThirdPartyWaySettlement({
   const [revision, setRevision] = useState(0);
   const [page, setPage] = useState<Page | null>(null);
   const [selected, setSelected] = useState<Way | null>(null);
+  const [statement, setStatement] = useState<StatementEvidence | null>(null);
+  useProviderReconciliationLive(() => setRevision(current => current + 1), !!selected);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -88,15 +92,31 @@ export default function ThirdPartyWaySettlement({
     return () => { active = false; };
   }, [mode, search, from, to, offset, revision]);
 
+  async function openEvidence(wayId: string, evidence: StatementEvidence) {
+    setError("");setSuccess("");
+    try {
+      const { data, error } = await financeClient.rpc("be_finance_third_party_settlements_v1", {
+        p_status: "PENDING", p_search: wayId, p_offset: 0, p_from: null, p_to: null,
+      });
+      if (error) throw error;
+      const result = data as Page;
+      const way = result.rows.find(row=>row.delivery_way_id===wayId && row.ready_for_finance);
+      if (!way) throw new Error("This Way is no longer ready for Finance review. Refresh the evidence.");
+      if (Number(way.expected_cod_mmk)!==Number(evidence.statement_cod_mmk) || way.provider_code?.toUpperCase()!==evidence.provider.toUpperCase()) throw new Error("Current COD or provider has changed. Refresh the evidence.");
+      setMode("PENDING");setSearch(wayId);setSearchInput(wayId);setOffset(0);setPage(result);setStatement(evidence);setSelected(way);
+    } catch (error) { setError(errorText(error)); }
+  }
   function switchMode(next: "PENDING" | "CONFIRMED") {
     if (next === mode) return;
     setPage(null);
     setOffset(0);
     setSelected(null);
+    setStatement(null);
     setMode(next);
   }
   function saved(way: string) {
     setSelected(null);
+    setStatement(null);
     setSuccess(way);
     setOffset(0);
     setRevision(current => current + 1);
@@ -111,12 +131,13 @@ export default function ThirdPartyWaySettlement({
         "မြန်မာစံတော်ချိန် ဘဏ္ဍာရေးအတည်ပြုရက်အလိုက် Way တစ်ခုစီ၏ အတည်ပြုပြီး Britium ဝေစုကို တစ်ကြိမ်သာ တွက်ပါသည်။ COD နှင့် ခန့်မှန်းပို့ဆောင်ခ မပါဝင်ပါ။")
       : t("Use the provider’s delivery evidence and settlement statement to verify each Way, COD and Britium’s share.",
         "Provider ၏ ပို့ဆောင်မှုအထောက်အထားနှင့် ငွေရှင်းစာရင်းကို သုံး၍ Way၊ COD နှင့် Britium ဝေစုကို စစ်ပါ။")}</p>
+    {!incomeOnly && <ProviderStatementReview onReview={(id,evidence)=>{void openEvidence(id,evidence);}} />}
     {!incomeOnly && <div className="flex flex-wrap gap-2">
       <button className={button} type="button" aria-pressed={mode === "PENDING"} onClick={() => switchMode("PENDING")}>{t("Pending review","စစ်ဆေးရန်")}</button>
       <button className={button} type="button" aria-pressed={mode === "CONFIRMED"} onClick={() => switchMode("CONFIRMED")}>{t("Confirmed","အတည်ပြုပြီး")}</button>
     </div>}
     <form className="flex flex-wrap items-end gap-3" onSubmit={event => {
-      event.preventDefault(); setOffset(0); setSearch(searchInput.trim()); setSelected(null); setRevision(current => current + 1);
+      event.preventDefault(); setOffset(0); setSearch(searchInput.trim()); setSelected(null); setStatement(null); setRevision(current => current + 1);
     }}>
       <label className="text-sm">{t("Way ID, provider or merchant","Way ID၊ provider သို့မဟုတ် ကုန်သည်")}
         <input className={input} value={searchInput} onChange={event => setSearchInput(event.target.value)} maxLength={100} />
@@ -129,7 +150,7 @@ export default function ThirdPartyWaySettlement({
     </form>
     {success && <p role="status" className="text-emerald-300">{success} {t("settlement confirmed","ငွေရှင်းမှု အတည်ပြုပြီး")}</p>}
     {error && <p role="alert" className="text-red-300">{error}</p>}
-    {selected && <ReviewForm key={selected.delivery_way_id} way={selected} providers={page?.providers || []} onCancel={() => setSelected(null)} onSave={saved} />}
+    {selected && <ReviewForm key={selected.delivery_way_id} way={selected} providers={page?.providers || []} statement={statement} onCancel={() => {setSelected(null);setStatement(null);}} onSave={saved} />}
     {loading && <p role="status" className="text-slate-300">{t("Loading Ways…","Way စာရင်း ရယူနေသည်…")}</p>}
     {!loading && page && <>
       {mode === "CONFIRMED" && <p className="font-semibold text-emerald-200">{t("Confirmed net Britium income","အတည်ပြုပြီး Britium ဝင်ငွေ")} <span className="ml-2">{money(page.britium_income_mmk)} MMK</span></p>}
@@ -162,7 +183,7 @@ export default function ThirdPartyWaySettlement({
               <td className={cells}>{way.outcome?.replaceAll("_", " ")}</td>
               <td className={cells}>{money(way.pending_cost_mmk)} {way.cost_ledger_provider && <span className="text-xs text-slate-400">({way.cost_ledger_provider})</span>}</td>
               <td className={cells}>{way.ready_for_finance
-                ? <button className={button} type="button" onClick={() => setSelected(way)}>{t("Review Way","Way စစ်ရန်")}</button>
+                ? <button className={button} type="button" onClick={() => {setStatement(null);setSelected(way);}}>{t("Review Way","Way စစ်ရန်")}</button>
                 : way.previously_posted ? t("Previously posted","စာရင်းသွင်းပြီး") : t("Follow-up required","ဆက်လက်စစ်ဆေးရန်")}</td>
             </> : <>
               <td className={cells}>{money(way.received_cod_mmk)}</td><td className={cells}>{money(way.cod_deduction_mmk)}</td>
@@ -183,13 +204,14 @@ export default function ThirdPartyWaySettlement({
   </section>;
 }
 
-function ReviewForm({ way, providers, onCancel, onSave }: {
-  way: Way; providers: Provider[]; onCancel: () => void; onSave: (way: string) => void;
+function ReviewForm({ way, providers, statement, onCancel, onSave }: {
+  way: Way; providers: Provider[]; statement?: StatementEvidence | null; onCancel: () => void; onSave: (way: string) => void;
 }) {
   const [basis, setBasis] = useState<IncomeBasis>(() => way.expected_cod_mmk != null && Number(way.expected_cod_mmk) === 0 ? "PROVIDER_COST" : "DELIVERY_SHARE");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
+  const deductionFromStatement = statement ? Number(statement.provider_charge_mmk)+Number(statement.cod_fee_mmk) : null;
   useEffect(() => { heading.current?.focus(); }, []);
   const isDeliveryShare = basis === "DELIVERY_SHARE";
   const providerCostOnly = basis === "PROVIDER_COST";
@@ -266,20 +288,21 @@ function ReviewForm({ way, providers, onCancel, onSave }: {
     {confirmedProvider === "DK DELIVERY" && <p className="text-sm text-slate-300">If verified DK provider cost exceeds the delivery charge, enter both actual amounts and explain the loss below. Net Britium income will be negative.</p>}
     {way.handover_manifest_ref && <p className="text-sm">Warehouse manifest {way.handover_manifest_ref}</p>}
     {providerMismatch && <p className="text-sm text-amber-200">Provider ledger lists {way.cost_ledger_provider}. Check this against the delivery evidence and settlement statement.</p>}
+    {statement && <p className="rounded border border-emerald-400/40 bg-emerald-950/30 p-2 text-sm">Imported statement: {statement.provider_waybill} · paid {statement.payment_date} · provider fee {money(Number(statement.provider_charge_mmk))} MMK · COD fee {money(Number(statement.cod_fee_mmk))} MMK. Verify the receipt and Britium income before confirming; no income amount is assumed.</p>}
     <div className="grid gap-3 md:grid-cols-3">
       <label className="text-sm">Verified provider
         <select className={input} name="provider" required defaultValue={providers.some(p => p.provider_code === confirmedProvider) ? confirmedProvider : ""}>
           <option value="">Select provider</option>{providers.map(p => <option key={p.provider_code} value={p.provider_code}>{p.display_name}</option>)}
         </select>
       </label>
-      <label className="text-sm">Delivery evidence reference<input className={input} name="delivery_reference" required minLength={3} maxLength={500} defaultValue={way.cs_evidence_ref || ""} /></label>
-      <label className="text-sm">Finance receipt or settlement reference<input className={input} name="settlement_reference" required minLength={3} maxLength={500} /></label>
+      <label className="text-sm">Delivery evidence reference<input className={input} name="delivery_reference" required minLength={3} maxLength={500} defaultValue={statement?.provider_waybill || way.cs_evidence_ref || ""} /></label>
+      <label className="text-sm">Finance receipt or settlement reference<input className={input} name="settlement_reference" required minLength={3} maxLength={500} defaultValue={statement ? [statement.source_document,statement.payment_date,statement.provider_waybill].filter(Boolean).join(" / ") : ""} /></label>
       {!providerCostOnly && <>
-        {amountField("received", "COD actually received (MMK)")}
-        {amountField("deduction", "Documented deduction from COD (MMK)", "0")}
+        {amountField("received", "COD actually received (MMK)",statement?.net_receipt_mmk)}
+        {amountField("deduction", "Documented deduction from COD (MMK)", deductionFromStatement==null?"0":String(deductionFromStatement))}
       </>}
       <label className="text-sm">{providerCostOnly ? "Provider-only charge explanation" : confirmedProvider === "DK DELIVERY" ? "Deduction / DK loss explanation" : "Deduction explanation"}
-        <input className={input} name="note" required={providerCostOnly} minLength={providerCostOnly ? 8 : undefined} maxLength={1000} />
+        <input className={input} name="note" defaultValue={statement ? "Provider delivery charge "+statement.provider_charge_mmk+" MMK; COD fee "+statement.cod_fee_mmk+" MMK per statement." : ""} required={providerCostOnly} minLength={providerCostOnly ? 8 : undefined} maxLength={1000} />
       </label>
       <label className="text-sm">Britium income basis
         <select className={input} value={basis} onChange={event => setBasis(event.target.value as IncomeBasis)}>

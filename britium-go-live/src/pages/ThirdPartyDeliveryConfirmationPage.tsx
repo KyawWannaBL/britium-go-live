@@ -1,6 +1,7 @@
 import React, {useEffect,useMemo,useState} from 'react';
 import * as XLSX from 'xlsx';
 import {supabase} from '@/integrations/supabase/client';
+import {useProviderReconciliationLive} from '@/hooks/useProviderReconciliationLive';
 import { CustomerServiceDailyActivity } from "./DailyMerchantParcelActivity";
 import ProviderCustodyForm from '@/components/parcel/ProviderCustodyForm';
 import {CorporateThirdPartyContext} from '@/components/tariff/CorporateTariffPanel';
@@ -37,6 +38,7 @@ export default function ThirdPartyDeliveryConfirmationPage(){
   }
  }catch(e:any){setRows([]);setTotal(0);setMessage(e.message);}finally{setBusy(false);}}
  useEffect(()=>{void refresh();},[filter]);
+ useProviderReconciliationLive(()=>{if(!busy)void refresh();},!!selected);
  async function importInventory(file:File|undefined){if(!file)return;
   try{if(file.size>15_000_000)throw new Error('File exceeds 15 MB maximum');
    const book=XLSX.read(await file.arrayBuffer(),{type:'array'});const found=new Map<string,LocalInventory>();let parsed=0;
