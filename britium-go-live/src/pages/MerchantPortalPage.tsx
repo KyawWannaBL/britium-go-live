@@ -54,7 +54,7 @@ const primary = "merchant-button merchant-primary";
 const input = "merchant-field";
 const cbmFormat = new Intl.NumberFormat("en-MM", { maximumFractionDigits: 6 });
 const formatCbm = (value: number) => value < 0.000001 ? "< 0.000001" : cbmFormat.format(value);
-const money = (value: unknown) => value == null || value === "" ? "—" : Number(value).toLocaleString("en-MM") + " MMK";
+const money = (value: unknown) => value == null || value === "" || !Number.isFinite(Number(value)) ? "—" : Number(value).toLocaleString("en-MM") + " MMK";
 const date = (value: unknown) => value ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "Asia/Yangon" }).format(new Date(String(value))) : "—";
 const dateTime = (value: unknown) => value ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Yangon" }).format(new Date(String(value))) : "—";
 const statusText = (value: unknown) => value ? String(value).replaceAll("_", " ").toLowerCase().replace(/^./, letter => letter.toUpperCase()) : "—";
@@ -75,8 +75,24 @@ const blankShipment = (): ShipmentDraft => ({
   recipient_name: "", recipient_phone: "", township: "", delivery_address: "", weight_kg: "", cod_amount: "",
 });
 
-async function merchantCall<T>(action: string, payload: object = {}): Promise<T> {
-  const { data, error } = await supabase.rpc("be_merchant_portal_workflow", { p_action: action, p_payload: payload });
+function invalidShipmentField(row: ShipmentDraft): string | null {
+  const inRange = (value: string, min: number, max: number) => {
+    const length = Array.from(value.trim()).length;
+    return length >= min && length <= max;
+  };
+  if (!inRange(row.recipient_name, 2, 150)) return "Recipient name";
+  if (!inRange(row.recipient_phone.replace(/[^0-9၀-၉]/g, ""), 7, 15)) return "Recipient phone";
+  if (!inRange(row.township, 2, 100)) return "Destination township";
+  if (!inRange(row.delivery_address, 5, 500)) return "Delivery address";
+  if (!/^[0-9]{1,3}(\.[0-9]{1,3})?$/.test(row.weight_kg.trim()) || Number(row.weight_kg) <= 0) return "Weight (kg)";
+  if (!/^[0-9]{1,9}$/.test(row.cod_amount.trim())) return "Exact amount to collect (MMK)";
+  return null;
+}
+
+async function merchantCall<T>(action: string, payload: object = {}, signal?: AbortSignal): Promise<T> {
+  let query = supabase.rpc("be_merchant_portal_workflow", { p_action: action, p_payload: payload });
+  if (signal) query = query.abortSignal(signal);
+  const { data, error } = await query;
   if (error) throw new Error(error.message);
   return data as T;
 }
@@ -134,6 +150,12 @@ async function exportStatement(snapshot: Snapshot) {
 }
 
 export default function MerchantPortalPage() {
+  const { user } = useAuth();
+  // Tear down all merchant-local data when the authentication identity changes.
+  return user ? <MerchantPortalSession key={user.id} /> : null;
+}
+
+function MerchantPortalSession() {
   const { lang, setLang } = useLanguage();
   const { signOut, user } = useAuth();
   const label = (value: string) => merchantLabel(value, lang);
@@ -150,6 +172,7 @@ export default function MerchantPortalPage() {
   const [dashboard, setDashboard] = useState<MerchantDashboard>();
   const [dashboardError, setDashboardError] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [lastRefreshed, setLastRefreshed] = useState<string | null>(null);
   const [loadError, setLoadError] = useState("");
   const [notice, setNotice] = useState("");
   const [actionError, setActionError] = useState("");
@@ -166,24 +189,39 @@ export default function MerchantPortalPage() {
   const quoteRequest = useRef(0);
   const pickupToken = useRef("");
   const actionLock = useRef(false);
-  const snapshotLock = useRef(false);
+  const snapshotRequest = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
-    if (snapshotLock.current) return;
-    snapshotLock.current = true;
+    if (snapshotRequest.current) return;
+    const controller = new AbortController();
+    snapshotRequest.current = controller;
+    setLoading(true);
     setLoadError("");
     try {
-      setSnapshot(await merchantCall<Snapshot>("snapshot"));
-      setRefreshRevision(revision => revision + 1);
+      const current = await merchantCall<Snapshot>("snapshot", {}, controller.signal);
+      if (!controller.signal.aborted) {
+        setSnapshot(current);
+        setLastRefreshed(new Date().toISOString());
+        setRefreshRevision(revision => revision + 1);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) setLoadError(errorMessage(error));
+    } finally {
+      if (snapshotRequest.current === controller) {
+        snapshotRequest.current = null;
+        if (!controller.signal.aborted) setLoading(false);
+      }
     }
-    catch (error) { setLoadError(errorMessage(error)); }
-    finally { setLoading(false); snapshotLock.current = false; }
   }, []);
 
   useEffect(() => {
     void load();
     const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, 60_000);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      snapshotRequest.current?.abort();
+      snapshotRequest.current = null;
+    };
   }, [load]);
 
   useEffect(() => {
@@ -191,7 +229,7 @@ export default function MerchantPortalPage() {
     const controller = new AbortController();
     void loadMerchantDashboard(controller.signal).then(summary => {
       if (!controller.signal.aborted) { setDashboard(summary); setDashboardError(false); }
-    }).catch(() => { if (!controller.signal.aborted) setDashboardError(true); });
+    }).catch(() => { if (!controller.signal.aborted) { setDashboard(undefined); setDashboardError(true); } });
     return () => controller.abort();
   }, [active, refreshRevision]);
 
@@ -255,9 +293,17 @@ export default function MerchantPortalPage() {
   function submitPickup(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.currentTarget));
+    const invalidIndex = drafts.findIndex(row => invalidShipmentField(row) !== null);
+    if (invalidIndex !== -1) {
+      const field = label(invalidShipmentField(drafts[invalidIndex])!);
+      setDraftPage(Math.floor(invalidIndex / shipmentsPerPage));
+      setNotice("");
+      setActionError(lang === "my" ? `ပို့ဆောင်မှု ${invalidIndex + 1}: ${field}` : `Shipment ${invalidIndex + 1}: check ${field}.`);
+      return;
+    }
     void run(async () => {
       const result = await merchantCall<{ pickup_id: string }>("pickup", {
-        ...values, parcel_count: drafts.length || values.parcel_count, shipments: drafts, request_token: pickupToken.current,
+        ...values, parcel_count: drafts.length || values.parcel_count, shipments: drafts.map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, value.trim()]))), request_token: pickupToken.current,
       });
       setShowPickup(false);
       setDrafts([]);
@@ -283,8 +329,10 @@ export default function MerchantPortalPage() {
     if (!rows.length || rows.length > 500 || shipmentFields.some(([key]) => !Object.prototype.hasOwnProperty.call(rows[0], key))) {
       throw new Error("Use the shipment template and include between 1 and 500 rows.");
     }
-    setDrafts(rows.map(row => Object.fromEntries(shipmentFields.map(([key]) => [key, String(row[key]).trim()])) as ShipmentDraft));
-    setDraftPage(0);
+    const imported = rows.map(row => Object.fromEntries(shipmentFields.map(([key]) => [key, String(row[key]).trim()])) as ShipmentDraft);
+    setDrafts(imported);
+    const invalidIndex = imported.findIndex(row => invalidShipmentField(row) !== null);
+    setDraftPage(invalidIndex < 0 ? 0 : Math.floor(invalidIndex / shipmentsPerPage));
     setNotice(lang === "my" ? `ပို့ဆောင်မှုစာကြောင်း ${rows.length} ခု ထည့်ပြီးပါပြီ။ မတင်သွင်းမီ ပြန်လည်စစ်ဆေးပါ။` : `${rows.length} shipment rows imported. Review them before submitting.`);
   }
 
@@ -341,7 +389,9 @@ export default function MerchantPortalPage() {
     <div className="merchant-content">
       <div className="merchant-body space-y-5">
         <p className="hidden text-sm font-semibold print:block">Britium Express · {snapshot.merchant_name} ({snapshot.merchant_code})</p>
-        {(loadError || actionError) && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">{label(actionError || loadError)}</p>}
+        {loadError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">{label(loadError)} {lastRefreshed && (lang === "my" ? `နောက်ဆုံးရရှိသော အချက်အလက် — ${dateTime(lastRefreshed)}` : `Showing previously loaded data from ${dateTime(lastRefreshed)}.`)}</p>}
+        {actionError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">{label(actionError)}</p>}
+        {lastRefreshed && <p role="status" className="text-xs merchant-muted print:hidden">{loading ? label("Loading your merchant account…") : `${lang === "my" ? "နောက်ဆုံး အချက်အလက်" : "Last successful refresh"}: ${dateTime(lastRefreshed)}`}</p>}
         {notice && <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-900">{notice}</p>}
 
         {active === "profile" && <section aria-labelledby="merchant-profile-title" className="grid gap-4">
@@ -550,7 +600,7 @@ export default function MerchantPortalPage() {
         {active === "statements" && <section className="merchant-settlement space-y-4">
           <div className="merchant-panel merchant-settlement-hero space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-bold">{label("COD and settlements")}</h2>
-            <div className="flex flex-wrap gap-2 print:hidden"><button type="button" className={button} onClick={() => navigate("pending")}>{label("Pending settlements")}</button><button type="button" className={button} disabled={busy} onClick={() => void run(() => exportStatement(snapshot))}><Download size={17} /> {label("Export Excel")}</button>
+            <div className="flex flex-wrap gap-2 print:hidden"><button type="button" className={button} onClick={() => navigate("pending")}>{label("Pending settlements")}</button><button type="button" className={button} disabled={busy} onClick={() => void run(async () => await exportStatement(await merchantCall<Snapshot>("snapshot")))}><Download size={17} /> {label("Export Excel")}</button>
               <button type="button" className={button} onClick={() => window.print()}>{label("Print / PDF")}</button></div></div>
           <dl className="grid gap-3 sm:grid-cols-3">
             {[["Britium owes you", snapshot.wallet?.britium_owes], ["Confirmed payments", snapshot.wallet?.paid_amount], ["You owe Britium", snapshot.wallet?.owes_britium]].map(([label, value]) =>
