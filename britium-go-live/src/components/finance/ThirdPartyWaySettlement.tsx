@@ -41,6 +41,7 @@ const date = (value: string | undefined) => value
 function errorText(error: unknown) {
   if (!error || typeof error !== "object") return "Unable to complete the Finance request.";
   if ("code" in error && error.code === "PGRST202") return "Third-party settlement is awaiting database setup.";
+  if ("message" in error && String(error.message).includes("be_third_party_way_settlements_check")) return "Settlement amounts or evidence failed validation. Confirm the COD total, deduction explanation and delivery-charge/provider-share figures against the statement.";
   return "message" in error ? String(error.message) : "Unable to complete the Finance request.";
 }
 // The generated Supabase types predate these migration-backed RPCs.
@@ -201,17 +202,45 @@ function ReviewForm({ way, providers, onCancel, onSave }: {
     const values = new FormData(event.currentTarget);
     const text = (name: string) => String(values.get(name) ?? "").trim();
     const amount = (name: string) => text(name) === "" ? null : Number(text(name));
+    const received = providerCostOnly ? 0 : amount("received");
+    const deduction = providerCostOnly ? 0 : amount("deduction");
+    const charge = isDeliveryShare ? amount("charge") : null;
+    const share = isDeliveryShare || providerCostOnly ? amount("share") : null;
+    const note = text("note");
+    const selectedProvider = text("provider").toUpperCase();
+    const cents = (value: number | null) => value == null || !Number.isFinite(value) || value < 0
+      ? null : Math.round(value * 100);
+    const expected = cents(way.expected_cod_mmk == null ? null : Number(way.expected_cod_mmk));
+    const receivedCents = cents(received), deductionCents = cents(deduction);
+    if (expected == null || receivedCents == null || deductionCents == null || receivedCents + deductionCents !== expected) {
+      setError("COD received + documented deductions must equal " + money(way.expected_cod_mmk) + " MMK. Check the provider statement; do not change amounts just to make them match.");
+      return;
+    }
+    if ((providerCostOnly || (deduction ?? 0) > 0) && note.length < 8) {
+      setError("Enter a statement-based explanation of at least 8 characters for the deduction or provider charge.");
+      return;
+    }
+    if (isDeliveryShare && charge != null && share != null && share > charge) {
+      if (selectedProvider !== "DK DELIVERY" || confirmedProvider !== "DK DELIVERY") {
+        setError("Provider share exceeds delivery charge. Verify the statement and income basis.");
+        return;
+      }
+      if (note.length < 8) {
+        setError("DK provider cost exceeds the delivery charge. Explain the verified loss from the statement in at least 8 characters.");
+        return;
+      }
+    }
     setBusy(true);
     setError("");
     try {
       const { error } = await financeClient.rpc("be_finance_confirm_third_party_way_v1", {
         p_way_id: way.delivery_way_id, p_cs_revision: way.cs_revision, p_expected_cod_mmk: way.expected_cod_mmk,
-        p_provider_code: text("provider"), p_delivery_reference: text("delivery_reference"),
-        p_settlement_reference: text("settlement_reference"), p_received_cod_mmk: providerCostOnly ? 0 : amount("received"),
-        p_cod_deduction_mmk: providerCostOnly ? 0 : amount("deduction"), p_deduction_note: text("note") || null,
+        p_provider_code: selectedProvider, p_delivery_reference: text("delivery_reference"),
+        p_settlement_reference: text("settlement_reference"), p_received_cod_mmk: received,
+        p_cod_deduction_mmk: deduction, p_deduction_note: note || null,
         p_income_basis: basis, p_commission_mmk: basis === "COMMISSION" ? amount("commission") : null,
-        p_delivery_charge_mmk: providerCostOnly ? 0 : isDeliveryShare ? amount("charge") : null,
-        p_provider_share_mmk: isDeliveryShare || providerCostOnly ? amount("share") : null,
+        p_delivery_charge_mmk: providerCostOnly ? 0 : charge,
+        p_provider_share_mmk: share,
       });
       if (error) throw error;
       onSave(way.delivery_way_id);
@@ -231,6 +260,10 @@ function ReviewForm({ way, providers, onCancel, onSave }: {
         {" "}({money(way.registered_cod_mmk)} MMK registered COD + {money(way.additional_customer_delivery_fee_mmk)} MMK delivery fee)
       </>}. Use the posted receipt or statement amount.
     </p>
+    {confirmedProvider === "DK DELIVERY" && Number(way.additional_customer_delivery_fee_mmk) > 0 && <p role="note" className="rounded-md border border-amber-400/40 bg-amber-950/30 p-2 text-sm text-amber-200">
+      DK: The registered COD omitted the stored delivery tariff. Verify the total against the DK statement before confirming. ပစ္စည်းတန်ဖိုး + ပို့ဆောင်ခ စုစုပေါင်းကို DK ငွေရှင်းစာရင်းနှင့် တိုက်စစ်ပါ။
+    </p>}
+    {confirmedProvider === "DK DELIVERY" && <p className="text-sm text-slate-300">If verified DK provider cost exceeds the delivery charge, enter both actual amounts and explain the loss below. Net Britium income will be negative.</p>}
     {way.handover_manifest_ref && <p className="text-sm">Warehouse manifest {way.handover_manifest_ref}</p>}
     {providerMismatch && <p className="text-sm text-amber-200">Provider ledger lists {way.cost_ledger_provider}. Check this against the delivery evidence and settlement statement.</p>}
     <div className="grid gap-3 md:grid-cols-3">
@@ -245,7 +278,7 @@ function ReviewForm({ way, providers, onCancel, onSave }: {
         {amountField("received", "COD actually received (MMK)")}
         {amountField("deduction", "Documented deduction from COD (MMK)", "0")}
       </>}
-      <label className="text-sm">{providerCostOnly ? "Provider-only charge explanation" : "Deduction explanation"}
+      <label className="text-sm">{providerCostOnly ? "Provider-only charge explanation" : confirmedProvider === "DK DELIVERY" ? "Deduction / DK loss explanation" : "Deduction explanation"}
         <input className={input} name="note" required={providerCostOnly} minLength={providerCostOnly ? 8 : undefined} maxLength={1000} />
       </label>
       <label className="text-sm">Britium income basis
