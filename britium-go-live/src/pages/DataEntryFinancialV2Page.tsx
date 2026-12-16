@@ -8,6 +8,7 @@ import { registrationMerchantCode, registrationOfficialWayId } from "@/lib/dataE
 import RegistrationLocationCombobox from "@/components/workflow/RegistrationLocationCombobox";
 import { findLocationChoice, HLAING_THAR_YAR, isHlaingTharYar, regionChoices, registrationTownshipId, townshipChoices, wardsForTownship } from "@/lib/dataEntryLocationChoices";
 import { lookupRegistrationRecipient, joinRegistrationPhones, parseRegistrationPhones, primaryRegistrationPhone } from "@/lib/dataEntryRecipientHistory";
+import { findRegisteredImportMatch } from "@/lib/dataEntryImportDuplicate";
 import {
   alignedRegistrationSheet,
   downloadRegistrationBlob,
@@ -3512,7 +3513,23 @@ export default function DataEntryFinancialV2Page() {
       const workspace=importPayload.mode==="SINGLE_PICKUP"&&rowsPickupId===pickup.pickup_id
         ?{tierAccess,rows}
         :await fetchPickupWorkspace(pickup);
-      const registeredSequences=new Set(workspace.rows.filter(row=>row.saved||row.registrationExists||row.waybillPublished).map(row=>row.parcel_sequence));
+      // Read current registrations before renumbering rows or authorizing more parcels.
+      // The same pickup may have been saved in another browser or by another staff member.
+      const registeredSources: Parameters<typeof findRegisteredImportMatch>[2][number][]=[];
+      for(let offset=0;;offset+=500){
+        const registeredResponse=await (supabase as any).from("be_data_entry_parcel_details")
+          .select("parcel_sequence,delivery_way_id,source_file_name,source_row_number,recipient_name,contact_no_1")
+          .eq("pickup_id",pickup.pickup_id).order("parcel_sequence",{ascending:true}).range(offset,offset+499);
+        if(registeredResponse.error) throw new Error("Unable to check existing registrations. Refresh the pickup and retry the import.");
+        const current=registeredResponse.data||[];
+        registeredSources.push(...current);
+        if(current.length<500) break;
+      }
+      const repeatedSource=findRegisteredImportMatch(importPayload.fileName,batch.rows.map(row=>({
+        ...row,recipientPhone:primaryRegistrationPhone(row.recipientPhone),
+      })),registeredSources);
+      if(repeatedSource) throw new Error(`Spreadsheet row ${repeatedSource.incoming.sourceRowNumber} is already registered as ${repeatedSource.existing.delivery_way_id}. Open that registration instead of importing the row again. Remove repeated rows from the file and retry any new parcels.`);
+      const registeredSequences=new Set([...workspace.rows.filter(row=>row.saved||row.registrationExists||row.waybillPublished).map(row=>row.parcel_sequence),...registeredSources.map(row=>Number(row.parcel_sequence))]);
       let nextAvailableSequence=1;
       const incomingRows=importPayload.mode==="SINGLE_PICKUP"&&!importPayload.explicitPickupSequences
         ? batch.rows.map(row=>{
