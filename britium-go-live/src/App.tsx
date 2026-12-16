@@ -247,6 +247,7 @@ function AppShell({ children }: { children: ReactNode }) {
             {children}
           </div>
         </main>
+        <div data-be-horizontal-dock-slot data-be-horizontal-dock-lang={lang} />
       </div>
     </div>
   );

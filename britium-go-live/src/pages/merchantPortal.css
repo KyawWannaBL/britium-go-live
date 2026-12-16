@@ -8,7 +8,7 @@
 }
 
 body:has([data-merchant-workspace]) [data-be-app-shell] > :not([data-be-workspace]),
-body:has([data-merchant-workspace]) [data-be-workspace] > :not([data-be-main]) {
+body:has([data-merchant-workspace]) [data-be-workspace] > :not([data-be-main]):not([data-be-horizontal-dock-slot]) {
   display: none !important;
 }
 body:has([data-merchant-workspace]) [data-be-workspace] { margin-left: 0; }

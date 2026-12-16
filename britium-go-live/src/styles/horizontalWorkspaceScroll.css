@@ -1,0 +1,118 @@
+@media screen {
+  [data-be-horizontal-dock-slot] { flex: 0 0 auto; min-width: 0; max-width: 100%; }
+  [data-be-horizontal-dock-slot]:empty { display: none; }
+  .be-horizontal-scroll-dock[hidden], .be-horizontal-scroll-areas[hidden] { display: none !important; }
+  .be-horizontal-scroll-dock {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 38px;
+    width: 100%;
+    min-width: 0;
+    padding: 5px 12px;
+    box-sizing: border-box;
+    border-top: 1px solid #35526e;
+    background: #0a1b2d;
+    color: #cde2f5;
+    box-shadow: 0 -3px 12px #06152450;
+  }
+  .be-horizontal-scroll-dock label {
+    flex: 0 0 auto;
+    font-size: 12px;
+    font-weight: 650;
+    white-space: nowrap;
+    line-height: 1.25;
+  }
+  .be-horizontal-scroll-dock .be-horizontal-scroll-areas {
+    flex: 0 1 190px;
+    width: 190px;
+    min-width: 75px;
+    max-width: 28%;
+    padding: 3px 6px;
+    border-radius: 5px;
+    border: 1px solid #41617d !important;
+    background: #122942 !important;
+    color: #e5f2ff !important;
+    font-size: 12px;
+  }
+  .be-horizontal-scroll-dock .be-horizontal-scroll-range {
+    appearance: none !important;
+    -webkit-appearance: none !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    min-height: 0 !important;
+    flex: 1 1 0;
+    width: 0;
+    min-width: 72px;
+    height: 26px !important;
+    margin: 0;
+    padding: 0 !important;
+    background: transparent !important;
+    cursor: ew-resize;
+    touch-action: none;
+  }
+  .be-horizontal-scroll-range::-webkit-slider-runnable-track {
+    height: 15px;
+    background: #28415a;
+    border: 1px solid #46617c;
+    border-radius: 7px;
+  }
+  .be-horizontal-scroll-range::-webkit-slider-thumb {
+    appearance: none;
+    -webkit-appearance: none;
+    box-sizing: border-box;
+    height: 15px;
+    width: clamp(24px, var(--be-horizontal-thumb, 24%), 78%);
+    margin-top: -1px;
+    background: #8dbde8;
+    border: 1px solid #abcde9;
+    border-radius: 7px;
+  }
+  .be-horizontal-scroll-range::-moz-range-track {
+    height: 15px;
+    background: #28415a;
+    border: 1px solid #46617c;
+    border-radius: 7px;
+  }
+  .be-horizontal-scroll-range::-moz-range-thumb {
+    box-sizing: border-box;
+    height: 15px;
+    width: clamp(24px, var(--be-horizontal-thumb, 24%), 78%);
+    background: #8dbde8;
+    border: 1px solid #abcde9;
+    border-radius: 7px;
+  }
+  .be-horizontal-scroll-range:hover::-webkit-slider-thumb,
+  .be-horizontal-scroll-range:active::-webkit-slider-thumb { background: #f6b84b; border-color: #ffd78c; }
+  .be-horizontal-scroll-range:hover::-moz-range-thumb,
+  .be-horizontal-scroll-range:active::-moz-range-thumb { background: #f6b84b; border-color: #ffd78c; }
+  .be-horizontal-scroll-range:focus-visible, .be-horizontal-scroll-areas:focus-visible {
+    outline: 2px solid #f6b84b;
+    outline-offset: 2px;
+  }
+  .be-horizontal-scroll-floating {
+    position: fixed;
+    z-index: 26;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    padding-bottom: max(5px, env(safe-area-inset-bottom, 0px));
+  }
+  [data-merchant-workspace][data-be-horizontal-dock-active] { padding-bottom: calc(54px + env(safe-area-inset-bottom, 0px)); }
+  #root main[data-be-horizontal-dock-active]:has([data-rider-sticky-header]) { padding-bottom: 54px; }
+  @media (max-width: 680px) {
+    #root main[data-be-horizontal-dock-active]:has([data-rider-sticky-header]) { padding-bottom: calc(124px + env(safe-area-inset-bottom, 0px)); }
+  }
+  [data-be-horizontal-table-clip] { overflow-x: auto !important; }
+  @media (max-width: 600px) {
+    .be-horizontal-scroll-dock { min-height: 44px; padding-inline: 8px; gap: 6px; }
+    .be-horizontal-scroll-dock label { font-size: 10px; }
+    .be-horizontal-scroll-areas { max-width: 26%; min-width: 64px; font-size: 11px; }
+    .be-horizontal-scroll-dock .be-horizontal-scroll-range { height: 34px !important; }
+  }
+}
+@media print {
+  [data-be-horizontal-dock-slot], .be-horizontal-scroll-dock { display: none !important; }
+  [data-be-horizontal-table-clip] { overflow: visible !important; }
+}

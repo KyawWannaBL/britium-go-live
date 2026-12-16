@@ -1,4 +1,5 @@
 import "./styles/scrollingWorkspace.css";
+import "./horizontalWorkspaceScroll";
 
 const root = document.getElementById("root");
 const verticalClip = /^(auto|scroll|hidden|clip|overlay)$/;
