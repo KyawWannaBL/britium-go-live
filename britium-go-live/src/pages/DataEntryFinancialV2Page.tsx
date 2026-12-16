@@ -1030,10 +1030,17 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
   };
   const pickupPaymentType = selectedPaymentType || "COD";
   const feePreview = codFeePreview(c.cod_amount, pickupPaymentType);
-  const codFeeAmount = revisedFees && !row.saved && !row.registrationEditLocked ? 0 : c.cod_service_fee_amount ?? (revisedFees ? null : feePreview.amount);
-  const codFeeStatus = revisedFees && !row.saved && !row.registrationEditLocked ? "No separate COD service fee" : text(c.cod_fee_policy_status) || (revisedFees ? "" : feePreview.status);
   const type = row.amount_entry_type as AmountType;
   const route = useMemo(()=>routeForRow(row,tariffOptions),[row.township,row.delivery_address,row.item_price,row.service_provider_code,row.sourceWard,row.sourcePostalCode,tariffOptions]);
+  const royalCodQuote = c.royal_extra_per_kg_mmk != null;
+  const royalCodPolicy = route.providerCode === "ROYAL EXPRESS" && (!row.saved || royalCodQuote);
+  const codFeeAmount = royalCodPolicy
+    ? c.royal_britium_cod_expense_mmk
+    : revisedFees && !row.saved && !row.registrationEditLocked ? 0 : c.cod_service_fee_amount ?? (revisedFees ? null : feePreview.amount);
+  const codFeeStatus = royalCodPolicy
+    ? "Royal Express · customer fee shown separately"
+    : revisedFees && !row.saved && !row.registrationEditLocked ? "No separate COD service fee" : text(c.cod_fee_policy_status) || (revisedFees ? "" : feePreview.status);
+  const codFeeLabel = royalCodPolicy ? "COD fee absorbed by Britium" : "COD Service Fee";
   const stationReady = handoffStationReady(row,route);
   const autoDeliveryFee = c.registration_published_base_mmk
     ?? (route.stationRequired ? automaticDeliveryCharge(row, tariffOptions) : null);
@@ -1448,16 +1455,27 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
             <p className="mt-2 text-[10px] text-cyan-100">Britium entitlement shown here includes the allocated surplus. Save/recalculate after selection; this does not change receiver COD.</p>
           </div> : null}
 
+          {royalCodPolicy && <details className="rounded-lg border border-emerald-500/40 bg-emerald-950/50 p-2 text-xs text-emerald-100">
+            <summary className="cursor-pointer font-bold">Royal Express COD fees and delivery margin</summary>
+            <p className="pt-2">Britium absorbs 195 MMK for positive COD up to 300,000 MMK. Above 300,000 MMK, the customer fee is 0.2% of the product value.</p>
+            {royalCodQuote ? <dl className="mt-2 grid grid-cols-[1fr_auto] gap-1">
+              <dt>Royal delivery cost</dt><dd>{money(c.royal_provider_delivery_cost_mmk)}</dd>
+              <dt>COD fee absorbed by Britium</dt><dd>{money(c.royal_britium_cod_expense_mmk)}</dd>
+              <dt>Customer COD fee</dt><dd>{c.royal_customer_cod_fee_requires_product_amount ? "Product value needed" : money(c.royal_customer_cod_fee_mmk)}</dd>
+              <dt>Collection including customer COD fee</dt><dd>{money(c.royal_collection_including_customer_cod_fee_mmk)}</dd>
+              <dt>Estimated delivery margin after Britium COD fee</dt><dd>{money(c.royal_estimated_delivery_margin_after_cod_mmk)}</dd>
+            </dl> : <p className="pt-2">Calculate the parcel to see the Royal fee breakdown.</p>}
+          </details>}
           {revisedFees ? <div className="grid gap-2 sm:grid-cols-2">
-            <details className="rounded-lg border border-emerald-500/40 bg-emerald-950/50 p-2 text-xs text-emerald-100">
+            {!royalCodPolicy && <details className="rounded-lg border border-emerald-500/40 bg-emerald-950/50 p-2 text-xs text-emerald-100">
               <summary className="cursor-pointer font-bold">COD service fee · Removed</summary>
               <p className="pt-2">No separate COD service fee applies to cash advance or pay on delivery from 27 Nov 2026.</p>
-            </details>
+            </details>}
             <details className="rounded-lg border border-emerald-500/40 bg-emerald-950/50 p-2 text-xs text-emerald-100">
               <summary className="cursor-pointer font-bold">Customer KBZ Pay charge · Waived</summary>
               <p className="pt-2">The customer KBZ Pay charge is temporarily waived. Finance can record merchant payouts made by KBZ Pay in Merchant Settlement.</p>
             </details>
-          </div> : !isExact(type) ? <div className="rounded-xl border border-cyan-300/35 bg-[#102a3c] p-3 text-xs" data-cod-fee-election="true">
+          </div> : !royalCodPolicy && !isExact(type) ? <div className="rounded-xl border border-cyan-300/35 bg-[#102a3c] p-3 text-xs" data-cod-fee-election="true">
             <label className="mb-2 block font-bold text-cyan-100">COD collection service fee · operator instruction</label>
             <select aria-label="Collect COD service fee" className={`${inputClass} !bg-white !text-black`} value={feeElection} disabled={row.registrationEditLocked||busy} onChange={e=>writeFeeChoice(e.target.value,feeReason)}>
               <option value="UNSELECTED">Select fee instruction</option>
@@ -1476,7 +1494,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
                 <div className="flex justify-between gap-4"><span>Item Price</span><b>{money(row.item_price)}</b></div>
                 <div className="flex justify-between gap-4"><span>Customer Delivery Charge</span><b>{money(c.effective_declared_delivery_charge ?? row.delivery_charges)}</b></div>
                 <div className="flex justify-between gap-4"><span>Base Delivery Tariff</span><b>{money(c.base_tariff)}</b></div>
-                <div className="flex justify-between gap-4"><span>COD Service Fee</span><b>{money(codFeeAmount)}</b></div>
+                <div className="flex justify-between gap-4"><span>{codFeeLabel}</span><b>{money(codFeeAmount)}</b></div>
                 <div className="flex justify-between gap-4"><span>COD Fee Policy</span><b>{codFeeStatus || "—"}</b></div>
                 <div className="flex justify-between gap-4"><span>Britium Entitlement</span><b>{money(totalBritiumEntitlement)}</b></div>
                 <div className="flex justify-between gap-4"><span>Delivery Difference</span><b>{money(c.delivery_difference)}</b></div>
@@ -1490,7 +1508,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
               <div className="flex justify-between gap-4"><span className="text-[#8db4ce]">Item Price</span><b>{money(row.item_price)}</b></div>
               <div className="flex justify-between gap-4"><span className="text-[#8db4ce]">Customer Delivery Charge</span><b>{money(c.effective_declared_delivery_charge ?? row.delivery_charges)}</b></div>
               <div className="flex justify-between gap-4"><span className="text-[#8db4ce]">Base Delivery Tariff</span><b>{money(c.base_tariff)}</b></div>
-              <div className="flex justify-between gap-4"><span className="text-[#8db4ce]">COD Service Fee</span><b>{money(codFeeAmount)}</b></div>
+              <div className="flex justify-between gap-4"><span className="text-[#8db4ce]">{codFeeLabel}</span><b>{money(codFeeAmount)}</b></div>
               <div className="flex justify-between gap-4"><span className="text-[#8db4ce]">COD Fee Policy</span><b>{codFeeStatus || "—"}</b></div>
               <div className="flex justify-between gap-4"><span className="text-[#8db4ce]">Britium Entitlement</span><b>{money(totalBritiumEntitlement)}</b></div>
               <div className="mt-2 flex justify-between gap-4 border-t border-[#31506a] pt-2"><span className="font-black text-[#8db4ce]">Merchant Settlement (internal)</span><b>{money(c.merchant_final_settlement_amount)}</b></div>
@@ -1536,7 +1554,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <MoneyBox label="Receiver Total to Collect" value={c.cod_amount} highlight />
                 <MoneyBox label="Customer Delivery Charge" value={c.effective_declared_delivery_charge ?? c.delivery_charges ?? row.delivery_charges} />
-                <MoneyBox label="COD Service Fee" value={codFeeAmount} />
+                <MoneyBox label={codFeeLabel} value={codFeeAmount} />
                 <MoneyBox label="COD Fee Policy" value={codFeeStatus || "—"} />
                 <MoneyBox label="Backend Surcharges" value={c.backend_calculated_delivery_surcharges} />
                 <MoneyBox label="Base Tariff" value={c.base_tariff} />
