@@ -116,3 +116,70 @@
   [data-be-horizontal-dock-slot], .be-horizontal-scroll-dock { display: none !important; }
   [data-be-horizontal-table-clip] { overflow: visible !important; }
 }
+
+@media screen {
+  /* Table content can grow horizontally while keeping natural word boundaries. */
+  [data-be-content] table:has(> thead):not(:is(.print-only *, .print\:block *, [data-scroll-freeze="off"], [data-scroll-freeze="off"] *)) {
+    table-layout: auto;
+    & > thead > tr > th {
+      white-space: nowrap;
+      word-break: normal;
+      overflow-wrap: normal;
+    }
+    & > tbody > tr > :is(td, th) {
+      word-break: normal;
+      overflow-wrap: normal;
+    }
+    & > tbody > tr > :is(td, th) :is(.break-all, [class~="[overflow-wrap:anywhere]"]) {
+      word-break: normal;
+      overflow-wrap: break-word;
+    }
+  }
+
+  [data-be-content][data-be-workspace-zoom] {
+    width: auto;
+    max-width: none;
+  }
+
+  .be-workspace-zoom-controls {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 3px;
+    margin-inline-start: auto;
+  }
+
+  .be-workspace-zoom-controls + .be-workspace-language { margin-inline-start: 0; }
+  .be-workspace-title:has(+ .be-workspace-zoom-controls) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .be-workspace-zoom-controls button {
+    display: grid;
+    place-items: center;
+    min-width: 32px;
+    min-height: 34px;
+    padding: 0 6px;
+    border: 1px solid #39556f;
+    border-radius: 6px;
+    background: #122942;
+    color: #e5f2ff;
+    font-size: 12px;
+    font-weight: 650;
+  }
+
+  .be-workspace-zoom-controls button:hover:not(:disabled) { border-color: #f6b84b; }
+  .be-workspace-zoom-controls button:focus-visible { outline: 2px solid #f6b84b; outline-offset: 2px; }
+  .be-workspace-zoom-controls button:disabled { opacity: .45; }
+
+  @media (max-width: 600px) {
+    .be-workspace-zoom-controls button { min-height: 44px; }
+  }
+}
+
+@media print {
+  .be-workspace-zoom-controls { display: none !important; }
+  [data-be-content][data-be-workspace-zoom] { zoom: 1 !important; }
+}

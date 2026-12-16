@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { chooseHorizontalArea, getHorizontalMetrics } from "../src/lib/horizontalWorkspaceScroll.ts";
+import { clampWorkspaceZoom, fitWorkspaceZoom } from "../src/lib/workspaceZoom.ts";
+
+assert.equal(clampWorkspaceZoom(60), 70);
+assert.equal(clampWorkspaceZoom(160), 150);
+assert.equal(fitWorkspaceZoom(100, 950, 1100), 86);
+assert.equal(fitWorkspaceZoom(100, 400, 1800), 70);
+assert.equal(fitWorkspaceZoom(80, 700, 700), 80);
+assert.equal(fitWorkspaceZoom(110, 700, 700), 100);
+
 
 assert.deepEqual(getHorizontalMetrics(1800, 960, 420), { maximum: 840, position: 420, thumbPercent: 100 * 960 / 1800 });
 assert.equal(getHorizontalMetrics(1200, 1200, 0).maximum, 0);

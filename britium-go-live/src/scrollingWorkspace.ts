@@ -1,5 +1,6 @@
 import "./styles/scrollingWorkspace.css";
 import "./horizontalWorkspaceScroll";
+import { workspaceLayoutScale } from "./lib/workspaceZoom";
 
 const root = document.getElementById("root");
 const verticalClip = /^(auto|scroll|hidden|clip|overlay)$/;
@@ -168,16 +169,19 @@ function update() {
     let bottom = window.innerHeight;
     for (const clip of clips) {
       const rect = clip.getBoundingClientRect();
-      top = Math.max(top, rect.top + clip.clientTop);
-      bottom = Math.min(bottom, rect.top + clip.clientTop + clip.clientHeight);
+      const scale = workspaceLayoutScale(clip);
+      const innerTop = rect.top + clip.clientTop * scale;
+      top = Math.max(top, innerTop);
+      bottom = Math.min(bottom, innerTop + clip.clientHeight * scale);
     }
     if (showTitle && main?.contains(table)) top = Math.max(top, mainTop + titleHeight);
     for (const { bar, rect } of pinnedBars) {
       if (bar.parentElement?.contains(table) && !bar.contains(table)) top = Math.max(top, rect.bottom);
     }
-    const normalTop = headRect.top - record.offset;
+    const scale = workspaceLayoutScale(head);
+    const normalTop = headRect.top - record.offset * scale;
     const lastTop = Math.min(tableRect.bottom, bottom) - headRect.height;
-    const offset = Math.max(0, Math.round(Math.min(top, lastTop) - normalTop));
+    const offset = Math.max(0, Math.round((Math.min(top, lastTop) - normalTop) / scale));
     updates.push([record, offset]);
   }
 
@@ -221,7 +225,7 @@ if (root) {
         break;
       }
     }
-  }).observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["aria-current"] });
+  }).observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["aria-current", "data-be-workspace-zoom"] });
   window.addEventListener("scroll", schedule, { passive: true, capture: true });
   window.addEventListener("resize", rescan, { passive: true });
   document.fonts?.ready.then(rescan);

@@ -1,7 +1,7 @@
 import BranchDepartmentRoute from '@/components/branch/BranchDepartmentRoute';
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { HashRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
-import { Globe, Menu } from "lucide-react";
+import { Globe, Menu, Minus, Plus } from "lucide-react";
 import WayCodStatusLookup from "@/components/finance/WayCodStatusLookup";
 import GlobalNextProcessGuide from "@/components/GlobalNextProcessGuide";
 import Sidebar, { workspaceTitle } from "@/components/Sidebar";
@@ -13,6 +13,8 @@ import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { LanguageProvider, useLanguage } from "@/contexts/LanguageContext";
 import { normalizeRole, defaultPortalForRole } from "@/lib/portalRegistry";
 import { canRoleOpenPath } from "@/lib/accessControl";
+import { getEnterpriseFitZoom } from "@/horizontalWorkspaceScroll";
+import { WORKSPACE_ZOOM_DEFAULT, WORKSPACE_ZOOM_MIN, WORKSPACE_ZOOM_MAX, WORKSPACE_ZOOM_STEP, clampWorkspaceZoom } from "@/lib/workspaceZoom";
 
 function WithWayCodStatus({ children }: { children: ReactNode }) {
   return <><WayCodStatusLookup />{children}</>;
@@ -205,6 +207,11 @@ function AppShell({ children }: { children: ReactNode }) {
   const { toggleLang, lang } = useLanguage();
   const { pathname } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [zoom, setZoom] = useState(WORKSPACE_ZOOM_DEFAULT);
+  const mainRef = useRef<HTMLElement>(null);
+  const zoomLabels = lang === "my"
+    ? { group: "မြင်ကွင်း အရွယ်အစား", out: "ချုံ့ရန်", in: "ချဲ့ရန်", reset: "၁၀၀% သို့ ပြန်ထားရန်", fit: "အံကိုက်", fitLabel: "ဇယားကို မြင်ကွင်းအရွယ်နှင့် ညှိရန်" }
+    : { group: "Workspace zoom", out: "Zoom out", in: "Zoom in", reset: "Reset zoom to 100%", fit: "Fit", fitLabel: "Fit table to workspace width" };
   const title = workspaceTitle(pathname);
 
   useEffect(() => {
@@ -230,7 +237,24 @@ function AppShell({ children }: { children: ReactNode }) {
               <Sidebar onNavigate={() => setMenuOpen(false)} />
             </SheetContent>
           </Sheet>
-          {title && <span className="be-workspace-title">{title}</span>}
+          {title && <span className="be-workspace-title" title={title}>{title}</span>}
+          <div className="be-workspace-zoom-controls" role="group" aria-label={zoomLabels.group}>
+            <button type="button" aria-label={zoomLabels.out} title={zoomLabels.out} disabled={zoom <= WORKSPACE_ZOOM_MIN}
+              onClick={() => setZoom(value => clampWorkspaceZoom(value - WORKSPACE_ZOOM_STEP))}>
+              <Minus size={16} aria-hidden="true" />
+            </button>
+            <button type="button" aria-label={zoomLabels.reset} title={zoomLabels.reset} onClick={() => setZoom(WORKSPACE_ZOOM_DEFAULT)}>
+              <span aria-live="polite">{zoom}%</span>
+            </button>
+            <button type="button" aria-label={zoomLabels.in} title={zoomLabels.in} disabled={zoom >= WORKSPACE_ZOOM_MAX}
+              onClick={() => setZoom(value => clampWorkspaceZoom(value + WORKSPACE_ZOOM_STEP))}>
+              <Plus size={16} aria-hidden="true" />
+            </button>
+            <button type="button" aria-label={zoomLabels.fitLabel} title={zoomLabels.fitLabel}
+              onClick={() => { if (mainRef.current) setZoom(getEnterpriseFitZoom(mainRef.current, zoom)); }}>
+              {zoomLabels.fit}
+            </button>
+          </div>
           <button
             type="button"
             onClick={toggleLang}
@@ -241,9 +265,9 @@ function AppShell({ children }: { children: ReactNode }) {
           </button>
         </header>
         <WarehousePendingGlobalAlert />
-        <main data-be-main="true" className="custom-scrollbar relative flex-1 overflow-auto">
+        <main ref={mainRef} data-be-main="true" className="custom-scrollbar relative flex-1 overflow-auto">
           {!title && <div data-scroll-screen-title aria-hidden="true"><span /></div>}
-          <div data-be-content="true" className="min-h-full min-w-0 p-4 md:p-6">
+          <div data-be-content="true" data-be-workspace-zoom={zoom} style={{ zoom: zoom / 100 }} className="min-h-full min-w-0 p-4 md:p-6">
             {children}
           </div>
         </main>

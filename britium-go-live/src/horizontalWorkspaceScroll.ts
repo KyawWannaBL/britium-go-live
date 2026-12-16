@@ -1,7 +1,16 @@
 import "./styles/horizontalWorkspaceScroll.css";
 import { chooseHorizontalArea, getHorizontalMetrics, type VisibleHorizontalArea } from "./lib/horizontalWorkspaceScroll";
 
+import { fitWorkspaceZoom, workspaceLayoutScale } from "./lib/workspaceZoom";
+
 const root = document.getElementById("root");
+let enterpriseFitArea: HTMLElement | null = null;
+
+export function getEnterpriseFitZoom(main: HTMLElement, percent: number): number {
+  const area = enterpriseFitArea && main.contains(enterpriseFitArea) && enterpriseFitArea.clientWidth > 0
+    ? enterpriseFitArea : main;
+  return fitWorkspaceZoom(percent, area.clientWidth, area.scrollWidth);
+}
 
 if (root) {
   type Kind = "table" | "page" | "other";
@@ -98,14 +107,20 @@ if (root) {
       for (const table of scope.querySelectorAll<HTMLTableElement>("table")) {
         if (table.closest(ignored)) continue;
         sizeTargets.add(table);
-        const parent = table.parentElement;
-        // A clipping card around an actual wide table must not make columns unreachable.
-        if (parent && parent.clientWidth > 0 && parent !== scope && (tableClips.has(parent) || clipped.test(getComputedStyle(parent).overflowX))
-            && table.getBoundingClientRect().width > parent.clientWidth + 1) {
-          if (!parent.hasAttribute("data-be-horizontal-table-clip")) parent.setAttribute("data-be-horizontal-table-clip", "");
-          clips.add(parent);
+        const tableWidth = table.getBoundingClientRect().width;
+        let managedInnerScroll = false;
+        for (let element = table.parentElement; element && element !== scope; element = element.parentElement) {
+          const style = getComputedStyle(element);
+          // Keep a wide table reachable when a flex panel or card clips it before the main scroller.
+          if (!managedInnerScroll && element.clientWidth > 0
+              && (tableClips.has(element) || clipped.test(style.overflowX))
+              && tableWidth > (element.clientWidth + 1) * workspaceLayoutScale(element)) {
+            if (!element.hasAttribute("data-be-horizontal-table-clip")) element.setAttribute("data-be-horizontal-table-clip", "");
+            clips.add(element);
+          }
+          managedInnerScroll ||= clips.has(element) || overflow.test(style.overflowX) && !tableClips.has(element);
+          add(element, "table");
         }
-        for (let element = parent; element && element !== scope; element = element.parentElement) add(element, "table");
       }
       for (const element of scope.querySelectorAll<HTMLElement>(known)) add(element, "other");
     }
@@ -130,13 +145,14 @@ if (root) {
     for (let parent = element.parentElement; parent && parent !== scope && parent !== document.body; parent = parent.parentElement) {
       const style = getComputedStyle(parent);
       const bounds = parent.getBoundingClientRect();
+      const scale = workspaceLayoutScale(parent);
       if (clipped.test(style.overflowY) || overflow.test(style.overflowY)) {
-        top = Math.max(top, bounds.top + parent.clientTop);
-        bottom = Math.min(bottom, bounds.top + parent.clientTop + parent.clientHeight);
+        top = Math.max(top, bounds.top + parent.clientTop * scale);
+        bottom = Math.min(bottom, bounds.top + parent.clientTop * scale + parent.clientHeight * scale);
       }
       if (clipped.test(style.overflowX) || overflow.test(style.overflowX)) {
-        left = Math.max(left, bounds.left + parent.clientLeft);
-        right = Math.min(right, bounds.left + parent.clientLeft + parent.clientWidth);
+        left = Math.max(left, bounds.left + parent.clientLeft * scale);
+        right = Math.min(right, bounds.left + parent.clientLeft * scale + parent.clientWidth * scale);
       }
     }
     return Math.max(0, bottom - top) * Math.max(0, right - left);
@@ -196,6 +212,10 @@ if (root) {
     const next = dragging && target && visible.some(item => item.target === target)
       ? target : chooseHorizontalArea(visible, preferred);
     target = next;
+    enterpriseFitArea = scope?.matches("[data-be-main]")
+      ? (target && candidates.get(target) !== "other"
+        ? target : chooseHorizontalArea(visible.filter(area => area.kind !== "other"), null))
+      : null;
     placeDock();
     dock.hidden = !target;
     if (!target) {
@@ -293,7 +313,7 @@ if (root) {
       if (dock.contains(record.target)) continue;
       if (record.type === "attributes") {
         const element = record.target;
-        if (element instanceof HTMLElement && (candidates.has(element) || element.matches("[data-be-horizontal-dock-slot], [data-be-main], [data-merchant-workspace], table, " + known))) { schedule(true); break; }
+        if (element instanceof HTMLElement && (candidates.has(element) || element.matches("[data-be-horizontal-dock-slot], [data-be-main], [data-be-content], [data-merchant-workspace], table, " + known))) { schedule(true); break; }
       } else {
         // Ignore mounting the dock itself; data/table updates and route changes remeasure overflow.
         const nodes = [...record.addedNodes, ...record.removedNodes];
@@ -302,7 +322,7 @@ if (root) {
         break;
       }
     }
-  }).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "hidden", "aria-hidden", "lang", "data-be-horizontal-dock-lang"] });
+  }).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "hidden", "aria-hidden", "lang", "data-be-horizontal-dock-lang", "data-be-workspace-zoom"] });
 
   document.fonts?.ready.then(() => schedule(true));
   schedule(true);
