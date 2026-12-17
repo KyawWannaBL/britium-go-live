@@ -1180,8 +1180,8 @@ async function fetchRiderPayload(login: string) {
 
 function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, payload?: any) => void }) {
   const [mode, setMode] = useState<LoginMode>("login");
-  const [login, setLogin] = useState("RID001");
-  const [password, setPassword] = useState("12345678");
+  const [login, setLogin] = useState("");
+  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [requestName, setRequestName] = useState("");
   const [requestPhone, setRequestPhone] = useState("");
@@ -1239,8 +1239,8 @@ function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, paylo
       if (!resolved?.ok || !resolved?.email || !resolved?.auth_user_id) {
         throw new Error(
           resolved?.error === "workforce_login_not_mapped"
-            ? "This Rider / Driver / Helper account is not mapped to Supabase Auth. Contact an administrator."
-            : "This workforce login is not available for authenticated field-app access."
+            ? "This field account is not mapped to Auth. Ask your administrator to verify your assigned workforce code and registered email."
+            : "Field access is unavailable for this identity. Use an active assigned rider, driver or helper account."
         );
       }
 
@@ -1248,7 +1248,7 @@ function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, paylo
       const workerCode = String(resolved.worker_code || normalizedRequested || requestedLogin).trim().toUpperCase();
 
       const auth = await supabase.auth.signInWithPassword({ email: authEmail, password });
-      if (auth.error) throw new Error("Invalid workforce code/email or password.");
+      if (auth.error) throw new Error("Sign-in failed. Check your assigned field code or registered email and password. Use Forgot with your registered Auth email, or contact your administrator.");
       if (!auth.data?.session?.access_token || !auth.data?.session?.refresh_token || !auth.data?.user?.id) {
         throw new Error("Supabase authentication did not return a valid session. Please sign in again.");
       }
@@ -1478,14 +1478,14 @@ function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, paylo
                 <label>Rider / Driver / Helper code or email</label>
                 <div style={{ position: "relative" }}>
                   <User size={18} style={{ position: "absolute", left: 13, top: 14, color: C.sub }} />
-                  <input value={login} onChange={(e) => setLogin(e.target.value)} placeholder="RID001 / DRV001 / HLP001 or company email" style={{ ...inputStyle(), paddingLeft: 42 }} />
+                  <input value={login} onChange={(e) => setLogin(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="Your assigned field code or registered email" style={{ ...inputStyle(), paddingLeft: 42 }} />
                 </div>
               </div>
               <div>
                 <label>Password</label>
                 <div style={{ position: "relative" }}>
                   <Lock size={18} style={{ position: "absolute", left: 13, top: 14, color: C.sub }} />
-                  <input value={password} onChange={(e) => setPassword(e.target.value)} type={showPassword ? "text" : "password"} placeholder="Password" style={{ ...inputStyle(), paddingLeft: 42, paddingRight: 42 }} />
+                  <input value={password} onChange={(e) => setPassword(e.target.value)} type={showPassword ? "text" : "password"} autoComplete="current-password" placeholder="Password" style={{ ...inputStyle(), paddingLeft: 42, paddingRight: 42 }} />
                   <button type="button" onClick={() => setShowPassword(!showPassword)} style={{ position: "absolute", right: 10, top: 8, ...buttonStyle("ghost"), minHeight: 30, padding: 6 }}>
                     {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
@@ -1499,7 +1499,7 @@ function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, paylo
           {mode === "signup" && (
             <form onSubmit={requestAccess} style={{ display: "grid", gap: 14 }}>
               <div><label>Full name</label><input value={requestName} onChange={(e) => setRequestName(e.target.value)} style={inputStyle()} placeholder="Rider full name" /></div>
-              <div><label>Company email</label><input value={login} onChange={(e) => setLogin(e.target.value)} style={inputStyle()} placeholder="rider_ygn_0001@britiumventures.com" /></div>
+              <div><label>Company email</label><input value={login} onChange={(e) => setLogin(e.target.value)} style={inputStyle()} placeholder="Your registered company email" /></div>
               <div><label>Phone</label><input value={requestPhone} onChange={(e) => setRequestPhone(e.target.value)} style={inputStyle()} placeholder="09..." /></div>
               <div><label>Request note</label><textarea value={requestReason} onChange={(e) => setRequestReason(e.target.value)} style={{ ...inputStyle(), minHeight: 84 }} placeholder="Need access to Rider App" /></div>
               <button disabled={loading} style={buttonStyle("gold")}><UserPlus size={17} /> Submit access request</button>
@@ -1509,7 +1509,7 @@ function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, paylo
           {mode === "forgot" && (
             <form onSubmit={forgotPassword} style={{ display: "grid", gap: 14 }}>
               <p style={{ color: C.sub, lineHeight: 1.55 }}>Enter your registered Supabase Auth email. You will receive a password reset link.</p>
-              <div><label>Email</label><input value={login} onChange={(e) => setLogin(e.target.value)} style={inputStyle()} placeholder="rider_ygn_0001@britiumventures.com" /></div>
+              <div><label>Email</label><input value={login} onChange={(e) => setLogin(e.target.value)} style={inputStyle()} placeholder="Your registered company email" /></div>
               <button disabled={loading} style={buttonStyle("gold")}><Mail size={17} /> Send reset email</button>
             </form>
           )}
