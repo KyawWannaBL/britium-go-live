@@ -66,9 +66,14 @@ export function createAccountHandler({createClient,env}){
      if(!source)throw fail('Save the workforce master before creating login access.',404);
      if(normalize(source.status)!=='active')throw fail('Workforce master must be active before login access is created.');
      workerCode=workforceCode;
+     if(!/^[A-Z0-9_-]{3,20}$/.test(workerCode))throw fail('Invalid workforce code.');
      const linked=await checked(admin.from('be_user_account_registry').select('auth_user_id').eq('worker_code',workerCode).ilike('role_code',workforceType));
      if(linked?.length)throw fail('This workforce master already has linked login access.',409);
-     branchCode=clean(body.branch_code||source.branch_code);
+     // Do not create a duplicate of a legacy mobile identity, even when its registry worker_code is blank.
+     const existingMobile=await checked(admin.from('be_mobile_workforce_accounts').select('worker_id,auth_user_id').or('workforce_code.eq.'+workerCode+',worker_code.eq.'+workerCode+',worker_id.eq.'+workerCode).limit(1));
+     if(existingMobile?.length)throw fail('This workforce code already has a mobile identity. Review or restore the existing linked account instead.',409);
+     branchCode=clean(body.branch_code||source.branch_code).toUpperCase();
+     if(source.branch_code&&clean(source.branch_code).toUpperCase()!==branchCode)throw fail('The login branch must match the saved workforce master.');
      const branch=await checked(admin.from('be_branch_offices').select('branch_code,status').eq('branch_code',branchCode).maybeSingle());
      if(!branch||normalize(branch.status)!=='active')throw fail('Select an active branch from the branch master.');
     }else{
@@ -92,6 +97,17 @@ export function createAccountHandler({createClient,env}){
     const id=created.data.user.id;
     try{
      await checked(admin.from('be_user_account_registry').insert({user_id:id,auth_user_id:id,full_name:fullName,display_name:fullName,email,account_email:email,login_email:email,user_email:email,phone_number:clean(body.phone),role,role_code:role,app_role:role,user_role:role,worker_code:workerCode||null,branch_code:branchCode||null,branch:branchCode||null,status:'active',active:true,is_active:true,must_change_password:true,force_password_change:true,password_change_required:true,metadata:{merchant_code:merchantCode||null,employee_id:employeeId||null,workforce_type:workforceType||null,workforce_code:workforceCode||null,created_by:identity.data.user.id}}));
+     if(workforceCode){
+      const mobilePhone=clean(body.phone),digits=mobilePhone.replace(/\D/g,'');
+      const e164=/^09\d{6,9}$/.test(digits)?'+95'+digits.slice(1):/^959\d{6,9}$/.test(digits)?'+'+digits:null;
+      await checked(admin.from('be_mobile_workforce_accounts').insert({
+       worker_id:workerCode,workforce_code:workerCode,worker_code:workerCode,account_code:workerCode,
+       role_type:workforceType,workforce_type:workforceType,role:workforceType.toUpperCase(),
+       [workforceType+'_code']:workerCode,auth_user_id:id,full_name:fullName,display_name:fullName,name:fullName,
+       email,user_email:email,phone:mobilePhone,phone_primary:mobilePhone,phone_number:mobilePhone,phone_e164:e164,
+       branch_code:branchCode,status:'Active',active:true,is_active:true
+      }));
+     }
      if(merchantCode)await checked(admin.from('be_merchant_accounts').insert({auth_user_id:id,merchant_code:merchantCode,merchant_name:source.merchant_name,email,status:'ACTIVE'}));
      else{
       // A branch is explicitly selected; this never creates unrestricted GLOBAL access.
@@ -104,6 +120,7 @@ export function createAccountHandler({createClient,env}){
      // Provisioning must fail closed if any dependent registry/link write fails.
      const cleanupErrors=[];
      const attempt=async query=>{try{const result=await query;if(result.error)cleanupErrors.push(result.error.message||'Cleanup failed');}catch(problem){cleanupErrors.push(problem?.message||'Cleanup failed');}};
+     if(workforceCode)await attempt(admin.from('be_mobile_workforce_accounts').delete().eq('auth_user_id',id).eq('workforce_code',workerCode));
      if(employeeId)await attempt(admin.from('be_employee_master').update({auth_user_id:null}).eq('employee_id',employeeId).eq('auth_user_id',id));
      await attempt(admin.from('be_merchant_accounts').delete().eq('auth_user_id',id));
      await attempt(admin.from('be_employee_territory_assignments').delete().eq('user_id',id));
