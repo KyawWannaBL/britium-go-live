@@ -65,6 +65,13 @@ const validate=(tree,expected='Log out')=>{
   validate(tree);
   await act(async()=>request.resolve({error:null,data:{merchant_code:'TEST',merchant_name:'Long Merchant Account Name',pickups:[],shipments:[],settlements:[],payments:[],wallet:{},tickets:[]}}));
   validate(tree);
+  const bottom=tree.root.findByProps({className:"merchant-bottom-nav print:hidden"});
+  assert.deepEqual(bottom.findAllByType("button").map(text),["Home","Pickups","Shipments","Finance"]);
+  await act(async()=>bottom.findAllByType("button")[1].props.onClick());
+  assert.ok(text(tree.toJSON()).includes("Request pickup"));
+  await act(async()=>bottom.findAllByType("button")[3].props.onClick());
+  assert.ok(text(tree.toJSON()).includes("Statements"));
+  await act(async()=>tree.root.findAllByType("button").find(n=>n.props["aria-label"]==="Open tools menu").props.onClick());
   assert.ok(labeled(tree,'Profile'));
   await act(async()=>labeled(tree,'Profile').props.onClick());
   validate(tree);
