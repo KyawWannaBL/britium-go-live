@@ -4,6 +4,7 @@
 // API: /api/v1/finance-portal/*   Role: finance / accountant
 // ─────────────────────────────────────────────────────────────────────────────
 import React, { useEffect, useState } from "react";
+import RoyalFinanceClaimReview from "@/components/finance/RoyalFinanceClaimReview";
 import { supabase } from "@/lib/supabaseClient";
 import {
   useFinanceOverview,
@@ -15,7 +16,7 @@ import {
 } from "../hooks/useApi";
 import { useAuth } from "../contexts/AuthContext";
 
-type Tab = "overview" | "field-delivery" | "weight-reviews" | "cod-exceptions" | "cod" | "settlements" | "wallets" | "payouts" | "vouchers";
+type Tab = "royal-claim-review" | "overview" | "field-delivery" | "weight-reviews" | "cod-exceptions" | "cod" | "settlements" | "wallets" | "payouts" | "vouchers";
 
 export default function FinancePortal() {
   const { user, logout } = useAuth();
@@ -70,6 +71,7 @@ export default function FinancePortal() {
 
   const tabs: { id: Tab; label: string }[] = [
     { id: "overview", label: "💰 Overview" },
+    { id: "royal-claim-review", label: "Royal Claim Review" },
     { id: "field-delivery", label: "🚚 Field Delivery Daily" },
     { id: "weight-reviews", label: "⚖️ Parcel Weight Reviews" },
     { id: "cod-exceptions", label: "🧾 COD Exceptions" },
@@ -265,6 +267,7 @@ export default function FinancePortal() {
       </nav>
 
       <main style={S.main}>
+        {tab === "royal-claim-review" && <RoyalFinanceClaimReview />}
         {/* OVERVIEW */}
         {tab === "overview" && (
           <OverviewSection data={overview.data as Record<string, unknown>} loading={overview.isLoading} error={overview.error?.message} />

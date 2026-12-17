@@ -1,3 +1,5 @@
+import {royalClaimExportColumns} from "@/lib/royalClaimReview";
+import RoyalClaimReviewPanel from "@/components/finance/RoyalClaimReviewPanel";
 import "@/styles/enterpriseWorkflow.css";
 import { loadRegistrationWeightTariffs } from "@/lib/registrationWorkbookTariff";
 import { loadRegistrationStreetMaster } from "@/lib/registrationStreetMaster";
@@ -1467,6 +1469,20 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
               <dt>Estimated delivery margin after Britium COD fee</dt><dd>{money(c.royal_estimated_delivery_margin_after_cod_mmk)}</dd>
             </dl> : <p className="pt-2">Calculate the parcel to see the Royal fee breakdown.</p>}
           </details>}
+          {royalCodPolicy && royalCodQuote && <RoyalClaimReviewPanel
+            key={JSON.stringify([row.delivery_way_id,row.township,row.item_price,row.weight_kg,row.delivery_charges,type,royalItemOnly,c.royal_provider_rate_source_key,c.britium_royal_retail_base_mmk,c.royal_provider_base_cost_mmk,c.royal_provider_extra_per_kg_mmk])}
+            initial={{
+              township:row.township,merchant:row.sourceMerchantCode||c.merchant_id||"",
+              itemPrice:row.item_price,weight:c.registration_billable_weight_kg??row.weight_kg,
+              declaredFee:row.delivery_charges===""?c.registration_published_base_mmk:row.delivery_charges,
+              retail:c.royal_provider_tariff_status==="APPENDIX_RATE_VERIFIED"?c.britium_royal_retail_base_mmk:null,
+              partner:c.royal_provider_tariff_status==="APPENDIX_RATE_VERIFIED"?c.royal_provider_base_cost_mmk:null,
+              perKg:c.royal_provider_tariff_status==="APPENDIX_RATE_VERIFIED"?c.royal_provider_extra_per_kg_mmk:null,
+              outcome:"Pending",
+              mode:royalItemOnly?"Item Price Only":isExact(type)?"Exact Collection":type==="DELIVERY_CHARGE_ONLY"?"Delivery Charges Only":"Automatic",
+              productValueRequired:isExact(type)&&row.item_price===""&&Number(c.cod_amount)>0
+            }}
+          />}
           {revisedFees ? <div className="grid gap-2 sm:grid-cols-2">
             {!royalCodPolicy && <details className="rounded-lg border border-emerald-500/40 bg-emerald-950/50 p-2 text-xs text-emerald-100">
               <summary className="cursor-pointer font-bold">COD service fee · Removed</summary>
@@ -4061,6 +4077,7 @@ export default function DataEntryFinancialV2Page() {
         "Photo Bypass Reason":text(row.photo_bypass_reason),
         "OS Imported At":exportDateTime(row.os_imported_at),
         "OS Imported By":text(row.os_imported_by),
+        ...royalClaimExportColumns(row),
         "Financial Quote JSON":exportCell(row.financial_quote),
         "Created At":exportDateTime(row.created_at),
         "Updated At":exportDateTime(row.updated_at),
