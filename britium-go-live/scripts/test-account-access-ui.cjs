@@ -5,8 +5,9 @@ const directory=[...rows,
  {user_id:'UNASSIGNED',auth_user_id:null,full_name:'Unassigned Employee',email:'unassigned@example.test',status:'unassigned'},
  ...Array.from({length:7},(_,i)=>({auth_user_id:'EXTRA'+i,full_name:'Extra '+i,email:'extra'+i+'@example.test',role_code:'warehouse',worker_code:'WH_'+i,status:'active'}))
 ];
-let merchantLookupFails=true;
-const client={rpc:async(name,args)=>{
+let merchantLookupFails=true, masterCalls=[];
+const client={from:(table)=>{assert.equal(table,'be_branch_offices');const q={select:()=>q,eq:()=>q,maybeSingle:async()=>({data:{branch_code:'YGN',status:'ACTIVE'},error:null})};return q;},rpc:async(name,args)=>{
+ if(name==='be_supervisor_workforce_master_upsert_v1'){masterCalls.push(args.p_payload);return {data:{ok:true},error:null};}
  assert.equal(name,'be_get_merchant_options');
  assert.deepEqual(args,{p_include_inactive:false});
  if(merchantLookupFails)return {error:{message:'Unavailable'}};
@@ -59,4 +60,22 @@ await act(async()=>button(tree,'Show temporary password').props.onClick());
 assert.equal(input(tree,'Temporary password').props.type,'text');
 let finish;pending=new Promise(resolve=>finish=resolve);const submit=button(tree,'Create linked login').props.onClick;await act(async()=>{submit();submit();});assert.equal(calls.filter(x=>x.action==='create_account').length,1,'double create must submit once');assert.equal(calls.find(x=>x.action==='create_account').merchant_code,'ABC');assert.equal(calls.find(x=>x.action==='create_account').role,'merchant');assert.equal(calls.find(x=>x.action==='create_account').password,password);pending=null;await act(async()=>finish({data:{success:true},error:null}));
 await act(async()=>button(tree,'Reset password').props.onClick());await act(async()=>input(tree,'Temporary password').props.onChange({target:{value:'New-temporary-secret'}}));await act(async()=>button(tree,'Set temporary password').props.onClick());assert.equal(calls.find(x=>x.action==='reset_password').user_id,'LOGIN');
-await act(async()=>button(tree,'Delete login').props.onClick());assert.equal(calls.find(x=>x.action==='delete_account').user_id,'LOGIN');await act(async()=>tree.unmount());console.log('PASS rendered account listing, edit, create, reset, delete, duplicate-submit protection, network recovery and role boundary');})().catch(e=>{console.error(e);process.exitCode=1;});
+await act(async()=>button(tree,'Delete login').props.onClick());assert.equal(calls.find(x=>x.action==='delete_account').user_id,'LOGIN');await act(async()=>tree.unmount());
+for(const type of ['rider','driver','helper']){
+ calls=[];masterCalls=[];await act(async()=>{tree=create(React.createElement(Page,{defaultOpen:true}));});
+ await act(async()=>button(tree,'Create account').props.onClick());
+ await act(async()=>input(tree,'Login link type').props.onChange({target:{value:type}}));
+ await act(async()=>input(tree,'Workforce registration method').props.onChange({target:{value:'new'}}));
+ for(const [label,value] of [['Saved master code','TEST01'],['Login name','Test Worker'],['Login phone','09123456789'],['Login email','worker@example.test'],['Login branch','YGN'],['Temporary password','Supplied-worker-secret']]){
+  await act(async()=>input(tree,label).props.onChange({target:{value}}));
+ }
+ assert.equal(button(tree,'Create workforce master and login').props.disabled,false);
+ await act(async()=>button(tree,'Create workforce master and login').props.onClick());
+ assert.equal(masterCalls.length,1);
+ assert.equal(masterCalls[0].workforce_type,type.toUpperCase());
+ assert.equal(masterCalls[0].record_action,'CREATE');
+ const account=calls.find(x=>x.action==='create_account');
+ assert.equal(account.workforce_type,type);assert.equal(account.workforce_code,'TEST01');assert.equal(account.role,type);assert.equal(account.employee_code,undefined);
+ await act(async()=>tree.unmount());
+}
+console.log('PASS rendered account listing, edit, create, reset, delete, duplicate-submit protection, network recovery, role boundary and new workforce provisioning');})().catch(e=>{console.error(e);process.exitCode=1;});
