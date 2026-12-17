@@ -9,6 +9,8 @@ function harness(role='superadmin', failure=''){
 }
 const create={action:'create_account',merchant_code:'ABC',email:'new@example.test',full_name:'Merchant',password:'User-supplied-password'};
 let h=harness('finance');assert.equal((await h.send(create)).status,403,'finance must not gain auth-admin powers through a valid JWT or app_metadata');assert.equal(h.creates,0);
+h=harness();assert.equal((await h.send({action:'validate_workforce_branch',branch_code:'YGN'})).status,200);assert.equal((await h.send({action:'validate_workforce_branch',branch_code:'UNKNOWN'})).status,400);assert.equal(h.mutations,0);
+h=harness('finance');assert.equal((await h.send({action:'validate_workforce_branch',branch_code:'YGN'})).status,403);
 h=harness();let r=await h.send({...create,role:'superadmin'});assert.equal(r.status,400,'merchant role escalation rejected');assert.equal(h.creates,0);
 h=harness();r=await h.send(create);assert.equal(r.status,200);assert.equal(h.tables.be_user_account_registry[0].auth_user_id,'NEW');assert.equal(h.tables.be_user_account_registry[0].role_code,'merchant');assert.equal(h.tables.be_user_account_registry[0].user_role,'merchant');assert.equal(h.tables.be_merchant_accounts[0].merchant_code,'ABC');
 r=await h.send({...create,email:'duplicate@example.test'});assert.equal(r.status,409,'duplicate linked login refused before creating auth user');assert.equal(h.creates,1);
