@@ -1,3 +1,4 @@
+import RoyalFinanceClaimReview from "@/components/finance/RoyalFinanceClaimReview";
 import "@/styles/enterpriseWorkflow.css";
 import {useEffect,useRef,useState,type KeyboardEvent} from "react";
 import {useSearchParams} from "react-router-dom";
@@ -22,6 +23,7 @@ const sections=[
  {id:"field",label:"Field Settlement",mm:"တာဝန်ကျဝန်ထမ်း ငွေရှင်း",icon:ClipboardCheck,color:"#fbbf24",description:"Review Wayplan team signatures and complete authorized settlement.",action:"Sign and clear"},
  {id:"cod",label:"COD Review",mm:"COD စိစစ်ခြင်း",icon:FileCheck2,color:"#a78bfa",description:"Filter the Way-level COD queue, resolve exceptions and export selected rows.",action:"Review Way-level COD"},
  {id:"third-party",label:"Third-Party Settlement",mm:"ပြင်ပဝန်ဆောင်မှု ငွေရှင်း",icon:WalletCards,color:"#67e8f9",description:"Confirm delivery, COD remittance and Britium’s share by Way ID.",action:"Review third-party Ways"},
+ {id:"royal-claim",label:"Royal Claim Review",mm:"Royal ပို့ဆောင်ခ စိစစ်ရန်",icon:ClipboardCheck,color:"#7dd3fc",description:"Review recipient and merchant logistics claims, Royal costs and RTO waivers without posting.",action:"Calculate claims"} ,
  {id:"income",label:"Delivery Income & GP",mm:"ပို့ဆောင်မှုဝင်ငွေ / အကြမ်းအမြတ်",icon:TrendingUp,color:"#2dd4bf",description:"Review confirmed third-party income, delivery projections and pending costs.",action:"Review income and costs"},
  {id:"reports",label:"Reports & Audit",mm:"အစီရင်ခံစာများ",icon:FileBarChart2,color:"#67e8f9",description:"Choose report basis, timeline, worker and exception; generate Excel or PDF.",action:"Generate filtered report"},
  {id:"branches",label:"Branch Finance",mm:"ရုံးခွဲ ငွေကြေး",icon:Building2,color:"#fb923c",description:"Inspect branch cash reports, exceptions and approvals.",action:"Inspect branch position"},
@@ -36,6 +38,7 @@ const guidance:Record<FinanceTab,{headline:string;steps:string[];note:string}>={
  field:{headline:"Finish accountable team settlement",steps:["Choose the settlement date","Check Rider / Driver / Helper electronic signatures","Enter the Finance signer and sign","Clear only when every required check passes"],note:"Settlement clearance is a controlled operation; it cannot substitute for physical delivery proof."},
  cod:{headline:"Resolve Way-level COD discrepancies",steps:["Filter the COD queue by status, merchant or Way ID","Compare expected collection, recorded payment and evidence","Use Finance Review only with authorized evidence","Export the filtered queue as PDF or Excel"],note:"Exports represent the currently loaded and filtered COD queue; confirm the count before using."},
  "third-party":{headline:"Verify third-party settlements",steps:["Find the Delivery Way ID and check delivery evidence","Reconcile COD with the provider statement or receipt","Confirm Britium’s commission or delivery-charge share"],note:"Confirmed shares are included in Delivery Income & GP."},
+ "royal-claim":{headline:"Review Royal claim allocation independently",steps:["Load the exact System Way ID","Verify applicable Royal tariff and payment mode","Review recipient and merchant charges, RTO and unrecovered cost"],note:"Review only. Use the existing authorized settlement workflow for actual posting."},
  income:{headline:"Review verified revenue and pending costs",steps:["Trace confirmed third-party income by Finance confirmation date","Filter projections by registration dates, merchant and provider","Export the filtered Excel or PDF management report"],note:"Confirmed provider income and projections use separate totals."},
  reports:{headline:"Select the correct accounting date",steps:["Use the Finance SETTLED date report for actual settlement posting days","Use the Cashier / Wayplan report for dispatch-day accountability","Set From and Through dates, then worker and discrepancy filters","Export Excel or open PDF / Print"],note:"These date bases are deliberately separate; matching the wrong dates can create false discrepancies."},
  branches:{headline:"Inspect branch finance independently",steps:["Choose the operating branch","Check reported cash and outstanding expenses","Review funding and approvals","Record unresolved differences with supporting evidence"],note:"A branch report is not a replacement for central COD reconciliation."},
@@ -201,6 +204,7 @@ export default function FinancePortalPage(){
     {active==="field"&&<FinancePortalLivePage section="wayplans"/>}
     {active==="cod"&&<FinancePortalLivePage section="cod"/>}
     {active==="third-party"&&<ThirdPartyWaySettlement language={language}/>}
+    {active==="royal-claim"&&<RoyalFinanceClaimReview/>}
     {active==="income"&&<DeliveryIncomeReport language={language}/>}
     {active==="reports"&&<div className="space-y-5"><FinanceSettlementDayEvents/><DailyCashierSettlementPanel mode="finance" readOnly/></div>}
     {active==="branches"&&<BranchFinanceOversight/>}
@@ -214,3 +218,4 @@ export default function FinancePortalPage(){
   </div>
  </div>;
 }
+
