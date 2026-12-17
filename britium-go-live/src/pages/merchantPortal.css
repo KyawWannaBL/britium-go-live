@@ -1,3 +1,4 @@
+@import url("https://fonts.googleapis.com/css2?family=Radio+Canada+Big:wght@400;600;700&family=Red+Hat+Display:wght@600;700&display=swap");
 @import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Fraunces:wght@600;700&display=swap");
 
 @font-face {
@@ -322,4 +323,107 @@ button.merchant-link:not(:disabled):hover, a.merchant-link:hover { text-decorati
 @media print {
   .merchant-settlement .merchant-settlement-hero { color: #081629; background: white; }
   .merchant-settlement-nav { display: none; }
+}
+
+/* Mobile-first Merchant web app — BE_Merchant reference, real workflow content. */
+@media screen {
+  .merchant-workspace {
+    --merchant-app-width: 560px;
+    --merchant-navy: #0b1528;
+    --merchant-panel: #12213d;
+    --merchant-selected: #172a4d;
+    --merchant-gold: #f5b014;
+    --merchant-gold-bright: #f5b014;
+    --merchant-rim: #1e335a;
+    --merchant-muted: #a3b1c6;
+    width: min(100%, var(--merchant-app-width));
+    max-width: 100%;
+    min-height: 100dvh;
+    margin: 0 auto;
+    padding-bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+    background: var(--merchant-navy);
+    font: 15px/1.55 "Radio Canada Big", "Britium Statement Sans", system-ui, sans-serif;
+    overflow-wrap: anywhere;
+  }
+  body:has([data-merchant-workspace]) { background:#080f1e; }
+  .merchant-top { background: #0b1528; padding: 0 12px; border-color:#1e335a; position:sticky; top:0; z-index:40; }
+  .merchant-header { padding: 10px 0; gap: 6px; grid-template-columns: minmax(0,1fr) auto auto; grid-template-areas:"brand controls logout"; }
+  .merchant-brand, .merchant-workspace h1, .merchant-heading { font-family:"Red Hat Display","Britium Statement Sans",system-ui,sans-serif; letter-spacing:-.02em; }
+  .merchant-brand { font-size:14px; line-height:1.2; }
+  .merchant-account { color:#f5b014; font:600 11px/1.4 "Spline Sans Mono", monospace; }
+  .merchant-header-brand img { width:36px; height:36px; }
+  .merchant-header-controls { display:flex; align-items:center; gap:4px; min-width:0; flex-wrap:wrap; }
+  .merchant-icon-button { display:inline-flex; min-width:44px; min-height:48px; align-items:center; justify-content:center; border-radius:10px; color:white; padding:4px 7px; background:transparent; }
+  .merchant-icon-button:hover,.merchant-icon-button[aria-expanded=true] { background:var(--merchant-selected); color:var(--merchant-gold); }
+  .merchant-language { font-size:11px; font-weight:600; padding-inline:8px; background:var(--merchant-panel); border:1px solid var(--merchant-rim); white-space:nowrap; }
+  .merchant-header .merchant-logout { padding:6px 10px; font-size:12px; min-height:48px; white-space:normal; word-break:normal; }
+  .merchant-tools-menu { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; padding:8px 0 12px; max-height: min(58dvh, 440px); overflow-y:auto; }
+  .merchant-tool-link { display:flex; min-height:48px; align-items:center; gap:8px; text-align:left; border:1px solid #2b4678; background:var(--merchant-panel); padding:8px; border-radius:12px; font-size:13px; color:var(--merchant-ink); }
+  .merchant-tool-link svg { flex:none; color:var(--merchant-gold); }
+  .merchant-tool-link[aria-current=page] { border-color:var(--merchant-gold); color:var(--merchant-gold); }
+  .merchant-bottom-nav { position:fixed; bottom:0; left:50%; transform:translateX(-50%); width:min(100%,var(--merchant-app-width)); z-index:40; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); background:#12213d; border-top:1px solid #2b4678; padding:4px max(5px,env(safe-area-inset-right,0px)) calc(4px + env(safe-area-inset-bottom,0px)) max(5px,env(safe-area-inset-left,0px)); }
+  .merchant-bottom-item { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; min-width:0; min-height:58px; color:var(--merchant-muted); font-size:11px; line-height:1.25; font-weight:600; padding:4px; text-align:center; border-radius:10px; }
+  .merchant-bottom-item[aria-current=page] { color:var(--merchant-gold); background:#332406; }
+  .merchant-bottom-item svg { flex:none; }
+  .merchant-body { padding:16px; max-width:none; }
+  .merchant-body > * { min-width:0; }
+  .merchant-body h1,.merchant-screen-title { font-size:18px; line-height:1.4; font-weight:700; }
+  .merchant-panel { border-radius:16px; padding:14px; box-shadow:none; }
+  .merchant-record-card { display:grid; gap:7px; background:#12213d; border-radius:16px; padding:14px; }
+  .merchant-section-line { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; min-width:0; }
+  .merchant-section-line h2 { font-size:16px; font-weight:700; }
+  .merchant-section-line time { color:var(--merchant-muted); font-size:11px; white-space:nowrap; }
+  .merchant-quick-track form { display:flex; align-items:center; gap:8px; border:1px solid #1e335a; border-radius:999px; padding:4px 5px 4px 12px; background:#12213d; }
+  .merchant-quick-track svg { flex:none; color:var(--merchant-muted); }
+  .merchant-quick-track input { min-width:0; width:100%; min-height:48px; flex:1; background:transparent; outline:0; border:0; color:white; font-size:16px; }
+  .merchant-quick-track form:focus-within { border-color:var(--merchant-gold); }
+  .merchant-quick-track button { min-width:70px; border-radius:999px; padding-inline:14px; flex-shrink:0; }
+  .merchant-today { display:grid; gap:12px; }
+  .merchant-today p { font-size:13px; }
+  .merchant-today strong { color:var(--merchant-gold); }
+  .merchant-two-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .merchant-two-actions .merchant-button { padding:7px; min-height:48px; white-space:normal; text-align:center; }
+  .merchant-home-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+  .merchant-metric { display:grid; gap:5px; text-align:left; min-height:80px; }
+  .merchant-metric span { font-size:12px; color:var(--merchant-muted); font-weight:600; }
+  .merchant-metric strong { font-size:23px; line-height:1.15; font-variant-numeric:tabular-nums; }
+  .merchant-metric [data-tone=success] { color:#10b981; }.merchant-metric [data-tone=info] { color:#38bdf8; }.merchant-metric [data-tone=error] { color:#f87171; }.merchant-metric [data-tone=gold] { color:#f5b014; }
+  .merchant-quick-tools { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px; }
+  .merchant-quick-tools button { display:flex; min-width:0; min-height:70px; flex-direction:column; justify-content:center; align-items:center; gap:6px; padding:7px 3px; border:1px solid #1e335a; border-radius:12px; font-size:11px; line-height:1.3; text-align:center; background:#12213d; }
+  .merchant-quick-tools svg { color:#f5b014; flex:none; }
+  .merchant-active-list { display:grid; gap:12px; }
+  .merchant-address { display:flex; align-items:flex-start; gap:7px; }.merchant-address svg { flex:none; margin-top:3px; color:var(--merchant-muted); }
+  .merchant-segment { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:4px; background:#12213d; border:1px solid #1e335a; border-radius:12px; padding:4px; }
+  .merchant-segment button { min-width:0; min-height:48px; border-radius:8px; color:var(--merchant-muted); font-size:12px; font-weight:600; padding:4px; line-height:1.3; }
+  .merchant-segment button[aria-pressed=true] { background:#f5b014; color:#0b1528; }
+  .merchant-workspace .merchant-button { min-height:48px; white-space:normal; font-size:13px; line-height:1.35; }
+  .merchant-workspace .merchant-button svg { flex:none; }
+  .merchant-workspace .merchant-field { min-height:48px; font-size:16px; border-radius:12px; background:#0b1528 !important; }
+  .merchant-workspace form, .merchant-workspace fieldset { min-width:0; }
+  .merchant-workspace .merchant-body form > .grid, .merchant-workspace fieldset { grid-template-columns:minmax(0,1fr) !important; }
+  .merchant-workspace .merchant-body form > button[type=submit] { width:100%; }
+  .merchant-workspace .merchant-body .merchant-mobile-records { display:grid; gap:10px; }
+  .merchant-workspace .merchant-body .merchant-desktop-records { display:none; }
+  .merchant-record-dl { display:grid; gap:6px; }
+  .merchant-record-dl > div { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.25fr); gap:8px; align-items:start; }
+  .merchant-record-dl dt { color:var(--merchant-muted); font-size:12px; }.merchant-record-dl dd { font-size:13px; overflow-wrap:anywhere; }
+  .merchant-settlement-filters,.merchant-settlement-grid { grid-template-columns:minmax(0,1fr) !important; }
+  .merchant-settlement-selection { order:-1; }
+  .merchant-finance-card-list { display:grid; gap:10px; }
+  .merchant-finance-card { display:grid; grid-template-columns:24px minmax(0,1fr); align-items:start; gap:10px; }
+  .merchant-finance-card input[type=checkbox],.merchant-finance-select input[type=checkbox] { width:22px; height:22px; accent-color:#f5b014; margin-top:4px; }
+  .merchant-finance-card > div { min-width:0; display:grid; gap:7px; }
+  .merchant-finance-card .merchant-button { width:100%; }
+  .merchant-finance-select { display:flex; align-items:center; gap:9px; min-height:48px; }
+  .merchant-settlement-state { max-width:100%; white-space:normal; }
+  .merchant-workspace [hidden] { display:none !important; }
+}
+@media screen and (max-width:480px) {
+  .merchant-header { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"brand logout" "controls controls"; }
+  .merchant-header-controls { justify-content:flex-end; }
+  .merchant-body { padding:12px; }
+}
+@media print {
+  .merchant-workspace .merchant-bottom-nav, .merchant-workspace .merchant-mobile-records, .merchant-tools-menu { display:none !important; }
+  .merchant-workspace .merchant-desktop-records { display:block !important; }
 }
