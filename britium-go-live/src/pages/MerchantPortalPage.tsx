@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Barcode, Bell, Calculator, Camera, CircleHelp, Download, LayoutDashboard, Package, RefreshCw, Search, Truck, Upload, Wallet } from "lucide-react";
+import { Barcode, Bell, Calculator, Camera, CircleHelp, Download, LayoutDashboard, LogOut, Package, RefreshCw, Search, Truck, Upload, Wallet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { QRCodeSVG } from "qrcode.react";
 import { MerchantShipmentHistory, MerchantStatementHistory, MerchantStatus } from "./MerchantReports";
@@ -176,6 +176,9 @@ function MerchantPortalSession() {
   const [loadError, setLoadError] = useState("");
   const [notice, setNotice] = useState("");
   const [actionError, setActionError] = useState("");
+  const [logoutError, setLogoutError] = useState("");
+  const [loggingOut, setLoggingOut] = useState(false);
+  const logoutLock = useRef(false);
   const [busy, setBusy] = useState(false);
   const [refreshRevision, setRefreshRevision] = useState(0);
   const [reference, setReference] = useState("");
@@ -336,10 +339,54 @@ function MerchantPortalSession() {
     setNotice(lang === "my" ? `ပို့ဆောင်မှုစာကြောင်း ${rows.length} ခု ထည့်ပြီးပါပြီ။ မတင်သွင်းမီ ပြန်လည်စစ်ဆေးပါ။` : `${rows.length} shipment rows imported. Review them before submitting.`);
   }
 
-  if (!snapshot) return <div lang={lang} className="rounded-2xl bg-[#102746] p-8 text-white">
-    <h1 className="text-2xl font-bold">{label("Britium Merchant Portal")}</h1>
-    <p className="mt-3" role={loadError ? "alert" : "status"}>{label(loadError || "Loading your merchant account…")}</p>
-    {loadError && <button type="button" className={`${primary} mt-4`} onClick={() => void load()}>{label("Retry")}</button>}
+  async function logout() {
+    if (logoutLock.current) return;
+    logoutLock.current = true;
+    setLoggingOut(true);
+    setLogoutError("");
+    try { await signOut(); }
+    catch (error) { setLogoutError(errorMessage(error)); }
+    finally { logoutLock.current = false; setLoggingOut(false); }
+  }
+
+  const merchantHeader = <div className="merchant-top print:hidden">
+      <header className="merchant-header">
+        <div className="merchant-header-brand flex min-w-0 items-center gap-3">
+          <img src="/merchant-portal/logo-dashboard.webp" alt="" width="40" height="40" className="shrink-0 rounded-lg bg-white" />
+          <div className="min-w-0"><p className="merchant-brand"><span>BRITIUM</span> EXPRESS</p>
+            <p className="merchant-subline">{label("Merchant Portal")}{snapshot ? ` · ${snapshot.account_name || snapshot.merchant_name}` : ""}</p></div>
+        </div>
+        {snapshot && <div className="merchant-header-controls flex flex-wrap items-center gap-2">
+          <div className="flex gap-1" role="group" aria-label={label("Language")}>
+            {(["en", "my"] as const).map(locale => <button key={locale} type="button" lang={locale} aria-pressed={lang === locale} onClick={() => setLang(locale)}
+              className="merchant-button">{locale === "en" ? "EN" : "မြန်မာ"}</button>)}
+          </div>
+          <button type="button" className={button} onClick={() => navigate("operations-notifications")}
+            title={label("Operations notifications")} aria-label={label("Operations notifications")}><Bell size={16} aria-hidden="true" /></button>
+          <button type="button" className={button} onClick={() => void load()} disabled={loading} title={label("Refresh")} aria-label={label("Refresh")}><RefreshCw size={16} aria-hidden="true" /></button>
+        </div>}
+        <button type="button" data-merchant-logout className="merchant-button merchant-logout" disabled={loggingOut} onClick={() => void logout()}>
+          <LogOut size={19} aria-hidden="true" />{loggingOut ? (lang === "my" ? "ထွက်နေပါသည်…" : "Logging out…") : (lang === "my" ? label("Sign out") : "Log out")}
+        </button>
+      </header>
+      {logoutError && <p role="alert" className="merchant-error">{logoutError}</p>}
+      {snapshot && <nav aria-label={label("Merchant workflows")} className="merchant-nav">
+        {tabs.map(({ key, title, icon: Icon }) => <button key={key} type="button" onClick={() => navigate(key)}
+          aria-current={active === key ? "page" : undefined} className="merchant-tab">
+          <Icon size={16} aria-hidden="true" />{label(title)}
+        </button>)}
+      </nav>}
+    </div>;
+
+  if (!snapshot) return <div data-merchant-portal data-merchant-workspace className="merchant-workspace" lang={lang}>
+    {merchantHeader}
+    <div className="merchant-body">
+      <section className="merchant-panel space-y-3">
+        <h1 className="text-2xl font-bold">{label("Britium Merchant Portal")}</h1>
+        <p role={loadError ? "alert" : "status"}>{label(loadError || "Loading your merchant account…")}</p>
+        {loadError && <button type="button" className={primary} onClick={() => void load()}>{label("Retry")}</button>}
+      </section>
+    </div>
   </div>;
 
   const lastDraftPage = Math.max(0, Math.ceil(drafts.length / shipmentsPerPage) - 1);
@@ -361,31 +408,7 @@ function MerchantPortalSession() {
       body:has([data-merchant-portal]) [data-be-main],
       body:has([data-merchant-portal]) [data-be-content] { display: block; height: auto; overflow: visible; background: white; padding: 0; }
     }`}</style>
-    <div className="merchant-top print:hidden">
-      <header className="merchant-header">
-        <div className="flex min-w-0 items-center gap-3">
-          <img src="/merchant-portal/logo-dashboard.webp" alt="" width="40" height="40" className="shrink-0 rounded-lg bg-white" />
-          <div className="min-w-0"><p className="merchant-brand"><span>BRITIUM</span> EXPRESS</p>
-            <p className="merchant-subline">{label("Merchant Portal")} · {snapshot.account_name || snapshot.merchant_name}</p></div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex gap-1" role="group" aria-label={label("Language")}>
-            {(["en", "my"] as const).map(locale => <button key={locale} type="button" lang={locale} aria-pressed={lang === locale} onClick={() => setLang(locale)}
-              className="merchant-button">{locale === "en" ? "EN" : "မြန်မာ"}</button>)}
-          </div>
-          <button type="button" className={button} onClick={() => navigate("operations-notifications")}
-            title={label("Operations notifications")} aria-label={label("Operations notifications")}><Bell size={16} aria-hidden="true" /></button>
-          <button type="button" className={button} onClick={() => void load()} disabled={loading} title={label("Refresh")} aria-label={label("Refresh")}><RefreshCw size={16} aria-hidden="true" /></button>
-          <button type="button" className={button} onClick={() => void signOut()}>{label("Sign out")}</button>
-        </div>
-      </header>
-      <nav aria-label={label("Merchant workflows")} className="merchant-nav">
-        {tabs.map(({ key, title, icon: Icon }) => <button key={key} type="button" onClick={() => navigate(key)}
-          aria-current={active === key ? "page" : undefined} className="merchant-tab">
-          <Icon size={16} aria-hidden="true" />{label(title)}
-        </button>)}
-      </nav>
-    </div>
+    {merchantHeader}
     <div className="merchant-content">
       <div className="merchant-body space-y-5">
         <p className="hidden text-sm font-semibold print:block">Britium Express · {snapshot.merchant_name} ({snapshot.merchant_code})</p>
