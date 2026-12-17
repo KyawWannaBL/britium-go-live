@@ -49,6 +49,8 @@ export default function AccountAccessPanel({merchantCode,employeeCode,workforceT
  const [merchantLoad,setMerchantLoad]=useState<'loading'|'ready'|'error'>('loading');
  const [merchantRetry,setMerchantRetry]=useState(0);
  const [showPassword,setShowPassword]=useState(false);
+ const [newWorkforce,setNewWorkforce]=useState(false);
+ const workforceLink=['rider','driver','helper'].includes(form.link_type) && !merchantCode && !employeeCode && !workforceCode;
  const selectingMerchant=allowed&&open&&creating&&!merchantCode&&!employeeCode&&!workforceCode&&form.link_type==='merchant';
  const creatingMerchant=creating&&(Boolean(merchantCode)||selectingMerchant);
  const pending=useRef(false),generation=useRef(0);
@@ -105,9 +107,25 @@ export default function AccountAccessPanel({merchantCode,employeeCode,workforceT
   catch(error:any){setMessage(error?.message||'Login action failed. Please retry.');}
   finally{pending.current=false;setBusy(false);}
  }
- function createLogin(){
-  const code=form.link_code.trim();const linked=workforceCode&&workforceType?{workforce_type:workforceType,workforce_code:workforceCode}:merchantCode?{merchant_code:merchantCode}:employeeCode?{employee_code:employeeCode}:form.link_type==='merchant'?{merchant_code:code}:{employee_code:code};
-  void mutate({action:'create_account',...linked,full_name:form.full_name.trim(),email:form.email.trim(),phone:form.phone,password:form.password,role:('merchant_code'in linked)?'merchant':workforceType||form.role,branch_code:form.branch_code.trim()});
+ async function createLogin(){
+  if(pending.current)return;
+  const code=workforceLink?form.link_code.trim().toUpperCase():form.link_code.trim();
+  const branch=form.branch_code.trim().toUpperCase();
+  if(workforceLink&&newWorkforce){
+   pending.current=true;setBusy(true);setMessage('');
+   try{
+    const {data:office,error:officeError}=await supabase.from('be_branch_offices').select('branch_code,status').eq('branch_code',branch).maybeSingle();
+    if(officeError||!office||String(office.status).toUpperCase()!=='ACTIVE')throw new Error('Select a valid active branch code before creating the workforce master.');
+    const {data,error}=await supabase.rpc('be_supervisor_workforce_master_upsert_v1',{p_payload:{workforce_type:form.link_type.toUpperCase(),workforce_code:code,workforce_name:form.full_name.trim(),status:'ACTIVE',phone:form.phone,branch_code:branch,record_action:'CREATE'}});
+    const result=data as {ok?:boolean;code?:string}|null;
+    if(error||!result?.ok)throw new Error(error?.message||result?.code||'Workforce master creation failed.');
+    setNewWorkforce(false);
+    setForm(current=>({...current,link_code:code,branch_code:branch}));
+   }catch(error:any){setMessage(error?.message||'Workforce master could not be created.');return;}
+   finally{pending.current=false;setBusy(false);}
+  }
+  const linked=workforceCode&&workforceType?{workforce_type:workforceType,workforce_code:workforceCode}:merchantCode?{merchant_code:merchantCode}:employeeCode?{employee_code:employeeCode}:form.link_type==='merchant'?{merchant_code:code}:workforceLink?{workforce_type:form.link_type,workforce_code:code}:{employee_code:code};
+  await mutate({action:'create_account',...linked,full_name:form.full_name.trim(),email:form.email.trim(),phone:form.phone,password:form.password,role:('merchant_code'in linked)?'merchant':workforceType||(workforceLink?form.link_type:form.role),branch_code:branch});
  }
  if(!allowed)return defaultOpen?<p className="rounded-xl border border-[#1a3a5c] p-4 text-sm text-[#9cc2d9]">Login access is managed by an authorized administrator. Merchant and employee master records are managed from their respective screens.</p>:null;
  const counts={all:rows.length,active:0,blocked:0,unassigned:0};
@@ -155,7 +173,7 @@ export default function AccountAccessPanel({merchantCode,employeeCode,workforceT
        <input aria-label="Search accounts" placeholder="Search by name, email, role, or ID" className="w-full rounded-lg border border-[#28506b] bg-[#091d2d] py-2.5 pl-9 pr-3 text-sm placeholder:text-[#8ba7bd]" value={search} onChange={event=>{setSearch(event.target.value);setPage(0);}}/>
       </label>}
       <button type="button" disabled={busy} className={buttonClass+' inline-flex items-center gap-2 bg-[#0d2b41]'} onClick={()=>void load()}><RefreshCw size={15} aria-hidden="true"/>Refresh logins</button>
-      <button type="button" disabled={pending.current||Boolean(!workspace&&(merchantCode||employeeCode||workforceCode)&&rows.length)} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#f2bf59] px-4 py-2 text-sm font-bold text-[#071725] hover:bg-[#ffd383] disabled:opacity-50" onClick={()=>{setCreating(true);setEditing(null);setMessage('');setShowPassword(false);
+      <button type="button" disabled={pending.current||Boolean(!workspace&&(merchantCode||employeeCode||workforceCode)&&rows.length)} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#f2bf59] px-4 py-2 text-sm font-bold text-[#071725] hover:bg-[#ffd383] disabled:opacity-50" onClick={()=>{setCreating(true);setEditing(null);setMessage('');setShowPassword(false);setNewWorkforce(false);
        const password=merchantCode?generateTemporaryPassword():'';
        setForm(current=>({...current,link_type:merchantCode?'merchant':'employee',link_code:merchantCode||employeeCode||'',full_name:name,email,phone,password}));}}><UserPlus size={17} aria-hidden="true"/>{workspace?'Create account':'Create login'}</button>
      </div>
@@ -172,15 +190,21 @@ export default function AccountAccessPanel({merchantCode,employeeCode,workforceT
     {!busy&&!shownRows.length&&<p className="my-4 text-sm text-[#a2bacd]">{rows.length?'No accounts match your filters.':'No linked login accounts found.'}</p>}
    {(creating||editing)&&<div className="my-4 space-y-4 rounded-xl border border-[#4ea8de]/50 bg-[#0d283d] p-4 sm:p-5">
     <h3 ref={formHeading} tabIndex={-1} className="font-bold">{creating?'Create linked login':'Edit login access'}</h3>
-    {creating&&<p className="text-sm text-[#a2bacd]">Choose an active merchant or employee master to link this login.</p>}
+    {creating&&<p className="text-sm text-[#a2bacd]">Link a saved employee, merchant, rider, driver or helper, or create a new workforce master and its login.</p>}
     <div className="grid gap-3 md:grid-cols-2">
      {creating&&!merchantCode&&!employeeCode&&!workforceCode&&<>
       <label className="text-xs">Link type
        <select aria-label="Login link type" className={inputClass} disabled={busy} value={form.link_type} onChange={event=>{
-        setShowPassword(false);
+        setShowPassword(false);setNewWorkforce(false);
         setForm(current=>({...current,link_type:event.target.value,link_code:'',full_name:'',phone:'',email:'',password:''}));
-       }}><option value="employee">Employee</option><option value="merchant">Merchant</option></select>
+       }}><option value="employee">Employee</option><option value="merchant">Merchant</option><option value="rider">Rider</option><option value="driver">Driver</option><option value="helper">Helper</option></select>
       </label>
+      {workforceLink&&<label className="text-xs">Workforce registration
+       <select aria-label="Workforce registration method" className={inputClass} disabled={busy} value={newWorkforce?'new':'existing'} onChange={e=>setNewWorkforce(e.target.value==='new')}>
+        <option value="existing">Link existing workforce master</option><option value="new">Create new workforce master and login</option>
+       </select>
+       <span className="mt-1 block text-[#9cc2d9]">If a new master saves but login creation fails, retry with “Link existing workforce master” using the same code.</span>
+      </label>}
       {selectingMerchant?<div>
        <label className="block text-xs">Merchant
         <select aria-label="Merchant master" className={inputClass} disabled={busy||merchantLoad!=='ready'} value={form.link_code} onChange={event=>selectMerchant(event.target.value)}>
@@ -189,7 +213,7 @@ export default function AccountAccessPanel({merchantCode,employeeCode,workforceT
         </select>
        </label>
        {merchantLoad==='error'&&<p role="alert" className="mt-1 text-xs text-amber-300">Merchant master could not be loaded. <button type="button" className="underline" onClick={()=>setMerchantRetry(value=>value+1)}>Retry</button></p>}
-      </div>:<label className="text-xs">Saved master code<input aria-label="Saved master code" className={inputClass} disabled={busy} value={form.link_code} onChange={e=>setForm({...form,link_code:e.target.value})}/></label>}
+      </div>:<label className="text-xs">{workforceLink&&newWorkforce?'New workforce code':'Saved master code'}<input aria-label="Saved master code" className={inputClass} disabled={busy} maxLength={workforceLink?20:undefined} value={form.link_code} onChange={e=>setForm({...form,link_code:workforceLink?e.target.value.toUpperCase():e.target.value})}/>{workforceLink&&<span className="text-[#9cc2d9]">3–20 letters, numbers, underscore or hyphen.</span>}</label>}
      </>}
      <label className="text-xs">Name<input aria-label="Login name" className={inputClass} disabled={busy} value={form.full_name} onChange={e=>setForm({...form,full_name:e.target.value})}/></label>
      <label className="text-xs">Phone<input aria-label="Login phone" className={inputClass} disabled={busy} value={form.phone} onChange={e=>setForm({...form,phone:e.target.value})}/></label>
@@ -202,9 +226,9 @@ export default function AccountAccessPanel({merchantCode,employeeCode,workforceT
       <p className="text-xs text-[#9cc2d9]">{creatingMerchant?'Share the temporary password securely. The merchant must change it at first sign-in.':'At least 12 characters. Share securely with the account holder.'}</p>
       {creatingMerchant&&form.password&&<button type="button" className="mt-1 text-xs underline" onClick={()=>setShowPassword(value=>!value)}>{showPassword?'Hide temporary password':'Show temporary password'}</button>}
      </div>
-     {creating&&workforceCode&&<label className="text-xs">Branch code<input aria-label="Login branch" className={inputClass} disabled={busy} value={form.branch_code} onChange={e=>setForm({...form,branch_code:e.target.value})}/><span className="text-[#9cc2d9]">Login role: {workforceType}</span></label>}
+     {creating&&(workforceCode||workforceLink)&&<label className="text-xs">Branch code<input aria-label="Login branch" className={inputClass} disabled={busy} value={form.branch_code} onChange={e=>setForm({...form,branch_code:e.target.value})}/><span className="text-[#9cc2d9]">Login role: {workforceType||form.link_type}</span></label>}
     </div>
-    <div className="flex flex-wrap gap-2">{creating?<button type="button" className={buttonClass+' bg-[#f2bf59] text-[#071725]'} disabled={busy||!form.full_name.trim()||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())||form.password.length<12||(!merchantCode&&!employeeCode&&!workforceCode&&!form.link_code.trim())} onClick={createLogin}>Create linked login</button>:<><button type="button" className={buttonClass} disabled={busy||!form.full_name.trim()} onClick={()=>void mutate({action:'update_account',user_id:editing!.auth_user_id,full_name:form.full_name.trim(),phone:form.phone})}>Save login</button><button type="button" className={buttonClass} disabled={busy||form.password.length<12} onClick={()=>void mutate({action:'reset_password',user_id:editing!.auth_user_id,password:form.password})}>Set temporary password</button></>}
+    <div className="flex flex-wrap gap-2">{creating?<button type="button" className={buttonClass+' bg-[#f2bf59] text-[#071725]'} disabled={busy||!form.full_name.trim()||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())||form.password.length<12||(!merchantCode&&!employeeCode&&!workforceCode&&!form.link_code.trim())||(workforceLink&&(!/^[A-Z0-9_-]{3,20}$/.test(form.link_code.trim())||!form.branch_code.trim()))} onClick={()=>void createLogin()}>{workforceLink&&newWorkforce?'Create workforce master and login':'Create linked login'}</button>:<><button type="button" className={buttonClass} disabled={busy||!form.full_name.trim()} onClick={()=>void mutate({action:'update_account',user_id:editing!.auth_user_id,full_name:form.full_name.trim(),phone:form.phone})}>Save login</button><button type="button" className={buttonClass} disabled={busy||form.password.length<12} onClick={()=>void mutate({action:'reset_password',user_id:editing!.auth_user_id,password:form.password})}>Set temporary password</button></>}
      <button type="button" className={buttonClass} disabled={busy} onClick={()=>{setCreating(false);setEditing(null);setForm(f=>({...f,password:''}));}}>Cancel</button></div>
    </div>}
     <div className={workspace?"grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_260px]":undefined}>
