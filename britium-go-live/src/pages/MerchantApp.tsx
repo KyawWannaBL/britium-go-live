@@ -1,7 +1,7 @@
-import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { lazy, Suspense, useState, type FormEvent, type ReactNode } from "react";
 import { useAuth, getErrorMessage } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { merchantGoogleAvailable, supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/integrations/supabase/client";
 import "../styles/merchantSignIn.css";
 
 const MerchantPortalPage = lazy(() => import("./MerchantPortalPage"));
@@ -35,12 +35,6 @@ export default function MerchantApp() {
   const { loading, session, profile, signIn, signOut, refreshProfile } = useAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [googleReady, setGoogleReady] = useState(false);
-  useEffect(() => {
-    const request = new AbortController();
-    void merchantGoogleAvailable(request.signal).then(setGoogleReady).catch(() => {});
-    return () => request.abort();
-  }, []);
   const verificationReturn = new URLSearchParams(window.location.search).get("verified") === "1";
   const merchantRole = String(profile?.role ?? "").toLowerCase().replaceAll("-", "_");
   const merchant = profile?.authorized && ["merchant", "vip_customer"].includes(merchantRole);
@@ -91,13 +85,15 @@ export default function MerchantApp() {
           "Gmail အတည်ပြုမှု အောင်မြင်ပါက Britium မှ သင့်တောင်းဆိုချက်ကို စစ်ဆေးနိုင်ပါပြီ။ အတည်ပြုပြီးမှ ဝင်ရောက်နိုင်ပါမည်။")}
       </p>}
       {error && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-[#701515]">{error}</p>}
-      {!session && googleReady && <button type="button" className={buttonStyle + " mb-4"} disabled={busy}
+      {!session && <button type="button" className={buttonStyle + " mb-4"} disabled={busy}
         onClick={() => void perform(async () => {
-          const { error } = await supabase.auth.signInWithOAuth({
+          const { data, error } = await supabase.auth.signInWithOAuth({
             provider: "google",
-            options: { redirectTo: new URL("/merchant", window.location.origin).href, queryParams: { prompt: "select_account" } },
+            options: { redirectTo: new URL("/merchant", window.location.origin).href, skipBrowserRedirect: true, queryParams: { prompt: "select_account" } },
           });
           if (error) throw error;
+          if (!data?.url) throw new Error(t("Google sign-in could not be started. Please try again or sign in with your password.", "Google ဖြင့် ဝင်ရောက်၍ မရပါ။ ထပ်ကြိုးစားပါ သို့မဟုတ် စကားဝှက်ဖြင့် ဝင်ရောက်ပါ။"));
+          window.location.assign(data.url);
         })}>{t("Sign in with Google", "Google ဖြင့် ဝင်ရောက်ရန်")}</button>}
       {session && !merchant ? (
         <div className="space-y-4">
