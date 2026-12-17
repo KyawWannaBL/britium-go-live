@@ -114,8 +114,8 @@ export default function AccountAccessPanel({merchantCode,employeeCode,workforceT
   if(workforceLink&&newWorkforce){
    pending.current=true;setBusy(true);setMessage('');
    try{
-    const {data:office,error:officeError}=await supabase.from('be_branch_offices').select('branch_code,status').eq('branch_code',branch).maybeSingle();
-    if(officeError||!office||String(office.status).toUpperCase()!=='ACTIVE')throw new Error('Select a valid active branch code before creating the workforce master.');
+    // Branch metadata is RLS-protected. Use the authenticated administrator service.
+    await request({action:'validate_workforce_branch',branch_code:branch});
     const {data,error}=await supabase.rpc('be_supervisor_workforce_master_upsert_v1',{p_payload:{workforce_type:form.link_type.toUpperCase(),workforce_code:code,workforce_name:form.full_name.trim(),status:'ACTIVE',phone:form.phone,branch_code:branch,record_action:'CREATE'}});
     const result=data as {ok?:boolean;code?:string}|null;
     if(error||!result?.ok)throw new Error(error?.message||result?.code||'Workforce master creation failed.');
