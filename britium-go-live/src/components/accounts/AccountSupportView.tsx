@@ -11,12 +11,45 @@ const panel="rounded-xl border border-slate-700 bg-[#12213d] p-3";
 const primary="min-h-12 w-full rounded-xl bg-amber-400 px-3 py-2 font-bold text-slate-950 disabled:opacity-50";
 const value=(x:unknown)=>x==null||x===""?"—":typeof x==="number"?x.toLocaleString("en-MM"):String(x);
 const time=(x:unknown)=>x?new Date(String(x)).toLocaleString("en-GB",{timeZone:"Asia/Yangon"}):"—";
+type Reason={key:string;en:string;my:string};
+const commonReasons:Reason[]=[
+ {key:"login",en:"Login, account activation or access",my:"အကောင့်ဝင်ရောက်မှု / အတည်ပြုမှု"},
+ {key:"sync",en:"Account linking or missing / unsynchronized data",my:"အကောင့်ချိတ်ဆက်မှု / အချက်အလက်မပြည့်စုံမှု"},
+ {key:"wayid",en:"Incorrect or duplicate Way ID / parcel record",my:"Way ID မှားယွင်းမှု / ထပ်နေသော ပါဆယ်"},
+ {key:"technical",en:"App, network or technical issue",my:"အက်ပ် / ကွန်ရက် / နည်းပညာပြဿနာ"},
+];
+const merchantReasons:Reason[]=[
+ {key:"pickup",en:"Pickup request or collection status",my:"ပစ္စည်းလာယူရန် တောင်းဆိုမှု / အခြေအနေ"},
+ {key:"tracking",en:"Shipment tracking or delivery status",my:"ပါဆယ်ခြေရာခံမှု / ပို့ဆောင်မှုအခြေအနေ"},
+ {key:"return",en:"Failed delivery, return or rescheduling",my:"ပို့ဆောင်မှုမအောင်မြင်ခြင်း / ပြန်အပ်ခြင်း / ရက်ရွှေ့ခြင်း"},
+ {key:"cod",en:"COD collection or reconciliation discrepancy",my:"COD ကောက်ခံမှု / စာရင်းတိုက်ဆိုင်မှု"},
+ {key:"settlement",en:"Merchant settlement or payment discrepancy",my:"ကုန်သည်ငွေရှင်းမှု / ငွေပေးချေမှု"},
+ {key:"tariff",en:"Delivery tariff, surcharge or billing inquiry",my:"ပို့ဆောင်ခ / အပိုဆောင်းခ / ငွေတောင်းခံမှု"},
+ {key:"report",en:"Shipment report, statement or missing records",my:"ပါဆယ်အစီရင်ခံစာ / စာရင်းရှင်းတမ်း"},
+ {key:"profile",en:"Merchant profile or contact information",my:"ကုန်သည်အချက်အလက် / ဆက်သွယ်ရန်အချက်အလက်"},
+];
+const fieldReasons:Reason[]=[
+ {key:"approval",en:"Enterprise approval or workforce mapping",my:"လုပ်ငန်းခွင့်ပြုချက် / ဝန်ထမ်းချိတ်ဆက်မှု"},
+ {key:"assignment",en:"Missing or incorrect assigned jobs",my:"တာဝန်ပေးမှု မတွေ့ခြင်း / မှားယွင်းခြင်း"},
+ {key:"photo",en:"Pickup, parcel photo or duplicate upload issue",my:"ပစ္စည်းလာယူမှု / ဓာတ်ပုံ / ထပ်တင်မှု"},
+ {key:"route",en:"Wayplan, dispatch scan or navigation issue",my:"Wayplan / Dispatch Scan / လမ်းညွှန်မှု"},
+ {key:"proof",en:"Delivery proof or delivery status issue",my:"ပို့ဆောင်မှုအထောက်အထား / အခြေအနေ"},
+ {key:"return",en:"Failed delivery, return or rescheduling",my:"ပို့ဆောင်မှုမအောင်မြင်ခြင်း / ပြန်အပ်ခြင်း / ရက်ရွှေ့ခြင်း"},
+ {key:"cod",en:"Rider COD collection or remittance discrepancy",my:"Rider COD ကောက်ခံမှု / ငွေလွှဲမှု"},
+];
+const otherReason:Reason={key:"other",en:"Other support reason",my:"အခြားအကူအညီ အကြောင်းပြချက်"};
 
 export default function AccountSupportView(){
  const { session }=useAuth(); const {t}=useLanguage(); const token=session?.access_token||"";
  const [kind,setKind]=useState<"merchant"|"rider">("merchant");
  const [options,setOptions]=useState<Option[]>([]);
- const [target,setTarget]=useState(""); const [reason,setReason]=useState("");
+ const [target,setTarget]=useState(""); const [reasonKey,setReasonKey]=useState(""); const [details,setDetails]=useState("");
+ const [query,setQuery]=useState(""); const [listRevision,setListRevision]=useState(0); const [listError,setListError]=useState("");
+ const reasons=[...commonReasons,...(kind==="merchant"?merchantReasons:fieldReasons),otherReason];
+ const selectedReason=reasons.find(item=>item.key===reasonKey);
+ const reason=selectedReason?selectedReason.en+(details.trim()?" — "+details.trim():""):"";
+ const validReason=!!selectedReason&&(reasonKey!=="other"||details.trim().length>=8)&&reason.length<=500;
+ const filteredOptions=options.filter(o=>o.target===target||`${o.code} ${o.label}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
  const [loading,setLoading]=useState(false); const [listing,setListing]=useState(false);
  const [error,setError]=useState(""); const [snapshot,setSnapshot]=useState<Snapshot>();
  const [active,setActive]=useState("overview"); const request=useRef<AbortController>();
@@ -24,17 +57,17 @@ export default function AccountSupportView(){
  const clear=()=>{request.current?.abort();request.current=undefined;setSnapshot(undefined);setError("");setLoading(false);setActive("overview")};
  useEffect(()=>{
    request.current?.abort();listRequest.current?.abort();
-   setOptions([]);setTarget("");setReason("");setSnapshot(undefined);setError("");setLoading(false);setActive("overview");
-   if(!token)return;
+   setOptions([]);setTarget("");setReasonKey("");setDetails("");setQuery("");setListError("");setSnapshot(undefined);setError("");setLoading(false);setActive("overview");
+   if(!token){setListing(false);return;}
    const controller=new AbortController();listRequest.current=controller;setListing(true);
    void requestSessionRpc<Option[]>(token,"be_account_support_view_v1",{p_action:"list",p_kind:kind,p_target:"",p_reason:""},controller.signal)
-     .then(rows=>{if(!controller.signal.aborted)setOptions(rows)})
-     .catch(e=>{if(!controller.signal.aborted)setError(e instanceof Error?e.message:String(e))})
+     .then(rows=>{if(!controller.signal.aborted){if(!Array.isArray(rows))throw new Error("Invalid account list");setOptions(rows)}})
+     .catch(e=>{if(!controller.signal.aborted)setListError(e instanceof Error?e.message:String(e))})
      .finally(()=>{if(!controller.signal.aborted)setListing(false)});
    return()=>{controller.abort();request.current?.abort()};
- },[token,kind]);
+ },[token,kind,listRevision]);
  async function inspect(event?:FormEvent){
-   event?.preventDefault(); if(!token||!target||reason.trim().length<8||loading)return;
+   event?.preventDefault(); if(!token||!target||!options.some(o=>o.target===target)||!validReason||listing||loading||listError)return;
    request.current?.abort();const controller=new AbortController();request.current=controller;
    setLoading(true);setSnapshot(undefined);setError("");setActive("overview");
    try{
@@ -67,12 +100,23 @@ export default function AccountSupportView(){
      {(["merchant","rider"] as const).map(k=><button key={k} type="button" aria-pressed={kind===k} className={kind===k?primary:"min-h-12 rounded-xl border border-slate-600"} onClick={()=>{if(kind!==k){clear();setKind(k)}}}>{k==="merchant"?t("Merchant","ကုန်သည်"):t("Rider / Driver / Helper","Rider / Driver / Helper")}</button>)}
    </div>
    <form className="grid gap-3" onSubmit={inspect}>
-     <label className="grid gap-1 text-sm">{t("Account","အကောင့်")}<select className={input} required value={target} disabled={listing} onChange={e=>{clear();setTarget(e.target.value);setReason("")}}>
-       <option value="">{listing?t("Loading accounts…","အကောင့်များ ရယူနေသည်…"):t("Select account","အကောင့် ရွေးပါ")}</option>
-       {options.map(o=><option key={o.target} value={o.target}>{o.code} · {o.label}</option>)}
+     <div className="flex flex-wrap items-center justify-between gap-2">
+       <p className="text-xs text-slate-300" role="status">{listing?t("Loading live accounts…","အကောင့်များ ရယူနေသည်…"):listError?t("Account list unavailable","အကောင့်စာရင်း ရယူ၍မရပါ"):options.length+" "+t("live accounts available","အကောင့်ရရှိနိုင်သည်")}</p>
+       <button type="button" disabled={listing} className="min-h-11 rounded-lg border border-slate-600 px-3 text-xs font-semibold disabled:opacity-50" onClick={()=>{clear();setListRevision(v=>v+1)}}>{t("Refresh accounts","အကောင့်စာရင်း ပြန်ယူရန်")}</button>
+     </div>
+     {listError&&<p role="alert" className="rounded-lg bg-rose-950 p-3 text-sm text-rose-200">{listError}</p>}
+     {options.length>0&&<label className="grid gap-1 text-sm">{t("Search account by name or code","အမည် / ကုဒ်ဖြင့် ရှာရန်")}<input type="search" className={input} value={query} onChange={e=>setQuery(e.target.value)} /></label>}
+     <label className="grid gap-1 text-sm">{t("Account","အကောင့်")}<select aria-label={t("Account","အကောင့်")} className={input} required value={target} disabled={listing||!!listError||options.length===0} onChange={e=>{clear();setTarget(e.target.value);setReasonKey("");setDetails("")}}>
+       <option value="">{listing?t("Loading accounts…","အကောင့်များ ရယူနေသည်…"):listError?t("Unable to load accounts","အကောင့်များ ရယူ၍မရပါ"):t("Select account","အကောင့် ရွေးပါ")}</option>
+       {filteredOptions.map(o=><option key={o.target} value={o.target}>{o.code} · {o.label}</option>)}
      </select></label>
-     <label className="grid gap-1 text-sm">{t("Support reason (required)","အကူအညီ အကြောင်းပြချက်")}<textarea rows={2} className={input} required minLength={8} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label>
-     <button type="submit" className={primary} disabled={!target||reason.trim().length<8||listing||loading}>{loading?t("Loading live records…","ရယူနေပါသည်…"):snapshot?t("Refresh live account","ပြန်လည်ရယူရန်"):t("Open read-only view","စစ်ဆေးရန် ဖွင့်ပါ")}</button>
+     {!listing&&!listError&&filteredOptions.length===0&&<p className="text-xs text-slate-300">{query?t("No accounts match your search.","ရှာဖွေမှုနှင့် ကိုက်ညီသောအကောင့် မရှိပါ။"):t("No active accounts found. Try Refresh accounts.","အသုံးပြုနိုင်သော အကောင့်မတွေ့ပါ။ ပြန်လည်ရယူပါ။")}</p>}
+     <label className="grid gap-1 text-sm">{t("Support reason (required)","အကူအညီ အကြောင်းပြချက်")}<select aria-label={t("Support reason (required)","အကူအညီ အကြောင်းပြချက်")} className={input} required value={reasonKey} onChange={e=>{clear();setReasonKey(e.target.value);setDetails("")}}>
+       <option value="">{t("Select support reason","အကြောင်းပြချက် ရွေးပါ")}</option>
+       {reasons.map(item=><option key={item.key} value={item.key}>{t(item.en,item.my)}</option>)}
+     </select></label>
+     {reasonKey&&<label className="grid gap-1 text-sm">{reasonKey==="other"?t("Details (required)","အသေးစိတ် (လိုအပ်သည်)"):t("Additional details (optional)","ထပ်ဆောင်းအသေးစိတ် (မလိုအပ်ပါ)")}<textarea rows={2} className={input} required={reasonKey==="other"} minLength={reasonKey==="other"?8:undefined} maxLength={400} value={details} onChange={e=>{if(snapshot||loading)clear();setDetails(e.target.value)}}/></label>}
+     <button type="submit" className={primary} disabled={!target||!validReason||listing||loading||!!listError}>{loading?t("Loading live records…","ရယူနေပါသည်…"):snapshot?t("Refresh live account","ပြန်လည်ရယူရန်"):t("Open read-only view","စစ်ဆေးရန် ဖွင့်ပါ")}</button>
    </form>
    {error&&<p role="alert" className="rounded-lg bg-rose-950 p-3 text-sm text-rose-200">{error}</p>}
    {snapshot&&<div className="space-y-3">
