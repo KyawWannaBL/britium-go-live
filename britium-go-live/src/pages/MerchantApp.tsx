@@ -5,6 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import "../styles/merchantSignIn.css";
 
 const MerchantPortalPage = lazy(() => import("./MerchantPortalPage"));
+const AccountSupportView = lazy(() => import("../components/accounts/AccountSupportView"));
 const inputStyle = "mt-1 block min-h-11 w-full rounded-lg border border-[#9cb2c5] bg-white px-3 text-[#10213a]";
 const buttonStyle = "min-h-11 w-full rounded-lg bg-[#e9be55] px-4 py-2 font-bold text-[#10213a] disabled:opacity-60";
 
@@ -14,7 +15,7 @@ function MerchantSignIn({ children }: { children: ReactNode }) {
     <main data-be-merchant-sign-in lang={lang} className="grid min-h-dvh place-items-center bg-[#0b1c30] px-4 py-8 text-white">
       <section data-be-merchant-sign-in-card className="w-full max-w-md rounded-2xl border border-[#34516c] bg-[#102a49] p-6 shadow-xl sm:p-8">
         <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
-          <img src="/merchant-portal/logo.webp" alt="Britium Express" width="54" height="54" className="rounded-lg bg-white" />
+          <img src="/merchant-portal/logo.webp" alt="Britium Express" width="54" height="54" className="object-contain bg-transparent" />
           <div className="flex gap-1" role="group" aria-label={t("Language", "ဘာသာစကား")}>
             {(["en", "my"] as const).map(locale => (
               <button key={locale} type="button" lang={locale} aria-pressed={lang === locale}
@@ -38,6 +39,7 @@ export default function MerchantApp() {
   const verificationReturn = new URLSearchParams(window.location.search).get("verified") === "1";
   const merchantRole = String(profile?.role ?? "").toLowerCase().replaceAll("-", "_");
   const merchant = profile?.authorized && ["merchant", "vip_customer"].includes(merchantRole);
+  const supportAdmin = profile?.authorized && merchantRole.replace(/[^a-z]/g, "") === "superadmin";
   const waiting = t("Checking your account…", "သင့်အကောင့်ကို စစ်ဆေးနေပါသည်…");
 
   async function perform(action: () => Promise<void>) {
@@ -79,6 +81,10 @@ export default function MerchantApp() {
 
   if (loading) return <MerchantSignIn>{waitingContent}</MerchantSignIn>;
 
+  if (session && supportAdmin && !profile?.must_change_password) {
+    return <MerchantSignIn><Suspense fallback={<p role="status">{waiting}</p>}><AccountSupportView /></Suspense><button type="button" className={buttonStyle} disabled={busy} onClick={()=>void perform(signOut)}>{t("Log out","အကောင့်မှ ထွက်ရန်")}</button>{error&&<p role="alert">{error}</p>}</MerchantSignIn>;
+  }
+
   if (session && merchant && !profile?.must_change_password) {
     return <Suspense fallback={<MerchantSignIn>{waitingContent}</MerchantSignIn>}><MerchantPortalPage /></Suspense>;
   }
@@ -86,8 +92,8 @@ export default function MerchantApp() {
   return (
     <MerchantSignIn>
       {verificationReturn && !session && !error && <p role="status" className="mb-4 text-sm text-[#d5e8f5]">
-        {t("If your Gmail verification succeeded, Britium can now review your request. You can sign in after approval.",
-          "Gmail အတည်ပြုမှု အောင်မြင်ပါက Britium မှ သင့်တောင်းဆိုချက်ကို စစ်ဆေးနိုင်ပါပြီ။ အတည်ပြုပြီးမှ ဝင်ရောက်နိုင်ပါမည်။")}
+        {t("If your email verification succeeded, Britium can now review your request. You can sign in after approval.",
+          "အီးမေးလ် အတည်ပြုမှု အောင်မြင်ပါက Britium မှ သင့်တောင်းဆိုချက်ကို စစ်ဆေးနိုင်ပါပြီ။ အတည်ပြုပြီးမှ ဝင်ရောက်နိုင်ပါမည်။")}
       </p>}
       {error && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-[#701515]">{error}</p>}
       {!session && <button type="button" className={buttonStyle + " mb-4"} disabled={busy}
