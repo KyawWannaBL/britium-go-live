@@ -221,9 +221,14 @@ function MerchantPortalSession() {
 
   useEffect(() => {
     void load();
-    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, 60_000);
+    const refreshVisible = () => { if (typeof document === "undefined" || document.visibilityState === "visible") void load(); };
+    const timer = window.setInterval(refreshVisible, 20_000);
+    window.addEventListener?.("focus", refreshVisible);
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", refreshVisible);
     return () => {
       window.clearInterval(timer);
+      window.removeEventListener?.("focus", refreshVisible);
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", refreshVisible);
       snapshotRequest.current?.abort();
       snapshotRequest.current = null;
     };
@@ -367,7 +372,7 @@ function MerchantPortalSession() {
   const merchantHeader = <div className="merchant-top print:hidden">
       <header className="merchant-header">
         <div className="merchant-header-brand flex min-w-0 items-center gap-3">
-          <img src="/merchant-portal/logo-dashboard.webp" alt="" width="40" height="40" className="shrink-0 rounded-lg bg-white" />
+          <img src="/merchant-portal/logo-dashboard.webp" alt="" width="40" height="40" className="shrink-0 object-contain bg-transparent" />
           <div className="min-w-0"><p className="merchant-brand"><span>BRITIUM</span> EXPRESS</p>
             <p className="merchant-subline merchant-account">{snapshot ? `${snapshot.merchant_code} · ${snapshot.account_name || snapshot.merchant_name}` : label("Merchant Portal")}</p></div>
         </div>
