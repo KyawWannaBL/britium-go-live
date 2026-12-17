@@ -1475,9 +1475,9 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
               township:row.township,merchant:row.sourceMerchantCode||c.merchant_id||"",
               itemPrice:row.item_price,weight:c.registration_billable_weight_kg??row.weight_kg,
               declaredFee:row.delivery_charges===""?c.registration_published_base_mmk:row.delivery_charges,
-              retail:c.royal_provider_tariff_status==="APPENDIX_RATE_VERIFIED"?c.britium_royal_retail_base_mmk:null,
-              partner:c.royal_provider_tariff_status==="APPENDIX_RATE_VERIFIED"?c.royal_provider_base_cost_mmk:null,
-              perKg:c.royal_provider_tariff_status==="APPENDIX_RATE_VERIFIED"?c.royal_provider_extra_per_kg_mmk:null,
+              retail:c.royal_claim_model?c.royal_claim_model.britium_set_tariff_mmk:c.royal_provider_tariff_status==="APPENDIX_RATE_VERIFIED"?c.britium_royal_retail_base_mmk:null,
+              partner:c.royal_claim_model?c.royal_claim_model.royal_set_tariff_mmk:c.royal_provider_tariff_status==="APPENDIX_RATE_VERIFIED"?c.royal_provider_base_cost_mmk:null,
+              perKg:c.royal_claim_model?c.royal_claim_model.extra_per_kg_mmk:c.royal_provider_tariff_status==="APPENDIX_RATE_VERIFIED"?c.royal_provider_extra_per_kg_mmk:null,
               outcome:"Pending",
               mode:royalItemOnly?"Item Price Only":isExact(type)?"Exact Collection":type==="DELIVERY_CHARGE_ONLY"?"Delivery Charges Only":"Automatic",
               productValueRequired:isExact(type)&&row.item_price===""&&Number(c.cod_amount)>0
