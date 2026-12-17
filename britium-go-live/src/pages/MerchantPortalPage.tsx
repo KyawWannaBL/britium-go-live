@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Barcode, Bell, Calculator, Camera, CircleHelp, Download, LayoutDashboard, LogOut, Package, RefreshCw, Search, Truck, Upload, Wallet } from "lucide-react";
+import { Barcode, Bell, Calculator, Camera, CircleHelp, Download, LayoutDashboard, LayoutGrid, LogOut, MapPin, Package, RefreshCw, Search, Truck, Upload, Wallet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { QRCodeSVG } from "qrcode.react";
 import { MerchantShipmentHistory, MerchantStatementHistory, MerchantStatus } from "./MerchantReports";
@@ -117,7 +117,9 @@ const column = (title: string, key: string, format: (v: unknown) => ReactNode = 
 function Records({ columns, rows, empty }: { columns: Column[]; rows: RecordRow[]; empty: string }) {
   const { lang } = useLanguage();
   if (!rows.length) return <p className="rounded-lg merchant-inset px-4 py-6 text-sm merchant-muted">{empty}</p>;
-  return <div className="merchant-table-wrap" tabIndex={0} aria-label={merchantLabel("Scrollable records table", lang)}>
+  return <><div className="merchant-mobile-records">{rows.map((row,index) => <article className="merchant-record-card" key={String(row.id || row.delivery_way_id || row.pickup_id || row.ticket_id || index)}>
+    <dl className="merchant-record-dl">{columns.map(c => <div key={c.title}><dt>{merchantLabel(c.title,lang)}</dt><dd>{c.title === "Status" ? <MerchantStatus value={String(c.value(row))} label={v => merchantLabel(v, lang)} /> : c.value(row)}</dd></div>)}</dl>
+  </article>)}</div><div className="merchant-table-wrap merchant-desktop-records" tabIndex={0} aria-label={merchantLabel("Scrollable records table", lang)}>
     <table className="merchant-table">
       <thead><tr>{columns.map(c => <th key={c.title} scope="col" >{merchantLabel(c.title, lang)}</th>)}</tr></thead>
       <tbody >{rows.map((row, index) =>
@@ -125,11 +127,9 @@ function Records({ columns, rows, empty }: { columns: Column[]; rows: RecordRow[
           {columns.map(c => <td key={c.title} >{c.title === "Status" ? <MerchantStatus value={String(c.value(row))} label={value => merchantLabel(value, lang)} /> : c.value(row)}</td>)}
         </tr>)}</tbody>
     </table>
-  </div>;
+  </div></>;
 }
 
-const pickupColumns = [column("Pickup ID", "pickup_id"), column("Date", "pickup_date", date), column("Time", "pickup_time"),
-  column("Parcels", "parcel_count"), column("Address", "pickup_address"), column("Status", "status", statusText)];
 const paymentColumns = [column("Date", "confirmed_at", date), column("Reference", "payment_reference"),
   column("Method", "payment_method", statusText), column("Amount", "amount", money),
   { title: "Receipt", value: (row: RecordRow) => <span className="font-semibold"><SettlementReceiptLink url={String(row.evidence_url || "")} /></span> }];
@@ -168,6 +168,8 @@ function MerchantPortalSession() {
     }
   });
   const [active, setActive] = useState<Tab>("overview");
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [pickupFilter, setPickupFilter] = useState<"all" | "active" | "completed">("all");
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [dashboard, setDashboard] = useState<MerchantDashboard>();
   const [dashboardError, setDashboardError] = useState(false);
@@ -238,6 +240,9 @@ function MerchantPortalSession() {
 
   function navigate(next: Tab) {
     setActive(next);
+    setToolsOpen(false);
+    if (typeof window !== "undefined") window.scrollTo?.(0, 0);
+    if (typeof document !== "undefined") document.querySelector("[data-be-main]")?.scrollTo(0, 0);
     if (next !== "photos") setPhotoReference("");
     if (next !== "rates") { quoteRequest.current++; setQuote(null); setVolume(null); }
     setActionError("");
@@ -349,32 +354,38 @@ function MerchantPortalSession() {
     finally { logoutLock.current = false; setLoggingOut(false); }
   }
 
+  const bottomTabs = [
+    { key: "overview" as const, title: lang === "my" ? "ပင်မ" : "Home", icon: LayoutDashboard, group: ["overview"] },
+    { key: "pickups" as const, title: lang === "my" ? "လာယူမှု" : "Pickups", icon: Truck, group: ["pickups"] },
+    { key: "shipments" as const, title: lang === "my" ? "ပို့ဆောင်မှု" : "Shipments", icon: Package, group: ["shipments", "tracking", "photos", "daily-activity"] },
+    { key: "pending" as const, title: lang === "my" ? "ငွေစာရင်း" : "Finance", icon: Wallet, group: ["pending", "statements", "rates"] },
+  ];
+  const primaryNav = <nav aria-label={lang === "my" ? "ပင်မ မီနူး" : "Primary navigation"} className="merchant-bottom-nav print:hidden">
+    {bottomTabs.map(({key,title,icon:Icon,group}) => <button type="button" key={key} aria-current={group.includes(active) ? "page" : undefined}
+      className="merchant-bottom-item" onClick={() => navigate(key)}><Icon size={22} aria-hidden="true" /><span>{title}</span></button>)}
+  </nav>;
   const merchantHeader = <div className="merchant-top print:hidden">
       <header className="merchant-header">
         <div className="merchant-header-brand flex min-w-0 items-center gap-3">
           <img src="/merchant-portal/logo-dashboard.webp" alt="" width="40" height="40" className="shrink-0 rounded-lg bg-white" />
           <div className="min-w-0"><p className="merchant-brand"><span>BRITIUM</span> EXPRESS</p>
-            <p className="merchant-subline">{label("Merchant Portal")}{snapshot ? ` · ${snapshot.account_name || snapshot.merchant_name}` : ""}</p></div>
+            <p className="merchant-subline merchant-account">{snapshot ? `${snapshot.merchant_code} · ${snapshot.account_name || snapshot.merchant_name}` : label("Merchant Portal")}</p></div>
         </div>
-        {snapshot && <div className="merchant-header-controls flex flex-wrap items-center gap-2">
-          <div className="flex gap-1" role="group" aria-label={label("Language")}>
-            {(["en", "my"] as const).map(locale => <button key={locale} type="button" lang={locale} aria-pressed={lang === locale} onClick={() => setLang(locale)}
-              className="merchant-button">{locale === "en" ? "EN" : "မြန်မာ"}</button>)}
-          </div>
-          <button type="button" className={button} onClick={() => navigate("operations-notifications")}
-            title={label("Operations notifications")} aria-label={label("Operations notifications")}><Bell size={16} aria-hidden="true" /></button>
-          <button type="button" className={button} onClick={() => void load()} disabled={loading} title={label("Refresh")} aria-label={label("Refresh")}><RefreshCw size={16} aria-hidden="true" /></button>
+        {snapshot && <div className="merchant-header-controls">
+          <button type="button" className="merchant-icon-button merchant-language" onClick={() => setLang(lang === "en" ? "my" : "en")} aria-label={lang === "my" ? "English သို့ပြောင်းရန်" : "Switch language to Myanmar"}>EN | မြန်မာ</button>
+          <button type="button" className="merchant-icon-button" onClick={() => navigate("operations-notifications")}
+            title={label("Operations notifications")} aria-label={label("Operations notifications")}><Bell size={20} aria-hidden="true" /></button>
+          <button type="button" className="merchant-icon-button" aria-label={lang === "my" ? "ကိရိယာများ" : "Open tools menu"} aria-controls="merchant-app-tools" aria-expanded={toolsOpen} onClick={() => setToolsOpen(value => !value)}><LayoutGrid size={20} aria-hidden="true" /></button>
         </div>}
         <button type="button" data-merchant-logout className="merchant-button merchant-logout" disabled={loggingOut} onClick={() => void logout()}>
-          <LogOut size={19} aria-hidden="true" />{loggingOut ? (lang === "my" ? "ထွက်နေပါသည်…" : "Logging out…") : (lang === "my" ? label("Sign out") : "Log out")}
+          <LogOut size={17} aria-hidden="true" /><span>{loggingOut ? (lang === "my" ? "ထွက်နေပါသည်…" : "Logging out…") : (lang === "my" ? label("Sign out") : "Log out")}</span>
         </button>
       </header>
       {logoutError && <p role="alert" className="merchant-error">{logoutError}</p>}
-      {snapshot && <nav aria-label={label("Merchant workflows")} className="merchant-nav">
-        {tabs.map(({ key, title, icon: Icon }) => <button key={key} type="button" onClick={() => navigate(key)}
-          aria-current={active === key ? "page" : undefined} className="merchant-tab">
-          <Icon size={16} aria-hidden="true" />{label(title)}
-        </button>)}
+      {snapshot && toolsOpen && <nav id="merchant-app-tools" aria-label={label("Merchant workflows")} className="merchant-tools-menu">
+        {tabs.filter(({key}) => !["overview","pickups","shipments","pending"].includes(key)).map(({ key, title, icon: Icon }) => <button key={key} type="button" onClick={() => navigate(key)}
+          aria-current={active === key ? "page" : undefined} className="merchant-tool-link"><Icon size={18} aria-hidden="true" />{key === "profile" ? (lang === "my" ? "ကိုယ်ရေးအချက်အလက်" : "Profile") : label(title)}</button>)}
+        <button type="button" className="merchant-tool-link" onClick={() => { setToolsOpen(false); void load(); }} disabled={loading}><RefreshCw size={18} aria-hidden="true" />{label("Refresh")}</button>
       </nav>}
     </div>;
 
@@ -432,81 +443,45 @@ function MerchantPortalSession() {
         </section>}
 
         {active === "overview" && <>
-          <section className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">{label("Operations overview")}</h1>
-              <p className="mt-2 text-sm merchant-muted">{label("Manage pickups, shipments and COD in one place.")}</p>
-            </div>
-            <button type="button" disabled={busy} className={primary} onClick={() => startPickup(true)}><Package size={17} aria-hidden="true" />{label("Create a new shipment")}</button>
+          <section aria-label={label("Track a shipment")} className="merchant-quick-track">
+            <form onSubmit={event => { event.preventDefault(); void findShipment(reference.trim()); }}>
+              <Barcode size={22} aria-hidden="true" /><input type="search" aria-label={label("Delivery Way ID or waybill number")} placeholder={label("Enter waybill number")} value={reference} onChange={event => setReference(event.target.value)} minLength={3} maxLength={80} required />
+              <button type="submit" className={primary} disabled={busy}>{label("Track")}</button>
+            </form>
           </section>
-          <section className="merchant-command">
-            <div className="flex flex-col justify-center rounded-2xl bg-gradient-to-br from-[#102746] to-[#1c496a] p-5 text-white sm:p-7">
-              <h2 className="text-2xl font-bold">{label("Today’s shipments and pickups")}</h2>
-              <p className="mt-2 text-sm text-[#d1e1ed]">{label("Delivered today")} <strong>{deliveredToday}</strong> · {label("Pickups scheduled for today")} <strong>{pickupsToday}</strong></p>
-              <div className="mt-5 flex flex-wrap gap-2">
-                <button type="button" disabled={busy} className={primary} onClick={() => startPickup(false)}><Truck size={17} aria-hidden="true" />{label("Request pickup")}</button>
-                <button type="button" className="rounded-lg border border-[#7895b0] px-4 py-2 text-sm font-semibold hover:bg-white/10" onClick={() => navigate("tracking")}>{label("Open Waybill Studio")}</button>
-              </div>
-            </div>
-            <div className="merchant-fleet relative overflow-hidden rounded-2xl">
-              <img className="absolute inset-0 h-full w-full object-cover" src="/merchant-portal/fleet-neon-night.webp" alt={label("Britium Express fleet")} />
+          <section className="merchant-panel merchant-today">
+            <div className="merchant-section-line"><h1>{label("Today’s shipments and pickups")}</h1><time>{date(currentDate)}</time></div>
+            <p className="merchant-muted">{label("Delivered today")}: <strong>{deliveredToday}</strong> · {label("Pickups scheduled for today")}: <strong>{pickupsToday}</strong></p>
+            <div className="merchant-two-actions">
+              <button type="button" className={primary} disabled={busy} onClick={() => startPickup(false)}><Truck size={18} aria-hidden="true" />{label("Request pickup")}</button>
+              <button type="button" className={button} disabled={busy} onClick={() => startPickup(true)}><Package size={18} aria-hidden="true" />{label("Create a new shipment")}</button>
             </div>
           </section>
-          <section className="grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label={label("Merchant summary")}>
+          <section className="merchant-home-metrics" aria-label={label("Merchant summary")}>
             {[
-              ["Total parcels", dashboard?.total ?? "—"], ["Delivered", dashboard?.delivered ?? "—"],
-              ["In transit", dashboard?.in_transit ?? "—"], ["Returned", dashboard?.returned ?? "—"],
-              ["Needs review", dashboard?.needs_review ?? "—"], ["Pending settlements", dashboard?.pending_settlement ?? "—"],
-            ].map(([title, value]) => <div className={panel} key={title}><h2 className="text-sm font-semibold merchant-muted">{label(String(title))}</h2><p className="mt-2 text-xl font-bold tabular-nums sm:text-2xl">{value}</p></div>)}
+              ["Total parcels", dashboard?.total ?? "—", "normal"], ["Delivered", dashboard?.delivered ?? "—", "success"],
+              ["In transit", dashboard?.in_transit ?? "—", "info"], ["Returned", dashboard?.returned ?? "—", "normal"],
+              ["Needs review", dashboard?.needs_review ?? "—", "error"], ["Pending settlements", dashboard?.pending_settlement ?? "—", "gold"],
+            ].map(([title, value, tone]) => <button type="button" className="merchant-panel merchant-metric" key={title} onClick={() => navigate(title === "Pending settlements" ? "pending" : "shipments")}><span>{label(String(title))}</span><strong data-tone={tone}>{value}</strong></button>)}
           </section>
           {dashboardError && <p role="alert" className="merchant-error">{label("Parcel totals could not be refreshed.")}</p>}
-          <section className="merchant-overview-grid">
-            <div className="min-w-0 space-y-4">
-              <section className={`${panel} space-y-3`}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-lg font-bold">{label("Active shipment board")}</h2>
-                  <button type="button" className={button} onClick={() => navigate("shipments")}>{label("View all shipments")}</button>
-                </div>
-                {snapshot.shipments.length ? <ul className="divide-y divide-[#e4ecf3]">
-                  {snapshot.shipments.slice(0, 5).map((row, index) => <li className="flex flex-wrap items-center justify-between gap-2 py-3" key={`${row.delivery_way_id}-${index}`}>
-                    <div className="min-w-0">
-                      <button type="button" disabled={busy} className="break-all text-sm font-bold merchant-link underline" onClick={() => void findShipment(String(row.delivery_way_id))}>{row.delivery_way_id}</button>
-                      <p className="break-words text-xs merchant-muted">{[row.recipient_name, row.township].filter(Boolean).join(" · ")}</p>
-                    </div>
-                    <MerchantStatus value={shipmentStatus(row)} label={label} />
-                  </li>)}
-                </ul> : <p className="text-sm merchant-muted">{label("Shipments will appear here after Britium registers them.")}</p>}
-              </section>
-              <section className={panel}>
-                <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">{label("COD and settlements")}</h2><div className="flex flex-wrap gap-2">
-                  <button type="button" className={button} onClick={() => navigate("pending")}>{label("Pending settlements")}{dashboard ? ` (${dashboard.pending_settlement})` : ""}</button>
-                  <button type="button" className={button} onClick={() => navigate("statements")}>{label("View statements")}</button>
-                </div></div>
-                <dl className="mt-4 grid gap-4 sm:grid-cols-2">
-                  <div><dt className="text-sm merchant-muted">{label("Britium owes you")}</dt><dd className="text-xl font-bold">{money(snapshot.wallet?.britium_owes)}</dd></div>
-                  <div><dt className="text-sm merchant-muted">{label("Confirmed payments")}</dt><dd className="text-xl font-bold">{money(snapshot.wallet?.paid_amount)}</dd></div>
-                </dl>
-              </section>
-            </div>
-            <aside className="min-w-0 space-y-4">
-              <section className={`${panel} space-y-3`}><h2 className="text-lg font-bold">{label("Quick actions")}</h2>
-                <div className="grid gap-2">
-                  <button type="button" className={button} disabled={busy} onClick={() => startPickup(true)}><Package size={17} aria-hidden="true" />{label("Create a new shipment")}</button>
-                  <button type="button" className={button} disabled={busy} onClick={() => startPickup(false, true)}><Upload size={17} aria-hidden="true" />{label("Import waybills")}</button>
-                  <button type="button" className={button} onClick={() => navigate("rates")}><Calculator size={17} aria-hidden="true" />{label("Calculate a rate")}</button>
-                </div>
-              </section>
-              <section className={`${panel} space-y-3`}><h2 className="text-lg font-bold">{label("Find a parcel now")}</h2>
-                <form className="flex flex-wrap gap-2" onSubmit={event => { event.preventDefault(); void findShipment(reference.trim()); }}>
-                  <input className={`${input} min-w-36 flex-1`} aria-label={label("Delivery Way ID or waybill number")} placeholder={label("Enter waybill number")} value={reference} onChange={event => setReference(event.target.value)} minLength={3} maxLength={80} required />
-                  <button className={primary} disabled={busy}><Search size={17} aria-hidden="true" />{label("Track")}</button>
-                </form>
-              </section>
-            </aside>
+          <section className="merchant-quick-tools" aria-label={lang === "my" ? "အမြန်လုပ်ဆောင်ရန်" : "Quick tools"}>
+            <button type="button" onClick={() => navigate("tracking")}><Barcode size={23} aria-hidden="true" /><span>{lang === "my" ? "Waybill" : "Waybill Studio"}</span></button>
+            <button type="button" onClick={() => startPickup(false, true)} disabled={busy}><Upload size={23} aria-hidden="true" /><span>{lang === "my" ? "ဖိုင်တင်ရန်" : "Import Waybills"}</span></button>
+            <button type="button" onClick={() => navigate("rates")}><Calculator size={23} aria-hidden="true" /><span>{lang === "my" ? "နှုန်းတွက်ရန်" : "Rate & CBM"}</span></button>
+            <button type="button" onClick={() => navigate("support")}><CircleHelp size={23} aria-hidden="true" /><span>{label("Support")}</span></button>
+          </section>
+          <section className="merchant-active-list">
+            <div className="merchant-section-line"><h2>{label("Active shipment board")}</h2><button type="button" className="merchant-link" onClick={() => navigate("shipments")}>{label("View all shipments")}</button></div>
+            {snapshot.shipments.length ? snapshot.shipments.slice(0, 5).map((row,index) => <article className="merchant-record-card" key={`${row.delivery_way_id}-${index}`}>
+              <div className="merchant-section-line"><button type="button" disabled={busy} className="merchant-link break-all text-left" onClick={() => void findShipment(String(row.delivery_way_id))}>{row.delivery_way_id}</button><MerchantStatus value={shipmentStatus(row)} label={label} /></div>
+              <p>{row.recipient_name || "—"}</p><p className="merchant-subline">{[row.township, row.cod_amount != null ? money(row.cod_amount) : null].filter(Boolean).join(" · ")}</p>
+            </article>) : <p className="merchant-muted merchant-panel">{label("Shipments will appear here after Britium registers them.")}</p>}
           </section>
         </>}
 
-        <div hidden={active !== "pickups"} className="space-y-5">
+        <div hidden={active !== "pickups"} className="space-y-4">
+          {!showPickup && <button type="button" className={`${primary} w-full`} disabled={busy} onClick={() => startPickup(false)}><Truck size={18} aria-hidden="true" />{label("Request pickup")}</button>}
           {showPickup && <form onSubmit={submitPickup} className={`${panel} grid gap-4`}>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-lg font-bold">{label(drafts.length ? "Create shipments and request pickup" : "Request a pickup")}</h2>
@@ -553,10 +528,24 @@ function MerchantPortalSession() {
             </div>
             <button type="submit" disabled={busy} className={`${primary} justify-self-start`}>{label(busy ? "Submitting…" : "Submit pickup request")}</button>
           </form>}
-          <section className={`${panel} space-y-4`}><h2 className="text-lg font-bold">{label("Pickup history")}</h2>
-            <Records columns={pickupColumns} rows={snapshot.pickups} empty={label("There are no pickup requests for this merchant.")} /></section>
+          <section className="merchant-active-list"><h2 className="merchant-screen-title">{label("Pickup history")}</h2>
+            <div className="merchant-segment" aria-label={label("Pickup history")}>
+              {(["all","active","completed"] as const).map(filter => <button type="button" key={filter} aria-pressed={pickupFilter === filter} onClick={() => setPickupFilter(filter)}>{lang === "my" ? ({all:"အားလုံး",active:"လုပ်ဆောင်ဆဲ",completed:"ပြီးစီး"}[filter]) : ({all:"All pickups",active:"Active",completed:"Completed"}[filter])}</button>)}
+            </div>
+            {(() => {
+              const completed = (row:RecordRow) => /DELIVERED_TO_WAREHOUSE|WAREHOUSE_ACCEPTED|RECEIVED_AT_ORIGIN|COMPLETED|CANCELLED|CANCELED|REJECTED/i.test(String(row.status || ""));
+              const rows = snapshot.pickups.filter(row => pickupFilter === "all" || (pickupFilter === "completed" ? completed(row) : !completed(row)));
+              return rows.length ? rows.map((row,index) => <article className="merchant-record-card" key={String(row.pickup_id || row.id || index)}>
+                <div className="merchant-section-line"><strong className="merchant-link">{row.pickup_id || "—"}</strong><time>{date(row.pickup_date)}</time></div>
+                <p className="merchant-address"><MapPin size={17} aria-hidden="true" /> <span>{row.pickup_address || "—"}</span></p>
+                <div className="merchant-section-line"><span className="merchant-tag"><Package size={14} aria-hidden="true" /> {row.parcel_count ?? "—"} {label("Parcels")}</span><MerchantStatus value={statusText(row.status)} label={label} /></div>
+                {row.pickup_time && <p className="merchant-subline">{row.pickup_time}</p>}
+              </article>) : <p className="merchant-panel merchant-muted">{label("There are no pickup requests for this merchant.")}</p>;
+            })()}
+          </section>
         </div>
 
+        {["shipments","tracking","photos","daily-activity"].includes(active) && <div className="merchant-segment print:hidden" aria-label={lang === "my" ? "ပို့ဆောင်မှု မီနူး" : "Shipment views"}>{([{key:"shipments",en:"Records",my:"မှတ်တမ်း"},{key:"tracking",en:"Track",my:"စစ်ဆေး"},{key:"photos",en:"Photos",my:"ပုံများ"},{key:"daily-activity",en:"Activity",my:"လုပ်ဆောင်မှု"}] as const).map(item => <button type="button" key={item.key} aria-pressed={active === item.key} onClick={() => navigate(item.key)}>{lang === "my" ? item.my : item.en}</button>)}</div>}
         <div hidden={active !== "shipments"}>
           <MerchantShipmentHistory label={label} onOpen={id => void findShipment(id)} revision={refreshRevision} enabled={active === "shipments"} />
         </div>
@@ -616,6 +605,9 @@ function MerchantPortalSession() {
           </section>}
         </>}
 
+        {["pending","statements","rates"].includes(active) && <div className="merchant-segment print:hidden" aria-label={lang === "my" ? "ငွေစာရင်း မီနူး" : "Finance views"}>
+          {([{key:"pending",en:"Unsettled",my:"မရှင်းရသေး"},{key:"statements",en:"Statements",my:"စာရင်းရှင်းတမ်း"},{key:"rates",en:"Rate & CBM",my:"နှုန်းတွက်"}] as const).map(item => <button type="button" key={item.key} aria-pressed={active === item.key} onClick={() => navigate(item.key)}>{lang === "my" ? item.my : item.en}</button>)}
+        </div>}
         {active === "pending" && <MerchantPendingSettlement label={label} revision={refreshRevision} openWay={way => void findShipment(way)}
           merchant={snapshot.merchant_name || snapshot.merchant_code} balance={money(snapshot.wallet?.britium_owes)}
           onRefresh={() => void load()} onStatements={() => navigate("statements")} />}
@@ -707,6 +699,7 @@ function MerchantPortalSession() {
         </section>}
       </div>
     </div>
+    {primaryNav}
   </div>;
 }
 
