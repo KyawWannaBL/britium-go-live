@@ -1,9 +1,11 @@
 import { useSearchParams } from "react-router-dom";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import MerchantCodPolicy from "@/components/accounts/MerchantCodPolicy";
 import { createMerchantTemporaryLogin, merchantGoogleAvailable, requestSessionRpc } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
+
+const AccountSupportView = lazy(()=>import("@/components/accounts/AccountSupportView"));
 
 type Access = { allowed: boolean; superadmin: boolean };
 type Login = { merchant_code: string; display_label: string; email: string | null; state: string | null; activation_method?: string };
@@ -18,7 +20,9 @@ const primary = "rounded-lg bg-amber-400 px-3 py-2 font-bold text-slate-950 disa
 
 export default function MerchantAccountsPage() {
   const { t } = useLanguage();
-  const { session } = useAuth();
+  const { session, profile } = useAuth();
+  const [supportOpen,setSupportOpen] = useState(false);
+  const supportAdmin=profile?.authorized && String(profile.role||"").toLowerCase().replace(/[^a-z]/g,"")==="superadmin";
   const token = session?.access_token || "";
   const refreshController = useRef<AbortController | null>(null);
   const call = useCallback(<T,>(action: string, payload: Record<string, string> = {}, signal?: AbortSignal) =>
@@ -150,6 +154,7 @@ export default function MerchantAccountsPage() {
       if (googleReady) void mutate("authorize", { merchant_code: code, email, activation_method: "GOOGLE" });
       return;
     }
+    if (activation === "EMAIL_VERIFICATION") { void mutate("authorize", { merchant_code: code, email, activation_method: "EMAIL_VERIFICATION" }); return; }
     void activatePassword();
   }
 
@@ -188,6 +193,7 @@ export default function MerchantAccountsPage() {
     {!access && !error && <p role="status">{t("Checking account permissions…", "စီမံခန့်ခွဲခွင့် စစ်ဆေးနေပါသည်။")}</p>}
     {access?.allowed && !rows && !error && <p role="status">{t("Loading merchant accounts…", "ကုန်သည်အကောင့်စာရင်း ရယူနေပါသည်။")}</p>}
     {access?.allowed && rows && <>
+      {access.superadmin && supportAdmin && <section className={section}><button type="button" className={primary} aria-expanded={supportOpen} onClick={()=>setSupportOpen(v=>!v)}>{supportOpen?t("Close account support","အကောင့်အကူအညီ ပိတ်ရန်"):t("Open Super Admin Support View","Super Admin အကူအညီ ဖွင့်ရန်")}</button>{supportOpen&&<Suspense fallback={<p role="status">{t("Loading support…","ရယူနေပါသည်…")}</p>}><AccountSupportView key={session?.user?.id}/></Suspense>}</section>}
       <form className={section + " space-y-3"} onSubmit={submitEmail}>
         <h2 className="font-semibold">{t("Authorize a login email", "ဝင်ရောက်မည့် အီးမေးလ် ခွင့်ပြုရန်")}</h2>
         <p className="text-sm text-slate-300">{t("Choose the registered merchant, enter their authorized email, and select how they will activate the account.", "မှတ်ပုံတင်ထားသော ကုန်သည်နှင့် ပေးထားသည့် အီးမေးလ်ကို ရွေးပါ။ အီးမေးလ်အတည်ပြုပြီးမှ ဝင်ရောက်ခွင့် ပေးပါ။ လိပ်စာပြောင်းရန် အသစ်ကို ခွင့်ပြုပြီး အဟောင်းကို ပယ်ဖျက်ပါ။")}</p>
@@ -204,6 +210,7 @@ export default function MerchantAccountsPage() {
           <label className="grid gap-1 text-sm">{t("Activation method", "အကောင့်ဖွင့်မည့်နည်းလမ်း")}
             <select className={field} value={activation} onChange={event => { setActivation(event.target.value); setPassword(""); }}>
               <option value="GOOGLE" disabled={!googleReady}>{t("Sign in with Google", "Google ဖြင့် ဝင်ရောက်ရန်")}</option>
+              <option value="EMAIL_VERIFICATION">{t("Verified email (requires approval)","အီးမေးလ် အတည်ပြုခြင်း")}</option>
               <option value="TEMPORARY_PASSWORD">{t("Temporary password", "ယာယီစကားဝှက်")}</option>
             </select>
           </label>
@@ -212,7 +219,7 @@ export default function MerchantAccountsPage() {
               onChange={event => setPassword(event.target.value)} required />
           </label>}
           <button className={primary} disabled={busy}>
-            {activation === "GOOGLE" ? t("Authorize email", "အီးမေးလ် ခွင့်ပြုရန်") : t("Activate password login", "စကားဝှက်ဖြင့် ဝင်ရောက်ခွင့် ဖွင့်ရန်")}
+            {activation !== "TEMPORARY_PASSWORD" ? t("Authorize email", "အီးမေးလ် ခွင့်ပြုရန်") : t("Activate password login", "စကားဝှက်ဖြင့် ဝင်ရောက်ခွင့် ဖွင့်ရန်")}
           </button>
         </div>
         {!googleReady && <p className="text-sm text-slate-300">{t("Google sign-in requires Google to be enabled for this portal.",
@@ -229,6 +236,7 @@ export default function MerchantAccountsPage() {
             <tbody>{filtered.map(row => <tr className="border-t border-slate-700" key={row.merchant_code + row.email}>
               <td className="p-2">{row.display_label}</td><td className="p-2">{row.email}</td><td className="p-2">{row.state}
                 {row.activation_method === "GOOGLE" && <div>{t("Google", "Google")}</div>}
+                {row.activation_method === "EMAIL_VERIFICATION" && <div>{t("Email verification","အီးမေးလ် အတည်ပြုခြင်း")}</div>}
                 {row.activation_method === "TEMPORARY_PASSWORD" && <div>{t("Temporary password", "ယာယီစကားဝှက်")}</div>}
               </td>
               <td className="flex flex-wrap gap-2 p-2">
