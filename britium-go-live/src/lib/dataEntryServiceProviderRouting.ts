@@ -208,11 +208,16 @@ function computeDataEntryServiceProvider(
   const candidateKeys = new Set((explicitTownship
     ? [inputKey]
     : [inputKey,compactLocationKey(postal.township),compactLocationKey(postal.townshipMm)]).filter(Boolean));
-  const fullRoyalNames = ["ဒဂုံမြို့သစ်တောင်ပိုင်းမြို့နယ်","ဒဂုံမြို့သစ်အရှေ့ပိုင်းမြို့နယ်","ဒဂုံမြို့သစ်မြောက်ပိုင်းမြို့နယ်","ဒဂုံဆိပ်ကမ်းမြို့သစ်"];
-  const fullLabelKey = (value: unknown) => String(value ?? "").normalize("NFC").replace(/\s+/g,"");
-  const fullRoyal = fullRoyalNames.includes(fullLabelKey(raw)) ? tariffOptions.find(option => option.provider_code === "ROYAL EXPRESS" && fullLabelKey(option.destination_name) === fullLabelKey(raw)) : undefined;
+  // Full Burmese and English township labels identify geography only. A Royal
+  // tariff is a separate, explicit provider choice for a remote-area exception.
+  const dagonRoyalTariff = dagonTownship && dagonTownship !== "ဒဂုံ"
+    ? tariffOptions.find(option => option.provider_code === "ROYAL EXPRESS" && option.destination_key === dagonTownship + "-royal")
+      || tariffOptions.find(option => option.provider_code === "ROYAL EXPRESS" &&
+        [option.destination_key, option.destination_name].some(value =>
+          distinctDagonTownship(stripServiceProviderDecoration(value)) === dagonTownship))
+    : undefined;
   const exactMatches = explicitTownship?directMatches:matchingTariffs(cleanTownship, postal, tariffOptions);
-  if (fullRoyal && !exactMatches.includes(fullRoyal)) exactMatches.push(fullRoyal);
+  if (dagonRoyalTariff && !exactMatches.includes(dagonRoyalTariff)) exactMatches.push(dagonRoyalTariff);
 
   let providerCode: DataEntryProviderCode = "";
   let reason: DataEntryProviderRouting["reason"] = "UNRESOLVED";
@@ -224,7 +229,7 @@ function computeDataEntryServiceProvider(
     || exactMatches.length > 0;
 
   const requested = String(options.requestedProvider || dataEntryProviderHint(raw)).trim().toUpperCase();
-  const explicitRoyalDagon = Boolean(fullRoyal || (dagonTownship && dagonTownship !== "ဒဂုံ" && requested === "ROYAL EXPRESS" && preferredTariff(exactMatches, "ROYAL EXPRESS")));
+  const explicitRoyalDagon = Boolean(dagonRoyalTariff && requested === "ROYAL EXPRESS");
   if (explicitRoyalDagon) {
     providerCode = "ROYAL EXPRESS";
     reason = "EXPLICIT_ROYAL_DAGON";
@@ -291,7 +296,7 @@ function computeDataEntryServiceProvider(
   const skyElarOption = providerCode === "SKY DELI" && ["elar", "ayelar", "ဧလာ", "အေလာ", "အေလာelar", "ေအလာelar"].includes(inputKey)
     ? tariffOptions.find((option) => option.provider_code === "SKY DELI" && option.destination_key === "အေလာ")
     : undefined;
-  const option = explicitRoyalDagon && fullRoyal ? fullRoyal : skyElarOption || preferredTariff(exactMatches, providerCode);
+  const option = explicitRoyalDagon && dagonRoyalTariff ? dagonRoyalTariff : skyElarOption || preferredTariff(exactMatches, providerCode);
   const prefersMyanmar = /[\u1000-\u109f]/.test(raw || String(deliveryAddress ?? ""));
   const township = explicitRoyalDagon && option ? option.destination_name : dagonTownship || option?.destination_name
     || (explicitTownship ? cleanTownship : (prefersMyanmar ? postal.townshipMm : postal.township))
