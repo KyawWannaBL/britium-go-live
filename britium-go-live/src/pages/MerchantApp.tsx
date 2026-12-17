@@ -72,10 +72,15 @@ export default function MerchantApp() {
     });
   }
 
-  if (loading) return <MerchantSignIn><p role="status">{waiting}</p></MerchantSignIn>;
+  const waitingContent = <div className="space-y-4"><p role="status">{waiting}</p>
+    {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-[#701515]">{error}</p>}
+    {session && <button type="button" className={buttonStyle} disabled={busy} onClick={() => void perform(signOut)}>{t("Log out", "အကောင့်မှ ထွက်ရန်")}</button>}
+  </div>;
+
+  if (loading) return <MerchantSignIn>{waitingContent}</MerchantSignIn>;
 
   if (session && merchant && !profile?.must_change_password) {
-    return <Suspense fallback={<MerchantSignIn><p role="status">{waiting}</p></MerchantSignIn>}><MerchantPortalPage /></Suspense>;
+    return <Suspense fallback={<MerchantSignIn>{waitingContent}</MerchantSignIn>}><MerchantPortalPage /></Suspense>;
   }
 
   return (
@@ -100,7 +105,7 @@ export default function MerchantApp() {
           <p>{profile ? t("Sign in with your linked merchant account to use this app.", "ချိတ်ဆက်ထားသော ကုန်သည်အကောင့်ဖြင့် ဝင်ရောက်ပါ။")
             : t("Your account access could not be verified.", "သင့်အကောင့် အသုံးပြုခွင့်ကို အတည်ပြု၍ မရပါ။")}</p>
           {!profile && <button type="button" className={buttonStyle} disabled={busy} onClick={() => void perform(refreshProfile)}>{t("Retry", "ထပ်ကြိုးစားရန်")}</button>}
-          <button type="button" className={buttonStyle} disabled={busy} onClick={() => void perform(signOut)}>{t("Switch account", "အကောင့် ပြောင်းရန်")}</button>
+          <button type="button" className={buttonStyle} disabled={busy} onClick={() => void perform(signOut)}>{t("Log out", "အကောင့်မှ ထွက်ရန်")}</button>
         </div>
       ) : (
         <form onSubmit={submit} className="space-y-4">
@@ -124,7 +129,7 @@ export default function MerchantApp() {
           <button className={buttonStyle} disabled={busy} type="submit">{busy ? t("Please wait…", "ခဏစောင့်ပါ…")
             : session ? t("Change password", "စကားဝှက် ပြောင်းရန်") : t("Sign in", "ဝင်ရောက်ရန်")}</button>
           {session
-            ? <button type="button" disabled={busy} className="text-sm underline" onClick={() => void perform(signOut)}>{t("Switch account", "အကောင့် ပြောင်းရန်")}</button>
+            ? <button type="button" disabled={busy} className="text-sm underline" onClick={() => void perform(signOut)}>{t("Log out", "အကောင့်မှ ထွက်ရန်")}</button>
             : <div className="flex flex-wrap justify-between gap-3 text-sm text-[#d5e8f5]">
               <a className="underline" href="/#/forgot-password">{t("Forgot password?", "စကားဝှက် မေ့နေပါသလား။")}</a>
               <a className="underline" href="/#/signup?mode=merchant">{t("Request merchant access", "ကုန်သည်အကောင့် အသုံးပြုခွင့် တောင်းရန်")}</a>
