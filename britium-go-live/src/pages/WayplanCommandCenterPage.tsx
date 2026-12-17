@@ -148,6 +148,10 @@ export default function WayplanCommandCenterPage() {
   const [queueSearch, setQueueSearch] = useState("");
   const [groupBy, setGroupBy] = useState<WayplanQueueGroupBy>("NONE");
   const [filtersExpanded, setFiltersExpanded] = useState(true);
+  const [plannerWidth, setPlannerWidth] = useState<"half" | "full">("full");
+  const [plannerHidden, setPlannerHidden] = useState(false);
+  const [generatedWidth, setGeneratedWidth] = useState<"half" | "normal" | "full">("normal");
+  const [generatedHidden, setGeneratedHidden] = useState(false);
 
   const [revisionSource, setRevisionSource] = useState<Row | null>(null);
   const [revisionRows, setRevisionRows] = useState<Row[]>([]);
@@ -419,7 +423,9 @@ export default function WayplanCommandCenterPage() {
       if (!data?.ok) throw new Error(data?.error || "Could not load the CREATED Wayplan for revision.");
       const stops = Array.isArray(data.stops) ? data.stops : [];
       if (!stops.length) throw new Error("This Wayplan has no active stops to revise.");
+      setPlannerHidden(false);
       setRevisionSource({ ...activeWayplan, ...data });
+      requestAnimationFrame(() => document.getElementById('wayplan-planning')?.scrollIntoView({block:'start'}));
       setRevisionRows(stops);
       setRevisionRemoveSelected({});
       setMessage(`Editing ${data.wayplan_id}: ${stops.length} current ways loaded. Add READY ways from the filtered queue or mark current ways for removal.`);
@@ -478,7 +484,8 @@ export default function WayplanCommandCenterPage() {
     await loadAll(replacementId);
     if (replacementId) {
       setMessage(`Revision saved: ${replacementId} replaces ${sourceId}. The replacement remains CREATED. Next: review its manifest, complete Supervisor approval + mandatory Dispatch scan, then Dispatch.`);
-      requestAnimationFrame(() => document.getElementById("generated-wayplans")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+      setGeneratedHidden(false);
+    requestAnimationFrame(() => document.getElementById("generated-wayplans")?.scrollIntoView({ behavior: "smooth", block: "start" }));
     }
   }
 
@@ -496,6 +503,7 @@ export default function WayplanCommandCenterPage() {
         ? `${ids.length} reviewed Wayplan${ids.length === 1 ? "" : "s"} created: ${ids.join(", ")}. Status is CREATED. Next: review manifest → Supervisor approval → mandatory Dispatch scan → Dispatch Wayplan.`
         : "Reviewed Wayplans created. Status is CREATED. Next: review manifest → Supervisor approval → mandatory Dispatch scan → Dispatch Wayplan."
     );
+    setGeneratedHidden(false);
     requestAnimationFrame(() => document.getElementById("generated-wayplans")?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
 
@@ -655,6 +663,8 @@ export default function WayplanCommandCenterPage() {
           <nav className="be-wayplan-shortcuts" aria-label="Wayplan workflow">
             {[["wayplan-ready-queue", "Ready queue"], ["wayplan-planning", revisionSource ? "Revise route" : "Plan routes"], ["generated-wayplans", "Generated Wayplans"]].map(([id, label]) =>
               <button key={id} type="button" aria-controls={id} onClick={() => {
+                if (id === "wayplan-planning") setPlannerHidden(false);
+                if (id === "generated-wayplans") setGeneratedHidden(false);
                 const section = document.getElementById(id);
                 section?.focus({ preventScroll: true });
                 section?.scrollIntoView({ block: "start" });
@@ -691,7 +701,58 @@ export default function WayplanCommandCenterPage() {
           </div>
         </Card>
 
-        <div className="wayplan-grid be-wayplan-grid">
+        <section id="wayplan-planning" tabIndex={-1} className="be-wayplan-target be-wayplan-queue-column be-wayplan-resizable" style={{ width: plannerHidden || plannerWidth === "full" ? "100%" : "50%", minWidth: 0, maxWidth: "100%" }}>
+          <Card style={{ padding: 10 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+              <strong>{revisionSource ? "Revise Wayplan" : selectedRegion === "YANGON" ? "Yangon Van Assignment Master · road optimized" : "Generate Wayplan"}</strong>
+              <div role="group" aria-label="Wayplan planner panel size" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <button type="button" style={btn("plain")} aria-label="Shrink planner to 50 percent width" aria-pressed={!plannerHidden && plannerWidth === "half"} onClick={() => {setPlannerWidth("half");setPlannerHidden(false);}}>50% width</button>
+                <button type="button" style={btn("plain")} aria-label="Maximize planner" aria-pressed={!plannerHidden && plannerWidth === "full"} onClick={() => {setPlannerWidth("full");setPlannerHidden(false);}}>Maximize</button>
+                <button type="button" style={btn("plain")} aria-controls="wayplan-planner-content" aria-expanded={!plannerHidden} onClick={() => setPlannerHidden(v=>!v)}>{plannerHidden ? "Restore planner" : "Minimize"}</button>
+              </div>
+            </div>
+          </Card>
+          <div id="wayplan-planner-content" style={{ display: plannerHidden ? "none" : "grid", gap: 12, minWidth: 0, overflowX: "auto" }}>
+        {revisionSource ? <>
+          <Card style={{ borderColor: "#8f5a2a" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+              <div>
+                <div style={{ color: C.gold, fontWeight: 900 }}>CREATED Wayplan Membership Editor</div>
+                <div style={{ color: C.sub, fontSize: 12, marginTop: 4 }}>Editing {revisionSource.wayplan_id}. Add selected filtered READY ways below, or check current ways here and remove them. No change reaches Production data until the replacement saves transactionally.</div>
+              </div>
+              <button data-wayplan-cancel-edit-v87="true" style={btn("plain")} onClick={cancelRevision}>Cancel Edit / Back</button>
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+              <button style={btn("gold")} disabled={!filteredSelectedRows.length} onClick={addSelectedToRevision}>Add Selected ({filteredSelectedRows.length})</button>
+              <button style={btn("red")} disabled={!removeCount} onClick={removeSelectedFromRevision}>Remove Selected ({removeCount})</button>
+              <span style={{ alignSelf: "center", color: C.sub }}>{revisionRows.length} ways will remain in the revised Wayplan.</span>
+            </div>
+            <div style={{ maxHeight: 260, overflow: "auto", marginTop: 12, border: `1px solid ${C.border}`, borderRadius: 12 }}>
+              {revisionRows.map((row, index) => {
+                const id = text(row.delivery_way_id);
+                return <label key={id} style={{ padding: "8px 10px", display: "grid", gridTemplateColumns: "28px 40px 1fr", gap: 8, borderTop: index ? `1px solid ${C.border}` : "none", alignItems: "center" }}>
+                  <input type="checkbox" checked={Boolean(revisionRemoveSelected[id])} onChange={() => toggleRevisionRemove(row)} />
+                  <strong>{index + 1}</strong>
+                  <span><strong style={{ color: C.gold }}>{text(row.waybill_no, id)}</strong> · {text(row.township, "-")} · {text(row.address, "No address")}</span>
+                </label>;
+              })}
+            </div>
+          </Card>
+          <CreatedWayplanRevisionPlanner sourceWayplan={revisionSource} rows={revisionPlannerRows} region={selectedRegion} onSaved={handleRevisionSaved} />
+        </> : <>
+          <Card style={{ padding: 12 }}>
+            <h2 className="be-workflow-subtitle">Plan routes <span>{selectedRows.length} ways selected</span></h2>
+            <div style={{ marginTop: 4, color: C.sub, fontSize: 12 }}>
+              Select the filtered ways in the ready queue below, then optimize only those selected ways from <strong style={{ color: C.text }}>Britium Ventures Head Office</strong>. The route planner uses the configured Yangon Head Office origin and automatically assigns the available <strong style={{ color: C.text }}>Driver / Rider / Helper</strong> roster before Google road optimization and operator review.
+            </div>
+          </Card>
+          <MultiVanPlanner rows={plannerRows} region={selectedRegion} onSaved={handleMultiVanSaved} />
+        </>}
+
+          </div>
+        </section>
+
+        <div className="wayplan-grid be-wayplan-grid" style={generatedWidth === "full" && !generatedHidden ? { gridTemplateColumns: "minmax(0, 1fr)" } : undefined}>
           <div className="be-wayplan-queue-column">
           <Card id="wayplan-ready-queue" className="be-wayplan-target">
             <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
@@ -760,49 +821,21 @@ export default function WayplanCommandCenterPage() {
               </table>
             </div>
           </Card>
-          <section id="wayplan-planning" tabIndex={-1} className="be-wayplan-target be-wayplan-queue-column">
-        {revisionSource ? <>
-          <Card style={{ borderColor: "#8f5a2a" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-              <div>
-                <div style={{ color: C.gold, fontWeight: 900 }}>CREATED Wayplan Membership Editor</div>
-                <div style={{ color: C.sub, fontSize: 12, marginTop: 4 }}>Editing {revisionSource.wayplan_id}. Add selected filtered READY ways below, or check current ways here and remove them. No change reaches Production data until the replacement saves transactionally.</div>
-              </div>
-              <button data-wayplan-cancel-edit-v87="true" style={btn("plain")} onClick={cancelRevision}>Cancel Edit / Back</button>
-            </div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
-              <button style={btn("gold")} disabled={!filteredSelectedRows.length} onClick={addSelectedToRevision}>Add Selected ({filteredSelectedRows.length})</button>
-              <button style={btn("red")} disabled={!removeCount} onClick={removeSelectedFromRevision}>Remove Selected ({removeCount})</button>
-              <span style={{ alignSelf: "center", color: C.sub }}>{revisionRows.length} ways will remain in the revised Wayplan.</span>
-            </div>
-            <div style={{ maxHeight: 260, overflow: "auto", marginTop: 12, border: `1px solid ${C.border}`, borderRadius: 12 }}>
-              {revisionRows.map((row, index) => {
-                const id = text(row.delivery_way_id);
-                return <label key={id} style={{ padding: "8px 10px", display: "grid", gridTemplateColumns: "28px 40px 1fr", gap: 8, borderTop: index ? `1px solid ${C.border}` : "none", alignItems: "center" }}>
-                  <input type="checkbox" checked={Boolean(revisionRemoveSelected[id])} onChange={() => toggleRevisionRemove(row)} />
-                  <strong>{index + 1}</strong>
-                  <span><strong style={{ color: C.gold }}>{text(row.waybill_no, id)}</strong> · {text(row.township, "-")} · {text(row.address, "No address")}</span>
-                </label>;
-              })}
-            </div>
-          </Card>
-          <CreatedWayplanRevisionPlanner sourceWayplan={revisionSource} rows={revisionPlannerRows} region={selectedRegion} onSaved={handleRevisionSaved} />
-        </> : <>
-          <Card style={{ padding: 12 }}>
-            <h2 className="be-workflow-subtitle">Plan routes <span>{selectedRows.length} ways selected</span></h2>
-            <div style={{ marginTop: 4, color: C.sub, fontSize: 12 }}>
-              Select the filtered ways below, then optimize only those selected ways from <strong style={{ color: C.text }}>Britium Ventures Head Office</strong>. The route planner uses the configured Yangon Head Office origin and automatically assigns the available <strong style={{ color: C.text }}>Driver / Rider / Helper</strong> roster before Google road optimization and operator review.
-            </div>
-          </Card>
-          <MultiVanPlanner rows={plannerRows} region={selectedRegion} onSaved={handleMultiVanSaved} />
-        </>}
 
-          </section>
           </div>
 
-          <div className="be-wayplan-queue-column">
+          <div className="be-wayplan-queue-column be-wayplan-resizable" style={{ minWidth: 0, width: generatedWidth === "half" && !generatedHidden ? "50%" : "100%", justifySelf: "end" }}>
             <Card id="generated-wayplans" className="be-wayplan-target">
-              <h2 style={{ margin: "0 0 12px", fontSize: 16 }}>Generated Wayplans</h2>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+                <h2 style={{ margin: 0, fontSize: 16 }}>Generated Wayplans</h2>
+                <div role="group" aria-label="Generated Wayplans panel size" style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+                  <button type="button" style={btn("plain")} aria-pressed={!generatedHidden && generatedWidth==="half"} aria-label="Shrink generated Wayplans to 50 percent width" onClick={()=>{setGeneratedWidth("half");setGeneratedHidden(false);}}>50% width</button>
+                  <button type="button" style={btn("plain")} aria-pressed={!generatedHidden && generatedWidth==="normal"} onClick={()=>{setGeneratedWidth("normal");setGeneratedHidden(false);}}>Normal</button>
+                  <button type="button" style={btn("plain")} aria-pressed={!generatedHidden && generatedWidth==="full"} onClick={()=>{setGeneratedWidth("full");setGeneratedHidden(false);}}>Maximize</button>
+                  <button type="button" style={btn("plain")} aria-controls="generated-wayplans-content" aria-expanded={!generatedHidden} onClick={()=>setGeneratedHidden(v=>!v)}>{generatedHidden?"Restore":"Minimize"}</button>
+                </div>
+              </div>
+              <div id="generated-wayplans-content" style={{display:generatedHidden?"none":"block",minWidth:0,overflowX:"auto"}}>
               <div style={{ display: "grid", gap: 10, marginBottom: 12 }}>
                 <label style={{ color: C.sub, fontSize: 12, fontWeight: 800 }}>Select Wayplan<select value={activeWayplan?.wayplan_id || ""} onChange={(e) => { cancelRevision(); setDispatchPreflight(null); setActiveWayplan(wayplans.find((x) => x.wayplan_id === e.target.value) || null); }} style={input()}><option value="">Choose wayplan...</option>{wayplans.map((wp) => <option key={wp.wayplan_id} value={wp.wayplan_id}>{wp.wayplan_id} / {wp.wayplan_status} / {wp.total_stops || 0} stops</option>)}</select></label>
                 <div data-wayplan-guided-workflow-v1="true" style={{ border: `1px solid ${C.blue}`, borderRadius: 12, padding: 12, color: C.text, background: "rgba(78,168,222,0.08)", display: "grid", gap: 8 }}>
@@ -881,6 +914,7 @@ export default function WayplanCommandCenterPage() {
                 </div>}
               </div>
               <div style={{ display: "grid", gap: 8, maxHeight: 360, overflowY: "auto" }}>{wayplans.length ? wayplans.map((wp) => <button key={wp.wayplan_id} onClick={() => { cancelRevision(); setActiveWayplan(wp); }} style={{ textAlign: "left", border: `1px solid ${activeWayplan?.wayplan_id === wp.wayplan_id ? C.gold : C.border}`, background: activeWayplan?.wayplan_id === wp.wayplan_id ? "rgba(246,184,75,0.12)" : C.panel2, color: C.text, borderRadius: 14, padding: 12, cursor: "pointer" }}><div style={{ color: C.gold, fontWeight: 900 }}>{wp.wayplan_id}</div><div style={{ color: C.sub, fontSize: 11 }}>{wp.wayplan_status} / {compactDate(wp.created_at)}</div><div style={{ color: C.green, fontSize: 12 }}>{wp.total_stops || 0} stops / {money(wp.total_cod)}</div></button>) : <div style={{ color: C.sub }}>No generated wayplans yet.</div>}</div>
+              </div>
             </Card>
           </div>
         </div>
