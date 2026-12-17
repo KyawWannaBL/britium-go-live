@@ -1181,8 +1181,8 @@ async function fetchRiderPayload(login: string) {
 
 function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, payload?: any) => void }) {
   const [mode, setMode] = useState<LoginMode>("login");
-  const [login, setLogin] = useState("RID001");
-  const [password, setPassword] = useState("12345678");
+  const [login, setLogin] = useState("");
+  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [requestName, setRequestName] = useState("");
   const [requestPhone, setRequestPhone] = useState("");
