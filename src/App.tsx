@@ -309,7 +309,7 @@ export default function App() {
                 <Route
                   path="/rider/*"
                   element={
-                    <RequireAuth allowedRoles={["rider", "driver", "super_admin"]}>
+                    <RequireAuth allowedRoles={["rider", "driver", "helper", "super_admin"]}>
                       <RiderPortal />
                     </RequireAuth>
                   }
