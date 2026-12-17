@@ -29,6 +29,13 @@ export function createAccountHandler({createClient,env}){
    const audit=async(action,id,details={})=>checked(admin.from('be_audit_events').insert({actor_id:identity.data.user.id,actor_email:access.data.email||identity.data.user.email||null,actor_role:access.data.role,action,resource_type:'LOGIN_ACCOUNT',resource_id:id,details}));
    const action=clean(body.action);const merchantCode=clean(body.merchant_code).toUpperCase();const employeeCode=clean(body.employee_code);const workforceType=normalize(body.workforce_type),workforceCode=clean(body.workforce_code).toUpperCase();
    if((workforceType||workforceCode)&&(!workforceTables[workforceType]||!workforceCode))throw fail('Select a saved rider, driver or helper.');
+   if(action==='validate_workforce_branch'){
+    const branchCode=clean(body.branch_code).toUpperCase();
+    if(!branchCode)throw fail('Select an active branch from the branch master.');
+    const branch=await checked(admin.from('be_branch_offices').select('branch_code,status').eq('branch_code',branchCode).maybeSingle());
+    if(!branch||normalize(branch.status)!=='active')throw fail('Select an active branch from the branch master.');
+    return json({success:true});
+   }
    if(action==='list_accounts'){
     let merchantIds;
     if(merchantCode){const links=await checked(admin.from('be_merchant_accounts').select('auth_user_id').eq('merchant_code',merchantCode));merchantIds=(links||[]).map(x=>x.auth_user_id);if(!merchantIds.length)return json({success:true,rows:[]});}
