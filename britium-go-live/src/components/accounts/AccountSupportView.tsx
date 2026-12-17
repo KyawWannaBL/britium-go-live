@@ -1,9 +1,15 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { requestSessionRpc } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 
-type Option={target:string;label:string;code:string};
+type Option={target:string;label:string;code:string;master_name?:string;account_name?:string|null;available?:boolean};
+const optionName=(o:Option)=>o.master_name||o.label;
+const normalizeSearch=(s:string)=>s.normalize("NFKC").toLocaleLowerCase().replace(/[_\s-]+/g," ").trim();
+const matchOption=(o:Option,query:string)=>{
+ const haystack=normalizeSearch([o.code,optionName(o),o.account_name||"",o.label].join(" "));
+ return normalizeSearch(query).split(" ").every(term=>haystack.includes(term));
+};
 type Row=Record<string,unknown>;
 type Snapshot=Row & {support_mode:string;retrieved_at:string;dashboard:Row;identity?:Row;shipments?:Row[];pickups?:Row[];pending?:Row[];settlements?:Row[];payments?:Row[];tickets?:Row[];jobs?:Row[];wallet?:Row};
 const input="w-full min-w-0 min-h-12 rounded-xl border border-slate-600 bg-[#0b1528] px-3 py-2 text-slate-100";
@@ -44,12 +50,17 @@ export default function AccountSupportView(){
  const [kind,setKind]=useState<"merchant"|"rider">("merchant");
  const [options,setOptions]=useState<Option[]>([]);
  const [target,setTarget]=useState(""); const [reasonKey,setReasonKey]=useState(""); const [details,setDetails]=useState("");
- const [query,setQuery]=useState(""); const [listRevision,setListRevision]=useState(0); const [listError,setListError]=useState("");
+ const [query,setQuery]=useState(""); const [listError,setListError]=useState("");
+ const [dropdownOpen,setDropdownOpen]=useState(false); const [activeIndex,setActiveIndex]=useState(-1);
+ const listboxId=useId();
+ const refreshAccounts=useRef<()=>void>();
+ const chosen=options.find(o=>o.target===target&&o.available!==false);
  const reasons=[...commonReasons,...(kind==="merchant"?merchantReasons:fieldReasons),otherReason];
  const selectedReason=reasons.find(item=>item.key===reasonKey);
  const reason=selectedReason?selectedReason.en+(details.trim()?" — "+details.trim():""):"";
  const validReason=!!selectedReason&&(reasonKey!=="other"||details.trim().length>=8)&&reason.length<=500;
- const filteredOptions=options.filter(o=>o.target===target||`${o.code} ${o.label}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+ const filteredOptions=options.filter(o=>matchOption(o,query));
+ const selectableCount=options.filter(o=>o.available!==false).length;
  const [loading,setLoading]=useState(false); const [listing,setListing]=useState(false);
  const [error,setError]=useState(""); const [snapshot,setSnapshot]=useState<Snapshot>();
  const [active,setActive]=useState("overview"); const request=useRef<AbortController>();
@@ -57,17 +68,50 @@ export default function AccountSupportView(){
  const clear=()=>{request.current?.abort();request.current=undefined;setSnapshot(undefined);setError("");setLoading(false);setActive("overview")};
  useEffect(()=>{
    request.current?.abort();listRequest.current?.abort();
-   setOptions([]);setTarget("");setReasonKey("");setDetails("");setQuery("");setListError("");setSnapshot(undefined);setError("");setLoading(false);setActive("overview");
+   setOptions([]);setTarget("");setReasonKey("");setDetails("");setQuery("");setDropdownOpen(false);setActiveIndex(-1);setListError("");setSnapshot(undefined);setError("");setLoading(false);setActive("overview");
    if(!token){setListing(false);return;}
-   const controller=new AbortController();listRequest.current=controller;setListing(true);
-   void requestSessionRpc<Option[]>(token,"be_account_support_view_v1",{p_action:"list",p_kind:kind,p_target:"",p_reason:""},controller.signal)
-     .then(rows=>{if(!controller.signal.aborted){if(!Array.isArray(rows))throw new Error("Invalid account list");setOptions(rows)}})
-     .catch(e=>{if(!controller.signal.aborted)setListError(e instanceof Error?e.message:String(e))})
-     .finally(()=>{if(!controller.signal.aborted)setListing(false)});
-   return()=>{controller.abort();request.current?.abort()};
- },[token,kind,listRevision]);
+   let mounted=true;
+   const loadAccounts=()=>{
+     if(!mounted||listRequest.current)return;
+     const controller=new AbortController();listRequest.current=controller;setListing(true);
+     void requestSessionRpc<Option[]>(token,"be_account_support_view_v1",{p_action:"list",p_kind:kind,p_target:"",p_reason:""},controller.signal)
+       .then(rows=>{
+         if(!controller.signal.aborted&&mounted){
+           if(!Array.isArray(rows)||rows.some(o=>!o||typeof o.target!=="string"||typeof o.code!=="string"||typeof o.label!=="string"))throw new Error("Invalid account list");
+           setOptions(rows);setListError("");
+         }
+       })
+       .catch(e=>{if(!controller.signal.aborted&&mounted){setOptions([]);setListError(e instanceof Error?e.message:String(e))}})
+       .finally(()=>{if(!controller.signal.aborted&&mounted){listRequest.current=undefined;setListing(false)}});
+   };
+   listRequest.current=undefined;refreshAccounts.current=loadAccounts;loadAccounts();
+   const refreshVisible=()=>{if(document.visibilityState==="visible")loadAccounts()};
+   const timer=typeof window!=="undefined"?window.setInterval(refreshVisible,30000):undefined;
+   if(typeof window!=="undefined")window.addEventListener("focus",refreshVisible);
+   return()=>{mounted=false;listRequest.current?.abort();listRequest.current=undefined;request.current?.abort();refreshAccounts.current=undefined;if(typeof window!=="undefined"){if(timer!==undefined)window.clearInterval(timer);window.removeEventListener("focus",refreshVisible)}};
+ },[token,kind]);
+ useEffect(()=>{
+   if(target&&!options.some(o=>o.target===target&&o.available!==false)){clear();setTarget("");setReasonKey("");setDetails("")}
+ },[options,target]);
+ const choose=(o:Option)=>{
+   if(o.available===false||listError)return;
+   clear();setTarget(o.target);setReasonKey("");setDetails("");setQuery("");setDropdownOpen(false);setActiveIndex(-1);
+ };
+ const openDropdown=()=>{setDropdownOpen(true);setActiveIndex(-1);refreshAccounts.current?.()};
+ const typeSearch=(value:string)=>{if(target){clear();setTarget("");setReasonKey("");setDetails("")}setQuery(value);setDropdownOpen(true);setActiveIndex(-1)};
+ const onSearchKey=(event:KeyboardEvent<HTMLInputElement>)=>{
+   if(event.key==="Escape"){event.preventDefault();setDropdownOpen(false);setActiveIndex(-1);return;}
+   if(event.key==="ArrowDown"||event.key==="ArrowUp"){
+     event.preventDefault();if(!dropdownOpen){openDropdown();return;}
+     const step=event.key==="ArrowDown"?1:-1;let index=activeIndex<0&&step<0?0:activeIndex;
+     for(let i=0;i<filteredOptions.length;i++){index=(index+step+filteredOptions.length)%filteredOptions.length;if(filteredOptions[index]?.available!==false){setActiveIndex(index);break}}
+   }else if(event.key==="Enter"&&dropdownOpen){event.preventDefault();const o=filteredOptions[activeIndex];if(o)choose(o)}
+ };
+ useEffect(()=>{
+   if(dropdownOpen&&activeIndex>=0&&typeof document!=="undefined")document.getElementById(listboxId+"-"+activeIndex)?.scrollIntoView({block:"nearest"});
+ },[dropdownOpen,activeIndex,listboxId]);
  async function inspect(event?:FormEvent){
-   event?.preventDefault(); if(!token||!target||!options.some(o=>o.target===target)||!validReason||listing||loading||listError)return;
+   event?.preventDefault(); if(!token||!target||!options.some(o=>o.target===target&&o.available!==false)||!validReason||listing||loading||listError)return;
    request.current?.abort();const controller=new AbortController();request.current=controller;
    setLoading(true);setSnapshot(undefined);setError("");setActive("overview");
    try{
@@ -79,7 +123,6 @@ export default function AccountSupportView(){
    }catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:String(e))}
    finally{if(!controller.signal.aborted)setLoading(false)}
  }
- const chosen=options.find(o=>o.target===target);
  const groups=kind==="merchant"?[["overview","Overview"],["pickups","Pickups"],["shipments","Shipments"],["pending","Pending COD"],["settlements","Settlements"],["payments","Payments"],["tickets","Support tickets"]]:[["overview","Overview"],["jobs","Assigned jobs"]];
  const fields:Record<string,[string,string][]>={
    pickups:[["pickup_id","Pickup ID"],["pickup_date","Date"],["parcel_count","Parcels"],["status","Status"]],
@@ -97,30 +140,43 @@ export default function AccountSupportView(){
    <h2 className="text-lg font-bold text-amber-300">{t("Super Admin Support View","Super Admin အကူအညီ")}</h2>
    <p className="text-sm text-slate-300">{t("Read-only account inspection. Your own administrator identity is retained; every inspection is audited.","ဖတ်ရှုစစ်ဆေးရန်သာ ဖြစ်ပါသည်။ Super Admin အကောင့်အဖြစ် လုပ်ဆောင်မှုမှတ်တမ်း သိမ်းဆည်းပါမည်။")}</p>
    <div role="group" aria-label="Account type" className="grid grid-cols-2 gap-2">
-     {(["merchant","rider"] as const).map(k=><button key={k} type="button" aria-pressed={kind===k} className={kind===k?primary:"min-h-12 rounded-xl border border-slate-600"} onClick={()=>{if(kind!==k){clear();setKind(k)}}}>{k==="merchant"?t("Merchant","ကုန်သည်"):t("Rider / Driver / Helper","Rider / Driver / Helper")}</button>)}
+     {(["merchant","rider"] as const).map(k=><button key={k} type="button" aria-pressed={kind===k} className={kind===k?primary:"min-h-12 rounded-xl border border-slate-600"} onClick={()=>{if(kind!==k){clear();setOptions([]);setTarget("");setQuery("");setDropdownOpen(false);setKind(k)}}}>{k==="merchant"?t("Merchant","ကုန်သည်"):t("Rider / Driver / Helper","Rider / Driver / Helper")}</button>)}
    </div>
    <form className="grid gap-3" onSubmit={inspect}>
      <div className="flex flex-wrap items-center justify-between gap-2">
-       <p className="text-xs text-slate-300" role="status">{listing?t("Loading live accounts…","အကောင့်များ ရယူနေသည်…"):listError?t("Account list unavailable","အကောင့်စာရင်း ရယူ၍မရပါ"):options.length+" "+t("live accounts available","အကောင့်ရရှိနိုင်သည်")}</p>
-       <button type="button" disabled={listing} className="min-h-11 rounded-lg border border-slate-600 px-3 text-xs font-semibold disabled:opacity-50" onClick={()=>{clear();setListRevision(v=>v+1)}}>{t("Refresh accounts","အကောင့်စာရင်း ပြန်ယူရန်")}</button>
+       <p className="text-xs text-slate-300" role="status">{listError?t("Account list unavailable","အကောင့်စာရင်း ရယူ၍မရပါ"):listing&&options.length===0?t("Loading live accounts…","အကောင့်များ ရယူနေသည်…"):options.length+" "+t("live master accounts","အကောင့်စာရင်း")+(selectableCount<options.length?" · "+selectableCount+" "+t("linked","ချိတ်ဆက်ပြီး"):"")}</p>
+       <button type="button" disabled={listing} className="min-h-11 rounded-lg border border-slate-600 px-3 text-xs font-semibold disabled:opacity-50" onClick={()=>refreshAccounts.current?.()}>{t("Refresh accounts","အကောင့်စာရင်း ပြန်ယူရန်")}</button>
      </div>
      {listError&&<p role="alert" className="rounded-lg bg-rose-950 p-3 text-sm text-rose-200">{listError}</p>}
-     {options.length>0&&<label className="grid gap-1 text-sm">{t("Search account by name or code","အမည် / ကုဒ်ဖြင့် ရှာရန်")}<input type="search" className={input} value={query} onChange={e=>setQuery(e.target.value)} /></label>}
-     <label className="grid gap-1 text-sm">{t("Account","အကောင့်")}<select aria-label={t("Account","အကောင့်")} className={input} required value={target} disabled={listing||!!listError||options.length===0} onChange={e=>{clear();setTarget(e.target.value);setReasonKey("");setDetails("")}}>
-       <option value="">{listing?t("Loading accounts…","အကောင့်များ ရယူနေသည်…"):listError?t("Unable to load accounts","အကောင့်များ ရယူ၍မရပါ"):t("Select account","အကောင့် ရွေးပါ")}</option>
-       {filteredOptions.map(o=><option key={o.target} value={o.target}>{o.code} · {o.label}</option>)}
-     </select></label>
-     {!listing&&!listError&&filteredOptions.length===0&&<p className="text-xs text-slate-300">{query?t("No accounts match your search.","ရှာဖွေမှုနှင့် ကိုက်ညီသောအကောင့် မရှိပါ။"):t("No active accounts found. Try Refresh accounts.","အသုံးပြုနိုင်သော အကောင့်မတွေ့ပါ။ ပြန်လည်ရယူပါ။")}</p>}
+     <div className="grid gap-1 text-sm" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node)){setDropdownOpen(false);setActiveIndex(-1)}}}>
+       <label htmlFor={listboxId+"-search"}>{t("Search account by name or code","အမည် / ကုဒ်ဖြင့် ရှာရန်")}</label>
+       <div className="flex gap-1">
+         <input id={listboxId+"-search"} type="search" role="combobox" aria-autocomplete="list" aria-expanded={dropdownOpen} aria-controls={listboxId} aria-activedescendant={dropdownOpen&&activeIndex>=0?listboxId+"-"+activeIndex:undefined} autoComplete="off" className={input} placeholder={t("Select or search account","အကောင့် ရွေးပါ / ရှာပါ")} value={!dropdownOpen&&chosen?chosen.code+" · "+optionName(chosen):query} disabled={!token||!!listError||(listing&&options.length===0)} onFocus={()=>{if(!dropdownOpen)openDropdown()}} onChange={e=>typeSearch(e.target.value)} onKeyDown={onSearchKey}/>
+         <button type="button" aria-label={t("Show account dropdown","အကောင့်စာရင်း ဖွင့်ရန်")} aria-expanded={dropdownOpen} aria-controls={listboxId} className="min-h-12 shrink-0 rounded-xl border border-slate-600 px-4 text-lg" disabled={!token||!!listError||(listing&&options.length===0)} onClick={()=>{if(dropdownOpen){setDropdownOpen(false);setActiveIndex(-1)}else openDropdown()}}>{dropdownOpen?"▴":"▾"}</button>
+       </div>
+       {dropdownOpen&&!listError&&<div className="rounded-xl border border-slate-600 bg-[#12213d]">
+         <div id={listboxId} role="listbox" aria-label={t("Account master list","အကောင့်စာရင်း")} className="max-h-64 overflow-auto overscroll-contain p-1">
+           {filteredOptions.map((o,i)=><button type="button" role="option" id={listboxId+"-"+i} aria-selected={o.target===target} aria-disabled={o.available===false} disabled={o.available===false} key={o.target} tabIndex={-1} onMouseDown={e=>e.preventDefault()} onClick={()=>choose(o)} className={"block w-full min-h-12 rounded-lg px-3 py-2 text-left break-words "+(o.available===false?"opacity-60 cursor-not-allowed":i===activeIndex||o.target===target?"bg-amber-400 text-slate-950":"hover:bg-slate-700")}>
+             <span className="block font-semibold">{o.code} · {optionName(o)}</span>
+             {o.account_name&&<span className="block text-xs opacity-80">{o.account_name}</span>}
+             {o.available===false&&<span className="block text-xs">{t("Not linked to a portal account","Portal အကောင့် မချိတ်ဆက်ရသေးပါ")}</span>}
+           </button>)}
+         </div>
+         <p className="border-t border-slate-600 px-3 py-2 text-xs text-slate-300">{filteredOptions.length?filteredOptions.length+" / "+options.length+" "+t("accounts","အကောင့်များ"):t("No accounts match your search.","ရှာဖွေမှုနှင့် ကိုက်ညီသောအကောင့် မရှိပါ။")}</p>
+       </div>}
+       {chosen&&<div className="rounded-lg border border-slate-600 px-3 py-2"><p className="text-xs text-slate-300">{t("Selected account","ရွေးချယ်ထားသောအကောင့်")}</p><p className="font-semibold break-words">{chosen.code} · {optionName(chosen)}</p>{chosen.account_name&&<p className="text-xs break-words text-slate-300">{t("Account name","အကောင့်အမည်")}: {chosen.account_name}</p>}</div>}
+     </div>
+     {!listing&&!listError&&options.length===0&&<p className="text-xs text-slate-300">{t("No active accounts found. Try Refresh accounts.","အသုံးပြုနိုင်သော အကောင့်မတွေ့ပါ။ ပြန်လည်ရယူပါ။")}</p>}
      <label className="grid gap-1 text-sm">{t("Support reason (required)","အကူအညီ အကြောင်းပြချက်")}<select aria-label={t("Support reason (required)","အကူအညီ အကြောင်းပြချက်")} className={input} required value={reasonKey} onChange={e=>{clear();setReasonKey(e.target.value);setDetails("")}}>
        <option value="">{t("Select support reason","အကြောင်းပြချက် ရွေးပါ")}</option>
        {reasons.map(item=><option key={item.key} value={item.key}>{t(item.en,item.my)}</option>)}
      </select></label>
      {reasonKey&&<label className="grid gap-1 text-sm">{reasonKey==="other"?t("Details (required)","အသေးစိတ် (လိုအပ်သည်)"):t("Additional details (optional)","ထပ်ဆောင်းအသေးစိတ် (မလိုအပ်ပါ)")}<textarea rows={2} className={input} required={reasonKey==="other"} minLength={reasonKey==="other"?8:undefined} maxLength={400} value={details} onChange={e=>{if(snapshot||loading)clear();setDetails(e.target.value)}}/></label>}
-     <button type="submit" className={primary} disabled={!target||!validReason||listing||loading||!!listError}>{loading?t("Loading live records…","ရယူနေပါသည်…"):snapshot?t("Refresh live account","ပြန်လည်ရယူရန်"):t("Open read-only view","စစ်ဆေးရန် ဖွင့်ပါ")}</button>
+     <button type="submit" className={primary} disabled={!chosen||!validReason||listing||loading||!!listError}>{loading?t("Loading live records…","ရယူနေပါသည်…"):snapshot?t("Refresh live account","ပြန်လည်ရယူရန်"):t("Open read-only view","စစ်ဆေးရန် ဖွင့်ပါ")}</button>
    </form>
    {error&&<p role="alert" className="rounded-lg bg-rose-950 p-3 text-sm text-rose-200">{error}</p>}
    {snapshot&&<div className="space-y-3">
-     <div className={panel}><p className="text-xs font-bold text-amber-300">{t("READ ONLY • SUPPORT SESSION","ဖတ်ရှုရန်သာ")}</p><h3 className="mt-1 break-words text-lg font-bold">{chosen?.label||value(snapshot.account_name||snapshot.identity?.display_name)}</h3><p className="text-xs text-slate-300">{chosen?.code} · {time(snapshot.retrieved_at)}</p></div>
+     <div className={panel}><p className="text-xs font-bold text-amber-300">{t("READ ONLY • SUPPORT SESSION","ဖတ်ရှုရန်သာ")}</p><h3 className="mt-1 break-words text-lg font-bold">{chosen?optionName(chosen):value(snapshot.merchant_name||snapshot.account_name||snapshot.identity?.display_name)}</h3><p className="text-xs text-slate-300">{chosen?.code}{chosen?.account_name?" · "+chosen.account_name:""} · {time(snapshot.retrieved_at)}</p></div>
      <nav aria-label="Support views" className="flex flex-wrap gap-2">{groups.map(([k,name])=><button type="button" key={k} aria-pressed={active===k} onClick={()=>setActive(k)} className={"min-h-11 rounded-lg border px-3 text-xs font-semibold "+(active===k?"border-amber-400 bg-amber-400 text-slate-950":"border-slate-600 text-slate-100")}>{label(name)}</button>)}</nav>
      {active==="overview"?<>
        <div className="grid grid-cols-2 gap-2">{Object.entries(snapshot.dashboard??{}).map(([key,num])=><div key={key} className={panel}><p className="text-xs text-slate-300">{label(metrics[key]||key)}</p><strong className="text-2xl tabular-nums">{value(num)}</strong></div>)}</div>
