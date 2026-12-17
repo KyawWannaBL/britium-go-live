@@ -281,3 +281,6 @@
   .be-settlement-workspace { --be-table-heading-bg: #142b47; }
   .be-settlement-workspace [aria-label="Settlement parcels"] { --be-table-heading-bg: #fbbf24; }
 }
+
+/* Responsive operator panel controls: preserve reviewed route state when hidden. */
+@media (max-width: 820px) { .be-wayplan-resizable { width: 100% !important; } }
