@@ -37,13 +37,26 @@ body:has([data-merchant-workspace]) [data-be-content] { padding: 0 !important; }
   background: #061120f5;
 }
 .merchant-header {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: "brand controls logout";
   align-items: center;
   justify-content: space-between;
   gap: 8px 18px;
   padding: 10px 0;
 }
+.merchant-header-brand { grid-area: brand; min-width: 0; }
+.merchant-header-controls { grid-area: controls; min-width: 0; justify-content: flex-end; }
+.merchant-header .merchant-logout {
+  grid-area: logout;
+  justify-self: end;
+  min-height: 44px;
+  background: #f5bc38;
+  border-color: #f5bc38;
+  color: #081629;
+}
+.merchant-header .merchant-logout:not(:disabled):hover { background: #ffd46b; border-color: #ffd46b; }
+.merchant-header .merchant-logout svg { flex: 0 0 auto; }
 .merchant-brand, .merchant-heading, .merchant-workspace h1 {
   font-family: Fraunces, "Britium Statement Sans", Georgia, serif;
   font-weight: 700;
@@ -236,9 +249,13 @@ button.merchant-link:not(:disabled):hover, a.merchant-link:hover { text-decorati
 }
 @media screen and (max-width: 680px) {
   .merchant-command { grid-template-columns: minmax(0, 1fr); }
-  .merchant-header { gap: 6px; padding-block: 6px; }
-  .merchant-header > :first-child { flex: 1 1 155px; }
-  .merchant-header > :last-child { flex: 0 1 auto; }
+  .merchant-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "brand logout" "controls controls";
+    gap: 6px;
+    padding-block: 6px;
+  }
+  .merchant-header-controls { justify-content: flex-start; }
   .merchant-panel { box-shadow: none; }
 }
 
