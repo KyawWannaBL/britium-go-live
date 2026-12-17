@@ -124,6 +124,25 @@ export default function MultiVanPlanner({ rows, region, onSaved }: { rows: Stop[
     return () => { alive = false; };
   }, [region, rows]);
 
+  // Refresh roster changes from Account Management without clearing reviewed routes.
+  useEffect(() => {
+    let active = true;
+    let inFlight = false;
+    const refreshRoster = async () => {
+      if (!active || inFlight || document.visibilityState === "hidden") return;
+      inFlight = true;
+      try {
+        const {data,error} = await supabase.rpc("be_multi_van_context");
+        if (active && !error && data) setContext(data);
+      } finally { inFlight = false; }
+    };
+    const refreshOnFocus = () => { void refreshRoster(); };
+    window.addEventListener("focus", refreshOnFocus);
+    document.addEventListener("visibilitychange", refreshOnFocus);
+    const interval = window.setInterval(refreshOnFocus, 30000);
+    return () => {active=false;window.clearInterval(interval);window.removeEventListener("focus",refreshOnFocus);document.removeEventListener("visibilitychange",refreshOnFocus);};
+  }, [region]);
+
   const available = (items: any[], key: string): Resource[] => (items || []).map((x) => ({
     ...x,
     available: x.mobile_auth_ready !== false && !(context?.busy || []).some((b: any) => [b.driver_code, b.rider_code, b.helper_code, b[key]].filter(Boolean).includes(x.id)),
@@ -708,7 +727,18 @@ export default function MultiVanPlanner({ rows, region, onSaved }: { rows: Stop[
       // Refresh physical crew availability immediately before creation. Helper is optional:
       // if it became busy after preview, remove it rather than failing the whole Wayplan.
       const fresh = await supabase.rpc("be_multi_van_context");
-      if (!fresh.error && fresh.data) {
+      if (fresh.error || !fresh.data) throw new Error(fresh.error?.message || "Could not refresh workforce availability.");
+      if (fresh.data) {
+        setContext(fresh.data);
+        const unavailable:string[]=[];
+        for(const plan of plans){
+          if(plan.crew_mode==="EMERGENCY_MANUAL")continue;
+          for(const [key,options] of [["driver_code",fresh.data.drivers],["rider_code",fresh.data.riders],["helper_code",fresh.data.helpers]] as const){
+            const code=String(plan[key]||"");
+            if(code&&!(options||[]).some((item:any)=>String(item.id)===code&&item.mobile_auth_ready!==false&&(!item.branch_code||item.branch_code===branch)))unavailable.push(code);
+          }
+        }
+        if(unavailable.length){setMessage("Selected workforce is no longer available: "+[...new Set(unavailable)].join(", ")+". Please reassign from the refreshed roster before creating Wayplans.");setApproved(false);setBusy(false);return;}
         const physicallyBusyCodes = new Set<string>();
         for (const item of fresh.data.busy || []) {
           [item?.driver_code,item?.rider_code,item?.helper_code].filter(Boolean).forEach((code:any)=>physicallyBusyCodes.add(String(code)));
@@ -720,8 +750,9 @@ export default function MultiVanPlanner({ rows, region, onSaved }: { rows: Stop[
         });
         if (removedBusyHelpers.length) setPlans(plansForSave);
       }
-    } catch {
-      // The backend performs the authoritative crew guard; continue if this optional refresh fails.
+    } catch (error:any) {
+      setMessage("Unable to verify current workforce availability: "+(error?.message||"Please retry."));
+      setBusy(false);return;
     }
 
     setMessage(`Creating ${plansForSave.length} reviewed Wayplan${plansForSave.length === 1 ? "" : "s"} for ${plansForSave.reduce((sum, plan) => sum + plan.rows.length, 0)} parcels…${removedBusyHelpers.length ? " Busy optional Helper assignment removed automatically." : ""}`);
