@@ -44,6 +44,7 @@ import { getRiderSupabase, riderSupabaseConfigured } from "../lib/riderPortalSup
 import { supabase as enterpriseSupabase } from "../integrations/supabase/client";
 const supabase = getRiderSupabase();
 import AssignmentNotificationSound from "../components/AssignmentNotificationSound";
+import PickupBulkPhotoQueue from "../components/PickupBulkPhotoQueue";
 import { compressRiderPhoto, confirmRiderStorageUpload, MAX_RIDER_PROOF_BYTES } from "../lib/riderPhotoUpload";
 
 type View =
@@ -3704,6 +3705,8 @@ function FieldPortal() {
                           </div>
                         </div>
                       </div>
+                      <PickupBulkPhotoQueue key={pickupId(selectedJob)} pickupId={pickupId(selectedJob)} client={supabase} fieldTeam canFinalize={inferWorkforceRole(session.role)!=="helper"} onClose={closeModal} onChanged={()=>{void load(session,true);}}/>
+                      <details><summary style={{cursor:"pointer",fontWeight:700,color:C.sub}}>Existing parcel photo correction / legacy evidence</summary>
                       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
                         <Badge color={C.blue}>{verifiedCount(parcelRows)} / {parcelRows.length} verified</Badge>
                         <Badge color={C.gold}>Photo required for verification</Badge>
@@ -3801,6 +3804,7 @@ function FieldPortal() {
                           </div>
                         ))}
                       </div>
+                      </details>
                     </section>
                   </div>
                 </div>
