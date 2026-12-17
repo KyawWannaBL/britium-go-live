@@ -103,7 +103,7 @@ export default function RoyalFinanceClaimReview(){
         <label style={{...label,display:"block",marginTop:10}}><input type="checkbox" checked={v.duplicate_or_split} disabled={!canEdit} onChange={e=>change("duplicate_or_split",e.target.checked)}/> Duplicate or split parcel – hold for review</label>
         <div style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:10,margin:"14px 0 8px"}}>
           <h3 style={{fontSize:16,fontWeight:800}}>Live master calculation</h3>
-          <span role="status" style={{fontSize:12,color:q?.rate_source_key?"#166534":"#92400e",fontWeight:700}}>{calculating?"Calculating…":q?.rate_source_key?"Master rate verified · "+String(q.rate_source_key):"No unique approved carrier rate — Finance review required"}</span>
+          <span role="status" style={{fontSize:12,color:q?.rate_source_key?"#166534":"#92400e",fontWeight:700}}>{calculating?"Calculating…":q?.rate_source_key?"Royal_Tariff.xlsx · verified · "+String(q.rate_source_key):"No unique approved carrier rate — Finance review required"}</span>
           {effective&&<span style={{fontSize:12,color:"#334e68"}}>Effective payment: {modes.find(m=>m[0]===effective)?.[1]??effective}</span>}
         </div>
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(165px,1fr))",gap:8}}>

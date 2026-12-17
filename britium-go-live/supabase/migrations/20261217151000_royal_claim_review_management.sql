@@ -1,3 +1,18 @@
+-- Sole authority: Royal_Tariff.xlsx (227 unique region/destination rows, all three amounts verified).
+-- Fingerprint is of the exact matched signed source rows, not the older retail copy.
+do $source_check$
+declare n integer; fingerprint text;
+begin
+ select count(*),md5(string_agg(concat_ws('|',rate_key,region_code,destination_name,royal_normal_mmk,royal_partner_base_mmk,royal_quoted_extra_kg_mmk),';' order by rate_key collate "C")) into n,fingerprint
+ from private.be_royal_rate_card_20261216 where royal_normal_mmk is not null and royal_partner_base_mmk is not null and royal_quoted_extra_kg_mmk is not null;
+ if n<>227 or fingerprint is distinct from '012546e4a02b75512e72a844340611d3' then raise exception 'Royal_Tariff.xlsx source fingerprint mismatch'; end if;
+ update private.be_royal_rate_card_20261216 set britium_sheet_extra_kg_mmk=royal_quoted_extra_kg_mmk
+ where royal_normal_mmk is not null and royal_partner_base_mmk is not null and royal_quoted_extra_kg_mmk is not null
+   and britium_sheet_extra_kg_mmk is distinct from royal_quoted_extra_kg_mmk;
+ get diagnostics n=row_count;
+ if n<>25 then raise exception 'Unexpected weight copy changes; expected 25, found %',n; end if;
+end $source_check$;
+
 -- Synchronize exactly the 69 already-approved retail corrections with the signed carrier master.
 -- No parcel, COD, ledger, settlement or user-role records are written.
 do $sync$
