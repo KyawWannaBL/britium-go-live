@@ -6,7 +6,7 @@ const directory=[...rows,
  ...Array.from({length:7},(_,i)=>({auth_user_id:'EXTRA'+i,full_name:'Extra '+i,email:'extra'+i+'@example.test',role_code:'warehouse',worker_code:'WH_'+i,status:'active'}))
 ];
 let merchantLookupFails=true, masterCalls=[];
-const client={from:(table)=>{assert.equal(table,'be_branch_offices');const q={select:()=>q,eq:()=>q,maybeSingle:async()=>({data:{branch_code:'YGN',status:'ACTIVE'},error:null})};return q;},rpc:async(name,args)=>{
+const client={from:()=>{throw Error('Direct branch data read is not allowed in this form');},rpc:async(name,args)=>{
  if(name==='be_supervisor_workforce_master_upsert_v1'){masterCalls.push(args.p_payload);return {data:{ok:true},error:null};}
  assert.equal(name,'be_get_merchant_options');
  assert.deepEqual(args,{p_include_inactive:false});
@@ -72,6 +72,7 @@ for(const type of ['rider','driver','helper']){
  assert.equal(button(tree,'Create workforce master and login').props.disabled,false);
  await act(async()=>button(tree,'Create workforce master and login').props.onClick());
  assert.equal(masterCalls.length,1);
+ assert.deepEqual(calls.find(x=>x.action==='validate_workforce_branch'),{action:'validate_workforce_branch',branch_code:'YGN'});
  assert.equal(masterCalls[0].workforce_type,type.toUpperCase());
  assert.equal(masterCalls[0].record_action,'CREATE');
  const account=calls.find(x=>x.action==='create_account');
