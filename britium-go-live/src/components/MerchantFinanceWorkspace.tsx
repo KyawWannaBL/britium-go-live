@@ -23,6 +23,9 @@ type PendingParcel = {
   parcel_net: number | null;
   batch_number: string | null;
   created_at: string | null;
+  review_status?: string;
+  delivery_evidence_at?: string | null;
+  review_date_source?: string;
 };
 type ReportPage<T> = { rows: T[]; has_more: boolean };
 
@@ -90,13 +93,13 @@ function MessageForm({ send, close, submitLabel, label, buttonClass, fieldClass 
 }
 
 const pendingStages = [
-  ["all","All unsettled"], ["ready","Ready to settle"], ["cod","Waiting for COD"],
-  ["review","Under review"], ["payment","Awaiting payment"],
+  ["all","Last 7 days"], ["ready","Ready to settle"], ["cod","Waiting for COD"],
+  ["review","Under review"], ["payment","Awaiting payment"], ["assumed","Assumed settled"], ["exception","Delivery status exceptions"],
 ] as const;
 
-export function MerchantPendingSettlement({ label, revision, openWay, onRefresh, onStatements, merchant, balance }: {
+export function MerchantPendingSettlement({ label, revision, openWay, onRefresh, onStatements, merchant, balance, pendingCount, assumedCount, exceptionCount, unknownNet }: {
   label:Label; revision:number; openWay:(way:string)=>void; onRefresh:()=>void; onStatements:()=>void;
-  merchant:string; balance:string;
+  merchant:string; balance:string; pendingCount?:number; assumedCount?:number; exceptionCount?:number; unknownNet?:number;
 }) {
   const [offset,setOffset] = useState(0);
   const [historyOffset,setHistoryOffset] = useState(0);
@@ -131,11 +134,11 @@ export function MerchantPendingSettlement({ label, revision, openWay, onRefresh,
     try {
       const xlsx = await import("xlsx");
       const worksheet = xlsx.utils.aoa_to_sheet([
-        ["Delivery Way ID","Registered date","Recipient","Township","Settlement status","Parcel net (MMK)","Batch"],
+        ["Delivery Way ID","Registered date","Recipient","Township","Merchant review status","Finance status","Delivery evidence date","Date source","Parcel net (MMK)","Batch"],
         ...rows.map(row=>[row.delivery_way_id,row.created_at ? statementDate(row.created_at) : "",row.recipient_name,row.township,
-          displayReportStatus(row.settlement_state),row.parcel_net,row.batch_number]),
+          displayReportStatus(row.review_status||row.settlement_state),displayReportStatus(row.settlement_state),row.delivery_evidence_at?statementDate(row.delivery_evidence_at):"",row.review_date_source,row.parcel_net,row.batch_number]),
       ]);
-      worksheet["!cols"] = [23,18,24,25,28,22,24].map(wch=>({wch}));
+      worksheet["!cols"] = [23,18,24,25,28,28,24,29,22,24].map(wch=>({wch}));
       if (worksheet["!ref"]) worksheet["!autofilter"] = {ref:worksheet["!ref"]};
       const book = xlsx.utils.book_new();
       xlsx.utils.book_append_sheet(book,worksheet,"Pending settlements");
@@ -175,9 +178,11 @@ export function MerchantPendingSettlement({ label, revision, openWay, onRefresh,
           <p className="merchant-muted mt-1 text-sm">{merchant}</p>
         </div>
         <div className="merchant-settlement-balance">
-          <span>{label("Britium owes you")}</span><strong>{balance}</strong>
+          <span>{label("Pending review net")}</span><strong>{balance}</strong>{unknownNet? <small>{unknownNet} {label("ways with unknown amount")}</small>:null}
         </div>
       </div>
+      <p className="merchant-muted mt-2 text-sm">{label("Seven-day review: older delivered ways are assumed settled for display only. Finance records and payment history are unchanged.")}</p>
+      <div className="flex flex-wrap gap-3 mt-2 text-sm"><span>{label("Last 7 days")}: {pendingCount??"—"}</span><span>{label("Assumed settled")}: {assumedCount??"—"}</span><span>{label("Delivery status exceptions")}: {exceptionCount??"—"}</span></div>
       <div className="merchant-settlement-nav mt-4" aria-label={label("Settlement views")}>
         <button type="button" className="merchant-button" aria-pressed={view==="parcels"}
           onClick={()=>setView("parcels")}>{label("Pending parcels")}</button>
@@ -192,8 +197,8 @@ export function MerchantPendingSettlement({ label, revision, openWay, onRefresh,
     {view==="parcels" && <div className="merchant-settlement-grid">
     <section className="merchant-panel min-w-0 space-y-4">
       <div className="merchant-settlement-nav" aria-label={label("Settlement status")}>
-        {pendingStages.map(([key,title])=><button key={key} type="button" className="merchant-button" aria-pressed={stage===key}
-          onClick={()=>{setStage(key);setOffset(0);}}>{label(title)}</button>)}
+        {pendingStages.map(([key,title])=><button key={key} type="button" className="merchant-button" aria-pressed={stage===key} disabled={composing}
+          onClick={()=>{setStage(key);setOffset(0);setSelected(new Set());setAmounts({});}}>{label(title)}</button>)}
       </div>
       <form className="merchant-settlement-filters" onSubmit={event=>{
         event.preventDefault();
@@ -246,7 +251,7 @@ export function MerchantPendingSettlement({ label, revision, openWay, onRefresh,
               onChange={event=>toggleWays([row.delivery_way_id], event.target.checked)}/>
             <button type="button" className="merchant-link" onClick={()=>openWay(row.delivery_way_id)}>{row.delivery_way_id}</button>
           </div>
-          <dl className="merchant-record-dl"><div><dt>{label("Recipient")}</dt><dd>{row.recipient_name||"—"}{row.township&&<span className="merchant-subline">{row.township}</span>}</dd></div><div><dt>{label("Settlement status")}</dt><dd><span className="merchant-settlement-state" data-state={row.settlement_state}>{label(displayReportStatus(row.settlement_state||"REVIEW_REQUIRED"))}</span>{row.batch_number&&<span className="merchant-subline">{row.batch_number}</span>}</dd></div><div><dt>{label("Parcel net")}</dt><dd>{row.parcel_net==null?"—":statementMoney(row.parcel_net)}</dd></div></dl>
+          <dl className="merchant-record-dl"><div><dt>{label("Recipient")}</dt><dd>{row.recipient_name||"—"}{row.township&&<span className="merchant-subline">{row.township}</span>}</dd></div><div><dt>{label("Settlement status")}</dt><dd><span className="merchant-settlement-state" data-state={row.review_status||row.settlement_state}>{label(displayReportStatus(row.review_status||row.settlement_state||"REVIEW_REQUIRED"))}</span>{row.batch_number&&<span className="merchant-subline">{row.batch_number}</span>}</dd></div><div><dt>{label("Delivery evidence date")}</dt><dd>{row.delivery_evidence_at?statementDate(row.delivery_evidence_at):"—"}{row.review_date_source==="DELIVERED_STATUS_RECORDED_AT"&&<span className="merchant-subline">{label("Delivery status recorded by this date")}</span>}</dd></div><div><dt>{label("Parcel net")}</dt><dd>{row.parcel_net==null?"—":statementMoney(row.parcel_net)}</dd></div></dl>
           <button type="button" className="merchant-button w-full" disabled={composing} onClick={()=>compose([row.delivery_way_id])}>{label("Message Finance")}</button>
         </article>)}
       </div>}

@@ -469,6 +469,7 @@ function MerchantPortalSession() {
               ["Needs review", dashboard?.needs_review ?? "—", "error"], ["Pending settlements", dashboard?.pending_settlement ?? "—", "gold"],
             ].map(([title, value, tone]) => <button type="button" className="merchant-panel merchant-metric" key={title} onClick={() => navigate(title === "Pending settlements" ? "pending" : "shipments")}><span>{label(String(title))}</span><strong data-tone={tone}>{value}</strong></button>)}
           </section>
+          {dashboard&&!dashboardError&&<p className="merchant-muted text-sm">{label("Last 7 days")}: {dashboard.pending_settlement} · {label("Pending review net")}: {money(dashboard.pending_review_net_mmk)} · {label("Assumed settled")}: {dashboard.assumed_settled??"—"} · {label("Delivery status exceptions")}: {dashboard.delivery_status_exceptions??"—"}</p>}
           {dashboardError && <p role="alert" className="merchant-error">{label("Parcel totals could not be refreshed.")}</p>}
           <section className="merchant-quick-tools" aria-label={lang === "my" ? "အမြန်လုပ်ဆောင်ရန်" : "Quick tools"}>
             <button type="button" onClick={() => navigate("tracking")}><Barcode size={23} aria-hidden="true" /><span>{lang === "my" ? "Waybill" : "Waybill Studio"}</span></button>
@@ -614,10 +615,11 @@ function MerchantPortalSession() {
           {([{key:"pending",en:"Unsettled",my:"မရှင်းရသေး"},{key:"statements",en:"Statements",my:"စာရင်းရှင်းတမ်း"},{key:"rates",en:"Rate & CBM",my:"နှုန်းတွက်"}] as const).map(item => <button type="button" key={item.key} aria-pressed={active === item.key} onClick={() => navigate(item.key)}>{lang === "my" ? item.my : item.en}</button>)}
         </div>}
         {active === "pending" && <MerchantPendingSettlement label={label} revision={refreshRevision} openWay={way => void findShipment(way)}
-          merchant={snapshot.merchant_name || snapshot.merchant_code} balance={money(snapshot.wallet?.britium_owes)}
+          merchant={snapshot.merchant_name || snapshot.merchant_code} balance={money(dashboard?.pending_review_net_mmk)} pendingCount={dashboard?.pending_settlement} assumedCount={dashboard?.assumed_settled} exceptionCount={dashboard?.delivery_status_exceptions} unknownNet={dashboard?.pending_review_unknown_net}
           onRefresh={() => void load()} onStatements={() => navigate("statements")} />}
 
         {active === "statements" && <section className="merchant-settlement space-y-4">
+          <p className="merchant-muted text-sm">{label("Finance balances are system-recorded; assumed settlements are not confirmed payments.")}</p>
           <div className="merchant-panel merchant-settlement-hero space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-bold">{label("COD and settlements")}</h2>
             <div className="flex flex-wrap gap-2 print:hidden"><button type="button" className={button} onClick={() => navigate("pending")}>{label("Pending settlements")}</button><button type="button" className={button} disabled={busy} onClick={() => void run(async () => await exportStatement(await merchantCall<Snapshot>("snapshot")))}><Download size={17} /> {label("Export Excel")}</button>

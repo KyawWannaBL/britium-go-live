@@ -8,7 +8,7 @@ export async function merchantFinanceRequest<T>(action: string, payload: object,
   return data as T;
 }
 
-export type MerchantDashboard = { total:number; delivered:number; returned:number; in_transit:number; needs_review:number; delivered_today:number; pending_settlement:number };
+export type MerchantDashboard = { total:number; delivered:number; returned:number; in_transit:number; needs_review:number; delivered_today:number; pending_settlement:number; assumed_settled?:number; delivery_status_exceptions?:number; pending_review_net_mmk?:number; pending_review_unknown_net?:number };
 export type ParcelMilestone = { status_code:string; at:string };
 
 export function loadMerchantDashboard(signal: AbortSignal) {

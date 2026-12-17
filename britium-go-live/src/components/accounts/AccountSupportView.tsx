@@ -11,7 +11,7 @@ const matchOption=(o:Option,query:string)=>{
  return normalizeSearch(query).split(" ").every(term=>haystack.includes(term));
 };
 type Row=Record<string,unknown>;
-type Snapshot=Row & {support_mode:string;retrieved_at:string;dashboard:Row;identity?:Row;shipments?:Row[];pickups?:Row[];pending?:Row[];settlements?:Row[];payments?:Row[];tickets?:Row[];jobs?:Row[];wallet?:Row};
+type Snapshot=Row & {support_mode:string;retrieved_at:string;dashboard:Row;identity?:Row;shipments?:Row[];pickups?:Row[];pending?:Row[];assumed?:Row[];delivery_exceptions?:Row[];settlements?:Row[];payments?:Row[];tickets?:Row[];jobs?:Row[];wallet?:Row};
 const input="w-full min-w-0 min-h-12 rounded-xl border border-slate-600 bg-[#0b1528] px-3 py-2 text-slate-100";
 const panel="rounded-xl border border-slate-700 bg-[#12213d] p-3";
 const primary="min-h-12 w-full rounded-xl bg-amber-400 px-3 py-2 font-bold text-slate-950 disabled:opacity-50";
@@ -123,17 +123,19 @@ export default function AccountSupportView(){
    }catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:String(e))}
    finally{if(!controller.signal.aborted)setLoading(false)}
  }
- const groups=kind==="merchant"?[["overview","Overview"],["pickups","Pickups"],["shipments","Shipments"],["pending","Pending COD"],["settlements","Settlements"],["payments","Payments"],["tickets","Support tickets"]]:[["overview","Overview"],["jobs","Assigned jobs"]];
+ const groups=kind==="merchant"?[["overview","Overview"],["pickups","Pickups"],["shipments","Shipments"],["pending","Pending COD (7 days)"],["assumed","Assumed settled"],["delivery_exceptions","Delivery status exceptions"],["settlements","Settlements"],["payments","Payments"],["tickets","Support tickets"]]:[["overview","Overview"],["jobs","Assigned jobs"]];
  const fields:Record<string,[string,string][]>={
    pickups:[["pickup_id","Pickup ID"],["pickup_date","Date"],["parcel_count","Parcels"],["status","Status"]],
    shipments:[["delivery_way_id","Way ID"],["recipient_name","Recipient"],["township","Township"],["provider","Provider"],["status","Status"],["rider_status","Rider status"],["provider_outcome","Provider outcome"],["cod_amount","COD (MMK)"],["updated_at","Updated"]],
-   pending:[["delivery_way_id","Way ID"],["recipient_name","Recipient"],["settlement_state","Status"],["parcel_net","Net (MMK)"]],
+   pending:[["delivery_way_id","Way ID"],["recipient_name","Recipient"],["settlement_state","Finance status"],["delivery_evidence_at","Delivery evidence date"],["parcel_net","Net (MMK)"]],
+   assumed:[["delivery_way_id","Way ID"],["recipient_name","Recipient"],["merchant_review_state","Merchant review status"],["delivery_evidence_at","Delivery evidence date"],["parcel_net","Net (MMK)"]],
+   delivery_exceptions:[["delivery_way_id","Way ID"],["recipient_name","Recipient"],["merchant_review_state","Merchant review status"],["settlement_state","Finance status"],["parcel_net","Net (MMK)"]],
    settlements:[["batch_number","Batch"],["status","Status"],["batch_net_payable","Payable (MMK)"],["paid_amount","Paid (MMK)"],["outstanding_amount","Outstanding (MMK)"]],
    payments:[["payment_reference","Reference"],["payment_method","Method"],["amount","Amount (MMK)"],["confirmed_at","Confirmed"]],
    tickets:[["ticket_id","Ticket"],["subject","Subject"],["status","Status"],["created_at","Created"]],
    jobs:[["display_way_id","Way ID"],["pickup_id","Pickup ID"],["job_kind","Job type"],["status","Status"],["merchant_name","Merchant"],["recipient_name","Recipient"],["township","Township"],["cod_amount","COD (MMK)"],["updated_at","Updated"]],
  };
- const metrics:Record<string,string>={total:"Total shipments",delivered:"Delivered",returned:"Returned",in_transit:"In transit",needs_review:"Needs review",delivered_today:"Delivered today",pending_settlement:"Pending settlement",jobs:"Assigned jobs",pickup_jobs:"Pickups",delivery_jobs:"Deliveries"};
+ const metrics:Record<string,string>={total:"Total shipments",delivered:"Delivered",returned:"Returned",in_transit:"In transit",needs_review:"Needs review",delivered_today:"Delivered today",pending_settlement:"Pending settlement (7 days)",assumed_settled:"Assumed settled",delivery_status_exceptions:"Delivery status exceptions",pending_review_net_mmk:"Pending review net (MMK)",pending_review_unknown_net:"Ways with unknown amount",jobs:"Assigned jobs",pickup_jobs:"Pickups",delivery_jobs:"Deliveries"};
  const label=(en:string)=>t(en,en);
  const rows=snapshot&&active!=="overview"&&Array.isArray(snapshot[active])?snapshot[active] as Row[]:[];
  return <section data-account-support-view className="my-3 min-w-0 space-y-3 rounded-2xl border border-amber-500/60 bg-[#0b1528] p-3 text-slate-100">
@@ -178,6 +180,7 @@ export default function AccountSupportView(){
    {snapshot&&<div className="space-y-3">
      <div className={panel}><p className="text-xs font-bold text-amber-300">{t("READ ONLY • SUPPORT SESSION","ဖတ်ရှုရန်သာ")}</p><h3 className="mt-1 break-words text-lg font-bold">{chosen?optionName(chosen):value(snapshot.merchant_name||snapshot.account_name||snapshot.identity?.display_name)}</h3><p className="text-xs text-slate-300">{chosen?.code}{chosen?.account_name?" · "+chosen.account_name:""} · {time(snapshot.retrieved_at)}</p></div>
      <nav aria-label="Support views" className="flex flex-wrap gap-2">{groups.map(([k,name])=><button type="button" key={k} aria-pressed={active===k} onClick={()=>setActive(k)} className={"min-h-11 rounded-lg border px-3 text-xs font-semibold "+(active===k?"border-amber-400 bg-amber-400 text-slate-950":"border-slate-600 text-slate-100")}>{label(name)}</button>)}</nav>
+     {kind==="merchant"&&<p className="text-xs text-slate-300">{t("Seven-day review: older delivered ways are assumed settled for display only. Finance records and payment history are unchanged.","ပို့ဆောင်ပြီး ၇ ရက်အတွင်း စစ်ဆေးရန်။ ယခင်ပါဆယ်များကို ဖော်ပြချက်အတွက်သာ ငွေရှင်းပြီးဟု ယူဆထားပြီး ငွေစာရင်းမှတ်တမ်း မပြောင်းလဲပါ။")}</p>}
      {active==="overview"?<>
        <div className="grid grid-cols-2 gap-2">{Object.entries(snapshot.dashboard??{}).map(([key,num])=><div key={key} className={panel}><p className="text-xs text-slate-300">{label(metrics[key]||key)}</p><strong className="text-2xl tabular-nums">{value(num)}</strong></div>)}</div>
        {kind==="rider"&&snapshot.identity&&<dl className={panel}>{["worker_code","role","branch_code"].map(k=><div key={k} className="flex flex-wrap justify-between gap-1 text-sm"><dt className="text-slate-300">{k.replaceAll("_"," ")}</dt><dd>{value(snapshot.identity?.[k])}</dd></div>)}</dl>}
