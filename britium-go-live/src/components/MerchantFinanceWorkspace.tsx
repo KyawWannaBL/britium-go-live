@@ -235,24 +235,20 @@ export function MerchantPendingSettlement({ label, revision, openWay, onRefresh,
       {pending.loading && <p role="status">{label("Loading pending settlements…")}</p>}
       {pending.error && <p role="alert" className="merchant-error">{pending.error}</p>}
       {pending.data?.rows.length===0 && <p>{label("No pending parcels match this view.")}</p>}
-      {pending.data && pending.data.rows.length>0 && <div className="merchant-table-wrap" tabIndex={0} aria-label={label("Pending settlements")}>
-        <table className="merchant-table"><thead><tr>
-          <th scope="col"><input type="checkbox" className="h-4 w-4 accent-amber-500" aria-label={label("Select all parcels on this page")}
+      {pending.data && pending.data.rows.length>0 && <div className="merchant-finance-card-list" aria-label={label("Pending settlements")}>
+        <label className="merchant-record-card merchant-section-line"><input type="checkbox" className="h-4 w-4 accent-amber-500" aria-label={label("Select all parcels on this page")}
             checked={pageChecked} ref={input=>{if(input) input.indeterminate=selectedOnPage>0&&!pageChecked;}}
             disabled={composing||(!pageChecked&&selected.size+pageWays.length-selectedOnPage>selectionLimit)}
-            onChange={event=>toggleWays(pageWays,event.target.checked)}/></th>
-          {["Delivery Way ID","Recipient","Settlement status","Parcel net","Finance"].map(title=><th key={title} scope="col">{label(title)}</th>)}
-        </tr></thead>
-          <tbody>{pending.data.rows.map(row=><tr key={row.delivery_way_id}>
-            <td><input type="checkbox" className="h-4 w-4 accent-amber-500" aria-label={`${label("Select parcel")} ${row.delivery_way_id}`}
+            onChange={event=>toggleWays(pageWays,event.target.checked)}/>{label("Select all parcels on this page")}</label>
+        {pending.data.rows.map(row=><article key={row.delivery_way_id} className="merchant-record-card">
+          <div className="merchant-section-line"><input type="checkbox" className="h-4 w-4 accent-amber-500" aria-label={`${label("Select parcel")} ${row.delivery_way_id}`}
               checked={selected.has(row.delivery_way_id)} disabled={composing||(!selected.has(row.delivery_way_id)&&selected.size>=selectionLimit)}
-              onChange={event=>toggleWays([row.delivery_way_id], event.target.checked)}/></td>
-            <td><button type="button" className="merchant-link" onClick={()=>openWay(row.delivery_way_id)}>{row.delivery_way_id}</button></td>
-            <td>{row.recipient_name||"—"}{row.township&&<span className="merchant-subline">{row.township}</span>}</td>
-            <td><span className="merchant-settlement-state" data-state={row.settlement_state}>{label(displayReportStatus(row.settlement_state||"REVIEW_REQUIRED"))}</span>{row.batch_number&&<span className="merchant-subline">{row.batch_number}</span>}</td>
-            <td>{row.parcel_net==null?"—":statementMoney(row.parcel_net)}</td>
-            <td><button type="button" className="merchant-button" disabled={composing} onClick={()=>compose([row.delivery_way_id])}>{label("Message Finance")}</button></td>
-          </tr>)}</tbody></table>
+              onChange={event=>toggleWays([row.delivery_way_id], event.target.checked)}/>
+            <button type="button" className="merchant-link" onClick={()=>openWay(row.delivery_way_id)}>{row.delivery_way_id}</button>
+          </div>
+          <dl className="merchant-record-dl"><div><dt>{label("Recipient")}</dt><dd>{row.recipient_name||"—"}{row.township&&<span className="merchant-subline">{row.township}</span>}</dd></div><div><dt>{label("Settlement status")}</dt><dd><span className="merchant-settlement-state" data-state={row.settlement_state}>{label(displayReportStatus(row.settlement_state||"REVIEW_REQUIRED"))}</span>{row.batch_number&&<span className="merchant-subline">{row.batch_number}</span>}</dd></div><div><dt>{label("Parcel net")}</dt><dd>{row.parcel_net==null?"—":statementMoney(row.parcel_net)}</dd></div></dl>
+          <button type="button" className="merchant-button w-full" disabled={composing} onClick={()=>compose([row.delivery_way_id])}>{label("Message Finance")}</button>
+        </article>)}
       </div>}
       <PageButtons offset={offset} setOffset={setOffset} hasMore={!!pending.data?.has_more} busy={pending.loading} label={label} buttonClass="merchant-button"/>
     </section>
