@@ -32,6 +32,7 @@ import ParcelPhotoDownloadButton from "@/components/parcel/ParcelPhotoDownloadBu
 import { royalTariffDestinationKey } from "@/lib/royalTariffDestination";
 import { persistDataEntryDrafts } from "@/lib/persistDataEntryDrafts";
 import PickupPhotoPolicyControl from "@/components/PickupPhotoPolicyControl";
+import PickupBulkPhotoQueue from "@/components/PickupBulkPhotoQueue";
 import { CorporateDataEntryBinding } from "@/components/tariff/CorporateTariffPanel";
 import { scopeReadySequences } from "@/lib/waybillPublicationScope";
 import DeliveryAddressHistory from "@/components/DeliveryAddressHistory";
@@ -2396,7 +2397,7 @@ export default function DataEntryFinancialV2Page() {
       "be_v_data_entry_parcel_rows",
       "be_pickup_parcel_verifications",
     ];
-    const [tierResponse,proofResponses,registrationResponse,manifestResponse]=await Promise.all([
+    const [tierResponse,proofResponses,registrationResponse,manifestResponse,captureResponse]=await Promise.all([
       (supabase as any).rpc("be_data_entry_merchant_tier_access_v13",{p_merchant_id:pickup.merchant_id}),
       Promise.all(proofSources.map(async (source)=>({
         source,
@@ -2408,10 +2409,12 @@ export default function DataEntryFinancialV2Page() {
       }))),
       (supabase as any).rpc("be_data_entry_registration_state_v1",{p_pickup_id:pickup.pickup_id}),
       supabase.rpc("be_merchant_portal_manifest",{p_pickup_id:pickup.pickup_id}),
+      (supabase as any).rpc("be_pickup_photo_queue_v1",{p_pickup_id:pickup.pickup_id,p_action:"LIST",p_payload:{}}),
     ]);
     if(registrationResponse.error||registrationResponse.data?.ok===false)throw new Error(registrationResponse.error?.message||registrationResponse.data?.message||"Unable to verify registration publication status. Refresh the pickup.");
     const registrationStates=Array.isArray(registrationResponse.data?.rows)?registrationResponse.data.rows:[];
     const merchantManifest=Array.isArray(manifestResponse.data)?manifestResponse.data:[];
+    const reservedCaptures=new Map<number,any>((Array.isArray(captureResponse.data?.rows)?captureResponse.data.rows:[]).map((entry:any)=>[positiveInt(entry.parcel_sequence),entry]));
     if(manifestResponse.error&&manifestResponse.error.code!=="PGRST202"){
       console.warn("Merchant shipment details could not be loaded.",manifestResponse.error.message);
     }
@@ -2495,6 +2498,12 @@ export default function DataEntryFinancialV2Page() {
         }
       }
       const row=parcelRowFromProof(pickup,nextTierAccess,proof,sequence);
+      const capture=reservedCaptures.get(sequence);
+      if(capture&&!registration&&!saved){
+        row.delivery_way_id=capture.delivery_way_id;
+        row.sourceMerchantCode=capture.original_merchant||row.sourceMerchantCode;
+        if(capture.state!=="UPLOADED") row.message=[row.message,"Reserved Way ID — finish upload or duplicate review before registration."].filter(Boolean).join(" ");
+      }
       if(saved){
         const evidence=evidenceBySequence.get(sequence);
         row.evidenceWeightKg=evidence?.actual_weight_kg??evidence?.parcel_weight_kg??evidence?.weight_kg??row.weight_kg;
@@ -4857,6 +4866,7 @@ export default function DataEntryFinancialV2Page() {
               disabled={!selectedPickup||!activeWorkspace||gridSwitchBusy}
               className="inline-flex items-center gap-2 rounded-lg bg-cyan-400 px-4 py-2.5 text-[11px] font-black text-[#04111e] disabled:opacity-50"><Plus size={14}/>ADD PARCEL</button>
           </div>
+          {selectedPickup&&!bulkUploadSelected&&<details className="rounded-lg border border-[#31506a] p-2"><summary className="cursor-pointer font-bold text-cyan-200">Bulk pickup photographs &amp; duplicate requests</summary><PickupBulkPhotoQueue key={selectedPickup.pickup_id} pickupId={selectedPickup.pickup_id} onChanged={()=>setEvidenceReloadToken(token=>token+1)}/></details>}
           <div className="be-workflow-actions be-entry-processing" aria-label="Calculate, save and generate waybills">
             <button type="button" data-address-action onClick={()=>void calculateAll()} disabled={!rows.length || bulkCalculating || bulkSaving || waybillBusy} className="inline-flex items-center gap-2 rounded-lg border border-[#34d399]/40 bg-[#0d3b32] px-4 py-2.5 text-[11px] font-black text-[#68e8bd] disabled:opacity-50">{bulkCalculating?<Loader2 size={14} className="animate-spin"/>:<Calculator size={14}/>}CALCULATE ALL</button>
             <button type="button" data-address-action onClick={()=>void saveAll()} disabled={!rows.length || bulkSaving || bulkCalculating || waybillBusy} className="inline-flex items-center gap-2 rounded-lg border border-emerald-300/50 bg-emerald-600 px-4 py-2.5 text-[11px] font-black text-white disabled:opacity-50">{bulkSaving?<Loader2 size={14} className="animate-spin"/>:<Save size={14}/>}SAVE ALL</button>
