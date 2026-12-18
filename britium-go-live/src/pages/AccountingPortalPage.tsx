@@ -96,7 +96,7 @@ function appendLedgerSheets(wb: XLSX.WorkBook, rows: Row[], from: string, to: st
     String(a.journal_number).localeCompare(String(b.journal_number)) ||
     Number(a.sequence_no) - Number(b.sequence_no));
   const balances = new Map<string, Row>();
-  const detail = ordered.map(row => {
+  const detail: Row[] = ordered.map(row => {
     const code = String(row.account_code);
     const debit = Number(row.debit_amount), credit = Number(row.credit_amount);
     if (!Number.isFinite(debit) || !Number.isFinite(credit)) throw new Error("Invalid journal amount; export stopped.");
@@ -106,15 +106,34 @@ function appendLedgerSheets(wb: XLSX.WorkBook, rows: Row[], from: string, to: st
     return { ...row, debit_amount: debit, credit_amount: credit, period_running_movement: group.movement };
   });
   const accounts = [...balances.values()];
+  const journals = new Map<string, { journal_number: string; accounting_date: string; accounts: Set<string>; debit: number; credit: number }>();
+  for (const row of detail) {
+    const key = String(row.journal_id || row.journal_number);
+    const journal = journals.get(key) || { journal_number: String(row.journal_number), accounting_date: String(row.accounting_date), accounts: new Set<string>(), debit: 0, credit: 0 };
+    journal.accounts.add(String(row.account_code));
+    journal.debit += Number(row.debit_amount);
+    journal.credit += Number(row.credit_amount);
+    journals.set(key, journal);
+  }
+  const journalControls = [...journals.values()].map(j => ({
+    journal_number: j.journal_number, accounting_date: j.accounting_date, distinct_accounts: j.accounts.size,
+    debit: j.debit, credit: j.credit, difference: j.debit - j.credit,
+    review: filter ? "Filtered lines only — journal not assessed" :
+      Math.abs(j.debit-j.credit) > 0.005 ? "UNBALANCED" :
+      j.accounts.size === 1 ? "REVIEW: SAME ACCOUNT OFFSET" : "Balanced, multiple accounts",
+  }));
   const debit = accounts.reduce((a,r) => a + r.debit, 0), credit = accounts.reduce((a,r) => a + r.credit, 0);
   const cover = XLSX.utils.aoa_to_sheet([
     ["Posted General Ledger", "MMK"], ["Accounting date from", from], ["Accounting date to", to],
     ["Filter", filter || "All accounts"], ["Posted lines", detail.length], ["Debit", debit], ["Credit", credit], ["Difference", debit-credit],
     ["Scope", "Account movements only; opening balances not included. Signed movement = debit minus credit."],
     ["Note", filter ? "Filtered detail does not necessarily balance." : "Balanced entries do not certify complete operational reconciliation."],
+    ["Same-account journal review", filter ? "Not assessed for filtered rows" : journalControls.filter(j => j.review === "REVIEW: SAME ACCOUNT OFFSET").length],
+    ["Accounting control", "Same-account offsets have no net effect; counter-account classification must be reviewed."],
   ]);
   XLSX.utils.book_append_sheet(wb, cover, "Ledger Control");
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(accounts), "Account Movement");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(journalControls), "Journal Controls");
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detail.length ? detail : [], {header: ["accounting_date","journal_number","sequence_no","account_code","account_name","debit_amount","credit_amount","period_running_movement"]}), "General Ledger");
 }
 const evidenceReports = [
