@@ -43,8 +43,117 @@ const dangerButton =
 
 const money = (value: unknown) =>
   Number.isFinite(Number(value)) ? `${Number(value).toLocaleString("en-US", { maximumFractionDigits: 2 })} MMK` : "—";
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Yangon", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(new Date());
+  const part = (type: string) => parts.find(p => p.type === type)?.value || "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+};
+
 const monthStart = () => `${today().slice(0, 8)}01`;
+
+const dateOffset = (date: string, days: number) => {
+  const value = new Date(date + "T00:00:00Z");
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+};
+function reportMonth(month: string) {
+  if (!/^\d{4}-\d{2}$/.test(month) || month > today().slice(0, 7)) return null;
+  const [year, number] = month.split("-").map(Number);
+  if (number < 1 || number > 12) return null;
+  const last = new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10);
+  return { from: month + "-01", to: last < today() ? last : today() };
+}
+function validPeriod(from: string, to: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)
+      || from > to || to > today() || dateOffset(from, 0) !== from || dateOffset(to, 0) !== to) {
+    throw new Error("Choose a valid date range ending no later than today (Myanmar time).");
+  }
+}
+async function loadCompleteLedger(from: string, to: string, account = "", search = ""): Promise<Row[]> {
+  validPeriod(from, to);
+  // The existing RPC caps each response at 5,000 lines. Never export a silently truncated period.
+  const limit = 5000;
+  const { data, error } = await (supabase as any).rpc("be_accounting_general_ledger_v1", {
+    p_from: from, p_to: to, p_account_code: account.trim() || null,
+    p_search: search.trim() || null, p_limit: limit,
+  });
+  if (error) throw error;
+  if (!data?.ok || !Array.isArray(data.rows)) throw new Error(data?.code || "Ledger response unavailable.");
+  if (data.rows.length < limit) return data.rows;
+  if (from === to) throw new Error("Ledger reaches 5,000 lines in a single day. Narrow the account filter or ask Finance support; no incomplete export was made.");
+  const days = Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
+  const mid = dateOffset(from, Math.floor(days / 2));
+  const earlier = await loadCompleteLedger(from, mid, account, search);
+  const later = await loadCompleteLedger(dateOffset(mid, 1), to, account, search);
+  return [...later, ...earlier];
+}
+function appendLedgerSheets(wb: XLSX.WorkBook, rows: Row[], from: string, to: string, filter = "") {
+  const ordered = [...rows].sort((a,b) =>
+    String(a.account_code).localeCompare(String(b.account_code)) ||
+    String(a.accounting_date).localeCompare(String(b.accounting_date)) ||
+    String(a.journal_number).localeCompare(String(b.journal_number)) ||
+    Number(a.sequence_no) - Number(b.sequence_no));
+  const balances = new Map<string, Row>();
+  const detail: Row[] = ordered.map(row => {
+    const code = String(row.account_code);
+    const debit = Number(row.debit_amount), credit = Number(row.credit_amount);
+    if (!Number.isFinite(debit) || !Number.isFinite(credit)) throw new Error("Invalid journal amount; export stopped.");
+    const group = balances.get(code) || { account_code: code, account_name: row.account_name, account_type: row.account_type, debit: 0, credit: 0, movement: 0 };
+    group.debit += debit; group.credit += credit; group.movement = group.debit - group.credit;
+    balances.set(code, group);
+    return { ...row, debit_amount: debit, credit_amount: credit, period_running_movement: group.movement };
+  });
+  const accounts = [...balances.values()];
+  const journals = new Map<string, { journal_number: string; accounting_date: string; accounts: Set<string>; debit: number; credit: number }>();
+  for (const row of detail) {
+    const key = String(row.journal_id || row.journal_number);
+    const journal = journals.get(key) || { journal_number: String(row.journal_number), accounting_date: String(row.accounting_date), accounts: new Set<string>(), debit: 0, credit: 0 };
+    journal.accounts.add(String(row.account_code));
+    journal.debit += Number(row.debit_amount);
+    journal.credit += Number(row.credit_amount);
+    journals.set(key, journal);
+  }
+  const journalControls = [...journals.values()].map(j => ({
+    journal_number: j.journal_number, accounting_date: j.accounting_date, distinct_accounts: j.accounts.size,
+    debit: j.debit, credit: j.credit, difference: j.debit - j.credit,
+    review: filter ? "Filtered lines only — journal not assessed" :
+      Math.abs(j.debit-j.credit) > 0.005 ? "UNBALANCED" :
+      j.accounts.size === 1 ? "REVIEW: SAME ACCOUNT OFFSET" : "Balanced, multiple accounts",
+  }));
+  const debit = accounts.reduce((a,r) => a + r.debit, 0), credit = accounts.reduce((a,r) => a + r.credit, 0);
+  const cover = XLSX.utils.aoa_to_sheet([
+    ["Posted General Ledger", "MMK"], ["Accounting date from", from], ["Accounting date to", to],
+    ["Filter", filter || "All accounts"], ["Posted lines", detail.length], ["Debit", debit], ["Credit", credit], ["Difference", debit-credit],
+    ["Scope", "Account movements only; opening balances not included. Signed movement = debit minus credit."],
+    ["Note", filter ? "Filtered detail does not necessarily balance." : "Balanced entries do not certify complete operational reconciliation."],
+    ["Same-account journal review", filter ? "Not assessed for filtered rows" : journalControls.filter(j => j.review === "REVIEW: SAME ACCOUNT OFFSET").length],
+    ["Accounting control", "Same-account offsets have no net effect; counter-account classification must be reviewed."],
+  ]);
+  XLSX.utils.book_append_sheet(wb, cover, "Ledger Control");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(accounts), "Account Movement");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(journalControls), "Journal Controls");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detail.length ? detail : [], {header: ["accounting_date","journal_number","sequence_no","account_code","account_name","debit_amount","credit_amount","period_running_movement"]}), "General Ledger");
+}
+const evidenceReports = [
+  { id: "parcel-finance", label: "Registered ways & finance evidence", basis: "Registration timestamp; projected and posted revenue remain separate." },
+  { id: "provider", label: "Third-party & branch handover evidence", basis: "Physical handover date; not proof of delivery or payment." },
+  { id: "cod", label: "COD remittance & settlement evidence", basis: "Latest recorded settlement/remittance/delivery activity date; not merchant payout evidence." },
+  { id: "merchant-batches", label: "Merchant settlement batches & outstanding", basis: "Batch creation date; status and outstanding amount are current recorded values." },
+  { id: "merchant-payments", label: "Confirmed merchant payments", basis: "Payment confirmation date; confirmed/posted system payments only." },
+  { id: "adjustments", label: "Settlement adjustments", basis: "Adjustment creation date." },
+  { id: "branch", label: "Branch ledger profit and loss", basis: "Posted accounting date." },
+  { id: "trial-balance", label: "Trial balance as of selected end", basis: "Cumulative posted amounts through end date, not only period movements." },
+  { id: "delivery-attempts", label: "Delivery attempt evidence", basis: "Recorded attempt event timestamp; not automatically a completed drop-off." },
+  { id: "returns", label: "Return-to-origin evidence", basis: "RTO timestamp." },
+  { id: "commission", label: "Workforce commission", basis: "Work date; ready/pending/approved/paid statuses." },
+  { id: "rto-fees", label: "Merchant RTO fees", basis: "Batch creation date; includes recorded fee-policy information." },
+  { id: "warehouse", label: "Warehouse custody", basis: "Warehouse activity timestamp." },
+  { id: "dispatch", label: "Dispatch evidence", basis: "Dispatch activity timestamp." },
+  { id: "operations", label: "Daily pickup request registration", basis: "Pickup request creation date, not physical pickup date." },
+] as const;
+
 
 function statusClass(status: unknown) {
   const s = String(status || "").toUpperCase();
@@ -962,21 +1071,29 @@ function GeneralLedger({ setMessage }: { setMessage: (value: string) => void }) 
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState({ from: monthStart(), to: today(), account: "", search: "" });
+  const [loaded, setLoaded] = useState<typeof filters | null>(null);
+  const current = loaded && JSON.stringify(loaded) === JSON.stringify(filters);
+  const [exporting, setExporting] = useState(false);
+  async function exportLedger() {
+    if (!current || loading || !loaded) return;
+    setExporting(true);
+    try {
+      const wb = XLSX.utils.book_new();
+      appendLedgerSheets(wb, rows, loaded.from, loaded.to, [loaded.account, loaded.search].filter(Boolean).join(" / "));
+      XLSX.writeFile(wb, `Britium_General_Ledger_${loaded.from}_to_${loaded.to}.xlsx`);
+    } catch (error: any) { setMessage(error?.message || "Ledger export failed."); }
+    finally { setExporting(false); }
+  }
 
   async function load() {
     setLoading(true);
     setMessage("");
     try {
-      const { data, error } = await (supabase as any).rpc("be_accounting_general_ledger_v1", {
-        p_from: filters.from || null,
-        p_to: filters.to || null,
-        p_account_code: filters.account.trim() || null,
-        p_search: filters.search.trim() || null,
-        p_limit: 2000,
-      });
-      if (error) throw error;
-      if (!data?.ok) throw new Error(data?.code || "Unable to load General Ledger.");
-      setRows(Array.isArray(data.rows) ? data.rows : []);
+      setLoaded(null);
+      setRows([]);
+      const result = await loadCompleteLedger(filters.from, filters.to, filters.account, filters.search);
+      setRows(result);
+      setLoaded({ ...filters });
     } catch (error: any) {
       setMessage(error?.message || "Unable to load General Ledger.");
     } finally {
@@ -991,12 +1108,19 @@ function GeneralLedger({ setMessage }: { setMessage: (value: string) => void }) 
   return (
     <section className={cardClass}>
       <div className="mb-4 flex items-center gap-2"><BookOpen size={20} className="text-[#68e8bd]" /><h2 className="font-black">General Ledger</h2></div>
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <Field label="Month"><input type="month" className={inputClass} max={today().slice(0, 7)}
+          value={filters.from.slice(0, 7)} disabled={loading}
+          onChange={e => { const period = reportMonth(e.target.value); if (period) setFilters({ ...filters, ...period }); }} /></Field>
+        <button className={primaryButton} disabled={!current || loading || exporting} onClick={() => void exportLedger()}><Download size={15} />Export General Ledger</button>
+        {current ? <span className="text-xs text-[#82a5bb]">{rows.length.toLocaleString()} posted lines · {loaded?.from} to {loaded?.to}</span> : null}
+      </div>
       <div className="mb-4 grid gap-3 md:grid-cols-5">
         <Field label="Date From"><input type="date" className={inputClass} value={filters.from} onChange={(e) => setFilters({ ...filters, from: e.target.value })} /></Field>
         <Field label="Date To"><input type="date" className={inputClass} value={filters.to} onChange={(e) => setFilters({ ...filters, to: e.target.value })} /></Field>
         <Field label="Account Code"><input className={inputClass} value={filters.account} onChange={(e) => setFilters({ ...filters, account: e.target.value })} placeholder="e.g. 4000" /></Field>
         <Field label="Journal / Reference"><input className={inputClass} value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} /></Field>
-        <div className="flex items-end"><button className={buttonClass} onClick={() => void load()}><RefreshCw size={15} />Apply Filters</button></div>
+        <div className="flex items-end"><button className={buttonClass} disabled={loading} onClick={() => void load()}><RefreshCw size={15} />Apply Filters</button></div>
       </div>
       {loading ? <div className="p-10 text-center text-[#82a5bb]"><Loader2 className="mr-2 inline animate-spin" size={18} />Loading ledger…</div> : (
         <div className="overflow-auto rounded-xl border border-[#183b58]">
@@ -1024,17 +1148,56 @@ function FinancialReports({ setMessage, authority }: { setMessage: (value: strin
   const [loading, setLoading] = useState(true);
   const [report, setReport] = useState<any>(null);
   const [audit, setAudit] = useState<any>(null);
+  const [ledger, setLedger] = useState<Row[] | null>(null);
+  const [loadedPeriod, setLoadedPeriod] = useState<{from: string; to: string} | null>(null);
+  const [evidence, setEvidence] = useState<string>("parcel-finance");
+  const [evidenceLoading, setEvidenceLoading] = useState(false);
+  const [merchant, setMerchant] = useState("");
+  const current = loadedPeriod?.from === from && loadedPeriod?.to === to;
+
+  async function exportEvidence() {
+    setEvidenceLoading(true);
+    setMessage("");
+    try {
+      validPeriod(from, to);
+      const selected = evidenceReports.find(r => r.id === evidence);
+      if (!selected) throw new Error("Unknown report.");
+      const { data, error } = await (supabase as any).rpc("be_birds_eye_finance_report_v1", {
+        p_report: evidence, p_from: from, p_to: to, p_way: null,
+      });
+      if (error) throw error;
+      if (!data?.ok || !Array.isArray(data.rows)) throw new Error("Report unavailable.");
+      const merchantFilter = merchant.trim().toUpperCase();
+      const rows = merchantFilter ? data.rows.filter((r: Row) => String(r.merchant_id || r.merchant_name || "").toUpperCase() === merchantFilter ||
+        String(r.merchant_name || "").toUpperCase() === merchantFilter) : data.rows;
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+        [selected.label], ["From", from], ["To", to], ["Date basis", selected.basis],
+        ["Merchant filter", merchantFilter || "All"], ["Rows", rows.length],
+        ["Evidence scope", "System records only. External Finance, provider and branch workbooks must be reconciled independently. Not authorization to pay."],
+      ]), "Report Control");
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), "Evidence");
+      XLSX.writeFile(wb, `Britium_${evidence}_${from}_to_${to}.xlsx`);
+      setMessage(`Report exported: ${rows.length} evidence rows.`);
+    } catch (error: any) { setMessage(error?.message || "Evidence report export failed."); }
+    finally { setEvidenceLoading(false); }
+  }
 
   async function load() {
     setLoading(true);
     setMessage("");
     try {
+      validPeriod(from, to);
+      setLoadedPeriod(null);
+      setReport(null); setAudit(null); setLedger(null);
       const { data, error } = await (supabase as any).rpc("be_accounting_periodic_report_v2", {
         p_from: from,
         p_to: to,
       });
       if (error) throw error;
       if (!data?.ok) throw new Error(data?.code || "Periodical Finance report unavailable.");
+      const completeLedger = await loadCompleteLedger(from, to);
+      setLedger(completeLedger);
       setReport(data);
 
       if (authority?.can_audit) {
@@ -1044,9 +1207,11 @@ function FinancialReports({ setMessage, authority }: { setMessage: (value: strin
           p_limit: 1000,
         });
         if (!auditRes.error && auditRes.data?.ok) setAudit(auditRes.data);
+        else setMessage("Audit evidence unavailable; report pack will explicitly mark it unavailable.");
       } else {
         setAudit(null);
       }
+      setLoadedPeriod({ from, to });
     } catch (error: any) {
       setMessage(error?.message || "Unable to load periodical Finance reports.");
     } finally {
@@ -1066,7 +1231,7 @@ function FinancialReports({ setMessage, authority }: { setMessage: (value: strin
   );
 
   function downloadReportWorkbook() {
-    if (!report) return;
+    if (!report || !current || !ledger || loading) return;
     const wb = XLSX.utils.book_new();
     const add = (name: string, rows: any[]) => {
       const ws = XLSX.utils.json_to_sheet(Array.isArray(rows) ? rows : []);
@@ -1079,13 +1244,18 @@ function FinancialReports({ setMessage, authority }: { setMessage: (value: strin
     add("Payment Channels", report.payment_channels?.rows || []);
     add("COD Settlement", report.cod_settlement?.rows || []);
     add("Journal Register", report.journal_register?.rows || []);
-    add("Audit Trail", audit?.audit_chain || []);
-    add("Fraud Flags", audit?.fraud_flags || []);
+    if (audit) {
+      add("Audit Trail", audit.audit_chain || []);
+      add("Fraud Flags", audit.fraud_flags || []);
+    }
+    appendLedgerSheets(wb, ledger, from, to);
 
     const summary = XLSX.utils.aoa_to_sheet([
       ["Britium Express Periodical Finance & Settlement Report"],
       ["Period From", from],
       ["Period To", to],
+      ["Audit evidence", audit ? "Loaded (RPC limit 1000; may be bounded)" : "Unavailable or not authorized"],
+      ["Ledger scope", "Posted accounting-date movement only; no historical opening balances"],
       [],
       ["Metric","Amount / Count"],
       ["Revenue", report.profit_and_loss?.revenue || 0],
@@ -1112,16 +1282,32 @@ function FinancialReports({ setMessage, authority }: { setMessage: (value: strin
             <div className="flex items-center gap-2"><BarChart3 size={20} className="text-[#68e8bd]" /><h2 className="font-black">Periodical Finance & Settlement Reporting</h2></div>
             <div className="mt-1 text-xs text-[#789ab1]">P&L · Cash Flow · Balance Sheet · COD Settlement · Payment Channels · AR/AP · Journal Register · Audit/Fraud Exceptions</div>
           </div>
+          <Field label="Month"><input type="month" className={inputClass} max={today().slice(0, 7)} value={from.slice(0, 7)}
+            onChange={e => { const period = reportMonth(e.target.value); if (period) { setFrom(period.from); setTo(period.to); } }} /></Field>
           <Field label="Date From"><input type="date" className={inputClass} value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
           <Field label="Date To"><input type="date" className={inputClass} value={to} onChange={(e) => setTo(e.target.value)} /></Field>
-          <button onClick={() => void load()} className={buttonClass}><RefreshCw size={15} />Generate</button>
-          <button disabled={!report} onClick={downloadReportWorkbook} className={primaryButton}><Download size={15} />Export Report Pack</button>
+          <button onClick={() => void load()} disabled={loading} className={buttonClass}><RefreshCw size={15} />Generate</button>
+          <button disabled={!report || !ledger || !current || loading} onClick={downloadReportWorkbook} className={primaryButton}><Download size={15} />Export Report Pack + GL</button>
         </div>
       </section>
 
+      <section className={cardClass}>
+        <h2 className="font-black">Operational & settlement evidence exports</h2>
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          <Field label="Report"><select className={inputClass} value={evidence} onChange={e => {setEvidence(e.target.value); setMerchant("");}}>
+            {evidenceReports.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
+          </select></Field>
+          {["parcel-finance", "merchant-batches", "merchant-payments", "adjustments", "rto-fees"].includes(evidence) ?
+            <Field label="Merchant code or exact name (optional)"><input className={inputClass} value={merchant} onChange={e => setMerchant(e.target.value)} /></Field> : null}
+          <button className={primaryButton} disabled={evidenceLoading} onClick={() => void exportEvidence()}>
+            {evidenceLoading ? <Loader2 size={15} className="animate-spin"/> : <Download size={15}/>}Export Evidence
+          </button>
+        </div>
+        <p className="mt-2 text-xs text-[#82a5bb]">{evidenceReports.find(r => r.id === evidence)?.basis} External payment and delivery evidence must be verified separately.</p>
+      </section>
       {loading ? <section className={cardClass}><div className="p-10 text-center text-[#82a5bb]"><Loader2 className="mr-2 inline animate-spin" size={18} />Generating periodical report pack…</div></section> : null}
 
-      {!loading && report ? (
+      {!loading && report && current ? (
         <>
           <section className={cardClass}>
             <h3 className="mb-3 font-black">Executive Financial Summary</h3>
@@ -1229,3 +1415,4 @@ function FinancialReports({ setMessage, authority }: { setMessage: (value: strin
     </div>
   );
 }
+
