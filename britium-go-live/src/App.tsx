@@ -1,3 +1,4 @@
+import UatPractice from "./UatPractice";
 import BranchDepartmentRoute from '@/components/branch/BranchDepartmentRoute';
 import { lazy, Suspense, type ReactNode } from "react";
 import { HashRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
@@ -230,6 +231,7 @@ function AuthLayout() {
 
   return (
     <AppShell>
+      <UatPractice key={session.user.id} role={normalizeRole(profile.role)} />
       <Suspense fallback={<PageLoader />}>
         <Outlet />
       </Suspense>

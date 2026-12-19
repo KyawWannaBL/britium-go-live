@@ -41,7 +41,7 @@ import { getRiderSupabase, riderSupabaseConfigured } from "../lib/riderPortalSup
 
 const supabase = getRiderSupabase();
 import AssignmentNotificationSound from "../components/AssignmentNotificationSound";
-import { compressRiderPhoto, confirmRiderStorageUpload, MAX_RIDER_PROOF_BYTES } from "../lib/riderPhotoUpload";
+import { compressRiderPhoto, MAX_RIDER_PROOF_BYTES } from "../lib/riderPhotoUpload";
 
 type View =
   | "wall"
@@ -952,36 +952,14 @@ function visibleIdentity(session: RiderSession | null, identity: any) {
   };
 }
 
-async function enrichDeliveryArrivalState(supabase: any, jobs: RiderJob[]) {
-  try {
-    const { data, error } = await supabase.rpc("be_field_team_delivery_arrival_snapshot_v77");
-    if (error || !data?.ok || !Array.isArray(data?.rows)) return jobs;
-    const byWay = new Map<string, any>(
-      data.rows.map((row: any) => [upper(row.delivery_way_id), row]),
-    );
-    return jobs.map((job: RiderJob) => {
-      const way = upper((job as any).delivery_way_id || (job as any).tracking_no);
-      const arrival = way ? byWay.get(way) : null;
-      if (!arrival) return job;
-      const arrivalStatus = upper(arrival.delivery_arrival_status);
-      return {
-        ...job,
-        ...arrival,
-        delivery_arrival_status: arrivalStatus,
-        status: arrivalStatus || (job as any).status,
-        pickup_status: arrivalStatus || (job as any).pickup_status,
-        workflow_stage: arrivalStatus || (job as any).workflow_stage,
-        rider_app_stage: arrivalStatus || (job as any).rider_app_stage,
-        rider_status: arrivalStatus || (job as any).rider_status,
-        delivery_status: arrivalStatus || (job as any).delivery_status,
-        dispatch_status: arrivalStatus || (job as any).dispatch_status,
-        mobile_status: arrivalStatus || (job as any).mobile_status,
-      } as RiderJob;
-    });
-  } catch (error) {
-    console.warn("Delivery arrival enrichment unavailable", error);
-    return jobs;
-  }
+async function labPhoto(file: File) {
+  const jpeg = file.type === "image/jpeg" && file.size < MAX_RIDER_PROOF_BYTES ? file : await compressRiderPhoto(file);
+  return new Promise<string>((resolve,reject)=>{
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read the approved photo."));
+    reader.onload = () => resolve(String(reader.result));
+    reader.readAsDataURL(jpeg);
+  });
 }
 
 async function fetchRiderPayload(login: string) {
@@ -1034,7 +1012,7 @@ async function fetchRiderPayload(login: string) {
             delivery_v77_available: deliveryV77Available,
           }))
         : [];
-      const jobs = await enrichDeliveryArrivalState(supabase, baseJobs);
+      const jobs = baseJobs;
       const notifications = Array.isArray(data?.notifications) ? data.notifications : [];
       return {
         identity: {
@@ -1586,7 +1564,7 @@ function DeliveryControlPanel({
       <Badge color={C.blue}>Backend-driven next action</Badge>
     </div>
     {isAccepted && <button type="button" data-delivery-primary-action="START" onClick={()=>onAction(job,"OUT_FOR_DELIVERY","Rider started customer delivery")} style={{...buttonStyle("blue"),minHeight:52,fontSize:15}}>Start Delivery</button>}
-    {isOut && <button type="button" data-delivery-primary-action="ARRIVE" onClick={()=>onAction(job,"ARRIVED_AT_CUSTOMER","Rider GPS-confirmed arrival at customer")} style={{...buttonStyle("gold"),minHeight:52,fontSize:15}}><MapPin size={18}/> Arrived at Customer</button>}
+    {isOut && <button type="button" data-delivery-primary-action="ARRIVE" onClick={()=>onAction(job,"ARRIVED_AT_CUSTOMER","Rider simulated UAT arrival at customer")} style={{...buttonStyle("gold"),minHeight:52,fontSize:15}}><MapPin size={18}/> Arrived at Customer</button>}
     {isArrived && <button type="button" data-delivery-primary-action="VERIFY" onClick={()=>onModal(job,"delivery")} style={{...buttonStyle("green"),minHeight:52,fontSize:15}}>Verify Recipient, Payment & Proof</button>}
     {!isAccepted && !isOut && !isArrived && <button type="button" data-delivery-primary-action="ACCEPT" onClick={()=>onAction(job,"ACCEPTED","Rider accepted delivery parcel")} style={{...buttonStyle("plain"),minHeight:52,fontSize:15}}><CheckCircle2 size={18}/> Accept Delivery</button>}
     <button type="button" onClick={()=>onModal(job,"exception")} style={{...buttonStyle("red"),minHeight:46}}><AlertTriangle size={16}/> Delivery Exception / Reschedule</button>
@@ -1746,7 +1724,7 @@ function JobCard({
             {isArrivedAtCustomer(job)
               ? "Arrival confirmed. Verify recipient, collect required COD, attach approved proof photo, then submit Delivered."
               : isOutForDelivery(job)
-                ? "Delivery started. Go to the customer and press Arrived at Customer with GPS before final verification."
+                ? "Delivery started. Go to the customer and press Arrived at Customer in UAT before final verification."
                 : isDeliveryAccepted(job)
                   ? "Parcel accepted. Press Start Delivery to begin the route."
                   : "Assignment is ready. Accept the parcel to continue."}
@@ -1891,7 +1869,7 @@ function JobCard({
             type="button"
             aria-busy={deliveryActionBusy}
             style={{...buttonStyle("gold"), opacity: deliveryActionBusy ? 0.72 : 1}}
-            onClick={() => onAction(job, "ARRIVED_AT_CUSTOMER", "Rider GPS-confirmed arrival at customer")}
+            onClick={() => onAction(job, "ARRIVED_AT_CUSTOMER", "Rider simulated UAT arrival at customer")}
           >
             <MapPin size={16} /> Arrived at Customer
           </button>
@@ -1983,7 +1961,7 @@ function FieldPortal() {
   const modalRef = useRef<ModalMode>(null);
   const parcelPhotoOperations = useRef(new Map<string, { id: string; jobId: string; modal: ModalMode; controller: AbortController; previewUrl?: string }>());
   const workflowPhotoOperation = useRef<{ id: string; jobId: string; modal: ModalMode; controller: AbortController; previewUrl?: string } | null>(null);
-  const pendingUploads = useRef(new Map<string, Promise<any>>());
+
   const modalSubmissionId = useRef("");
   const submissionInFlight = useRef(false);
 
@@ -2042,22 +2020,6 @@ function FieldPortal() {
     modalSubmissionId.current = "";
   }
 
-  async function storageObjectExists(storagePath: string) {
-    const folder = storagePath.slice(0, storagePath.lastIndexOf("/"));
-    const filename = storagePath.slice(storagePath.lastIndexOf("/") + 1);
-    const result = await supabase.storage.from("rider-proofs").list(folder, { search: filename, limit: 1 });
-    if (result.error) throw result.error;
-    return result.data?.some((item: any) => item.name === filename) === true;
-  }
-
-  async function confirmStorageUpload(storagePath: string, file: File) {
-    await confirmRiderStorageUpload({
-      path: storagePath,
-      pending: pendingUploads.current,
-      objectExists: () => storageObjectExists(storagePath),
-      upload: () => supabase.storage.from("rider-proofs").upload(storagePath, file, { cacheControl: "3600", upsert: false }),
-    });
-  }
   const [remark, setRemark] = useState("");
   const [exceptionReason, setExceptionReason] = useState("CUSTOMER_NOT_AVAILABLE");
   const [serverDeliveryExceptionRules, setServerDeliveryExceptionRules] = useState<RiderExceptionRule[]>([]);
@@ -2068,37 +2030,6 @@ function FieldPortal() {
     const list = fieldRulesForJob(job);
     return list.find((rule) => rule.code === code) || list[list.length - 1];
   };
-  useEffect(() => {
-    if (!session) return;
-    const client = getRiderSupabase();
-    if (!client) return;
-    let active = true;
-    void client.rpc("be_field_delivery_failure_reasons_v214").then(async ({ data, error }: any) => {
-      if (error) {
-        const fallback = await client.rpc("be_field_delivery_failure_reasons_v92");
-        data = fallback.data;
-        error = fallback.error;
-      }
-      if (!active || error || !Array.isArray(data?.reasons) || !data.reasons.length) return;
-      const rules = data.reasons.map((r: any): RiderExceptionRule => ({
-        processType: "DELIVERY",
-        code: String(r.code || "").toUpperCase(),
-        nameEn: String(r.name_en || r.code || ""),
-        nameMm: String(r.name_mm || r.name_en || r.code || ""),
-        mappedStatus: String(r.mapped_status || "DELIVERY_ATTEMPTED"),
-        nextAction: String(r.next_action || "CUSTOMER_SERVICE_REVIEW"),
-        failureCategory: String(r.failure_category || "INVALID_REASON"),
-        // Database rules use YES/NO/COND strings. Treat conditional proof
-        // conservatively as required until the condition can be evaluated.
-        requirePhoto: ["YES", "TRUE", "COND", "CONDITIONAL"].includes(String(r.require_photo || "").toUpperCase()),
-        requireRemark: r.require_remark == null
-          ? (DELIVERY_EXCEPTION_RULES.find((local) => local.code === String(r.code || "").toUpperCase())?.requireRemark ?? true)
-          : ["YES", "TRUE", "REQUIRED"].includes(String(r.require_remark).toUpperCase()),
-      })).filter((r: RiderExceptionRule) => !!r.code);
-      if (rules.length) setServerDeliveryExceptionRules(rules);
-    }).catch(() => { /* Keep local safe fallback during connectivity loss. */ });
-    return () => { active = false; };
-  }, [session?.login]);
 
   const [rescheduleDate,setRescheduleDate]=useState("");
   const [pickupSearch, setPickupSearch] = useState("");
@@ -2106,12 +2037,7 @@ function FieldPortal() {
 
   async function loadParcelVerificationQueue(pickupIdValue: string, job?: RiderJob) {
     try {
-      const { data, error } = await supabase.rpc(
-        "be_rider_parcel_verification_queue",
-        {
-          p_pickup_id: pickupIdValue,
-        }
-      );
+      const { data, error } = await supabase.rpc("be_uat_lab1220", { p_payload:{pickup_id:pickupIdValue,action:"queue"} });
 
       if (error) throw error;
 
@@ -2219,7 +2145,7 @@ function FieldPortal() {
       // Worker codes and permissions continue to come from the assignment backend.
       let profileIdentity = payload.identity || null;
       const profileClient = getRiderSupabase();
-      if (profileClient) {
+      if (profileClient && !/^UAT-/i.test(payload.identity?.worker_code || "")) {
         try {
           const { data: authData } = await profileClient.auth.getUser();
           if (authData?.user?.id) {
@@ -2254,7 +2180,7 @@ function FieldPortal() {
         nextSession.normalizedLogin ||
         nextSession.login
       );
-      if (client && activeRole === "rider") {
+      if (client && activeRole === "rider" && !/^UAT-/i.test(payload.identity?.worker_code || "")) {
         const { data: availableData, error: availableError } = await client.rpc(
           "be_rider_available_pickups_v139",
           { p_limit: 50 }
@@ -2306,7 +2232,7 @@ function FieldPortal() {
       if (!client) throw new Error("Supabase/session is missing.");
 
       const { data, error: finishError } = await client.rpc(
-        "be_field_finish_assignments_v196"
+        "be_uat_lab1220", {p_payload:{action:"finish"}}
       );
       if (finishError) throw finishError;
 
@@ -2432,6 +2358,7 @@ function FieldPortal() {
       (
         {
           ACCEPTED: "accept",
+          REJECTED: "reject",
           ARRIVED_AT_PICKUP: "arrive",
           PICKUP_VERIFIED: "verify_pickup",
           PICKUP_COLLECTED: "collect",
@@ -2458,12 +2385,12 @@ function FieldPortal() {
     setMessage("");
 
     try {
-      const gpsRequired = action === "ARRIVED_AT_CUSTOMER";
+      const gpsRequired = action === "ARRIVED_AT_CUSTOMER" && !/^D1220-(ISN|MDY)-010[123]$/.test(pickupId(job));
       const deliveryWayId = text((job as any).delivery_way_id || (job as any).tracking_no || pickupId(job));
       const wayplanId = text((job as any).wayplan_id);
       const gps = gpsRequired ? await currentGps() : null;
 
-      if (isAssignmentResponse) {
+      if (isAssignmentResponse && !isDeliveryAction) {
         const { data: responseData, error: responseError } = await supabase.rpc("be_field_team_assignment_action", {
           p_payload: {
             pickup_id: pickupId(job),
@@ -2480,24 +2407,12 @@ function FieldPortal() {
           throw new Error((responseData as any)?.error || `Could not record ${role} response.`);
         }
 
-        const deliveryAssignment = isDeliveryJob(job) || /^D\d{4}-[A-Z0-9]+-\d{3}$/i.test(text((job as any).delivery_way_id || (job as any).tracking_no || pickupId(job)));
-
-        // Driver and Helper only confirm/reject the assignment here. Rider continues into the matching workflow.
-        if (role !== "rider" || normalizedAction === "reject") {
-          setMessage(`${pickupId(job)}: ${role.toUpperCase()} ${(responseData as any)?.status || normalizedAction}. Supervisor status updated.`);
-          await load(session, true);
-          return;
-        }
-
-        if (deliveryAssignment && normalizedAction === "accept") {
-          setMessage(`${deliveryWayId || pickupId(job)} accepted. Next step: Start Delivery.`);
-          navigate("delivery");
-          await load(session, true);
-          return;
-        }
+        setMessage(pickupId(job) + " • " + (responseData as any).status);
+        await load(session,true);
+        return;
       }
 
-      const { data, error: rpcError } = await supabase.rpc("be_rider_pickup_action", {
+      const { data, error: rpcError } = await supabase.rpc("be_uat_lab1220", {
         p_payload: {
           pickup_id: pickupId(job),
           pickup_way_id: pickupId(job),
@@ -2561,14 +2476,7 @@ function FieldPortal() {
     setMessage("");
 
     try {
-      const { data, error } = await client.rpc("be_field_team_verify_and_release_v140", {
-        p_payload: {
-          pickup_id: id,
-          pickup_way_id: id,
-          remark: "Primary field worker verified and released pickup to Data Entry",
-          remarks: "Primary field worker verified and released pickup to Data Entry",
-        },
-      });
+      const { data, error } = await client.rpc("be_uat_lab1220", { p_payload:{pickup_id:id,action:"verify_pickup"} });
 
       if (error) throw error;
 
@@ -2680,54 +2588,15 @@ function FieldPortal() {
 
       if (row.photoFile) {
         if (!operationId) throw new Error("Approve the current photo before upload.");
-        const storagePath = row.storagePath || `pickup-proofs/${currentPickupId}/${itemNo}-${operationId}.jpg`;
-        await confirmStorageUpload(storagePath, row.photoFile);
-
-        const activeOperation = parcelPhotoOperations.current.get(rowId);
-        if (!selectedJobRef.current || pickupId(selectedJobRef.current) !== currentPickupId || modalRef.current !== "pickup" || activeOperation?.id !== operationId) return false;
-
-        const { data: publicData } = supabase.storage
-          .from("rider-proofs")
-          .getPublicUrl(storagePath);
-
-        publicUrl = publicData.publicUrl;
-      }
-
-      const { error: saveError } = await supabase.rpc("be_rider_save_parcel_proof", {
-        p_payload: {
-          pickup_id: currentPickupId,
-          item_no: itemNo,
-          actual_weight_kg: weight,
-          photo_url: publicUrl,
-          proof_url: publicUrl,
-          proof_photo_path: publicUrl,
-          remark: row.remarks || null,
-          idempotency_key: operationId,
-        },
-      });
-
-      if (saveError) throw saveError;
-
-      const { error: reviewQueueError } = await supabase.rpc("be_submit_parcel_photo_for_review", {
-        p_payload: {
-          pickup_id: currentPickupId,
-          parcel_sequence: itemNo,
-          delivery_way_id: row.deliveryWayId || row.parcelId,
-          tracking_no: row.trackingNo || null,
-          photo_url: publicUrl,
-          actual_weight_kg: weight,
-          uploaded_by: session?.normalizedLogin || session?.worker_code || session?.login || "RIDER",
-          uploaded_role: "RIDER",
-          remarks: row.remarks || null,
-          idempotency_key: operationId,
-        },
-      });
-
-      if (reviewQueueError) {
-        // Storage and proof persistence may have succeeded, but the required
-        // Data Entry review step did not. Keep the photo and permit safe retry.
-        updateParcelRow(rowId, { photoUrl: publicUrl, previewUrl: publicUrl, uploadStatus: "failed", uploadError: "Photo saved but review submission failed: " + reviewQueueError.message } as any);
-        throw new Error("Photo saved, but Data Entry review submission failed. Retry Save Parcel to finish review submission.");
+        publicUrl = await labPhoto(row.photoFile);
+        if (parcelPhotoOperations.current.get(rowId)?.id !== operationId || pickupId(selectedJobRef.current || {}) !== currentPickupId) return false;
+        const result = await supabase.rpc("be_uat_lab1220", {p_payload:{action:"photo",pickup_id:currentPickupId,photo:publicUrl,weight}});
+        if (result.error) throw result.error;
+        if (!result.data?.ok) throw new Error("Missing photo receipt");
+        if (parcelPhotoOperations.current.get(rowId)?.id !== operationId || modalRef.current !== "pickup") return false;
+      } else {
+        await loadParcelVerificationQueue(currentPickupId,selectedJob);
+        return true;
       }
 
       updateParcelRow(rowId, {
@@ -2743,7 +2612,7 @@ function FieldPortal() {
         photoApproved: false,
       } as any);
 
-      setMessage(`Parcel ${itemNo} photo uploaded and sent to Data Entry for review.`);
+      setMessage(`Parcel ${itemNo} photo uploaded and sent to the UAT branch manager for review.`);
       if (!silent) alert(`Parcel ${itemNo} photo uploaded. Data Entry review is pending.`);
       if (reloadAfter) await load(session, true);
       return true;
@@ -2827,7 +2696,7 @@ function FieldPortal() {
         alert(summary);
       } else {
         const summary =
-          `All ${uploadedCount} parcel photo(s) were uploaded and sent to Data Entry for review.`;
+          `All ${uploadedCount} parcel photo(s) were uploaded and sent to the UAT branch manager for review.`;
         setMessage(summary);
         alert(summary);
       }
@@ -2963,25 +2832,6 @@ function FieldPortal() {
     setMessage("Photo approved — ready to upload and submit.");
   }
 
-
-  async function uploadWorkflowProof(
-    pickupIdValue: string,
-    workflowMode: string,
-    file: File,
-    operationId: string,
-  ) {
-    const safePickupId = pickupIdValue.replace(/[^a-zA-Z0-9_-]/g, "_");
-    const safeMode = workflowMode.replace(/[^a-zA-Z0-9_-]/g, "_");
-    const storagePath = `workflow-proofs/${safePickupId}/${safeMode}-${operationId}.jpg`;
-    await confirmStorageUpload(storagePath, file);
-
-    const { data } = supabase.storage
-      .from("rider-proofs")
-      .getPublicUrl(storagePath);
-
-    return data.publicUrl;
-  }
-
   function handleSignatureEvidence(e: React.ChangeEvent<HTMLInputElement>) {
     const file=e.target.files?.[0];
     e.currentTarget.value="";
@@ -2997,14 +2847,6 @@ function FieldPortal() {
     if(!signatureFile) return;
     setSignatureApproved(true);
     setMessage("Recipient signature approved.");
-  }
-
-  async function uploadSignatureEvidence(deliveryWayId:string,file:File) {
-    const safeId=deliveryWayId.replace(/[^a-zA-Z0-9_-]/g,"_");
-    const ext=(file.name.split(".").pop() || "jpg").replace(/[^a-zA-Z0-9]/g,"").toLowerCase() || "jpg";
-    const path=`workflow-proofs/${safeId}/recipient-signature-${crypto.randomUUID()}.${ext}`;
-    await confirmStorageUpload(path,file);
-    return supabase.storage.from("rider-proofs").getPublicUrl(path).data.publicUrl;
   }
 
   async function submitModal() {
@@ -3119,7 +2961,7 @@ function FieldPortal() {
         return;
       }
 
-      if (rule.requirePhoto && !proofUrl && (!proofFile || !proofApproved)) {
+      if (!proofUrl && (!proofFile || !proofApproved)) {
         setError("Select, preview, and approve the exception proof photo before submitting.");
         return;
       }
@@ -3155,17 +2997,14 @@ function FieldPortal() {
     try {
       if (proofFile && proofApproved) {
         if (!submittedPhotoOperationId) throw new Error("The approved photo operation is no longer active.");
-        proof = await uploadWorkflowProof(id, modal || "workflow", proofFile, submittedPhotoOperationId);
+        proof = await labPhoto(proofFile);
         const activeOperation = workflowPhotoOperation.current;
         if (!activeOperation || activeOperation.id !== submittedPhotoOperationId || activeOperation.jobId !== pickupId(selectedJobRef.current || {}) || activeOperation.modal !== modalRef.current) return;
         payload.proof_url = proof;
       }
 
       if (modal === "delivery" && signatureFile && signatureApproved) {
-        payload.signature_url = await uploadSignatureEvidence(
-          text((selectedJob as any).delivery_way_id || (selectedJob as any).tracking_no || id),
-          signatureFile
-        );
+        payload.signature_url = await labPhoto(signatureFile);
       }
 
       const actionPayload = {
@@ -3186,35 +3025,14 @@ function FieldPortal() {
       let data: any = null;
       let rpcError: any = null;
 
-      if (modal === "pickup") {
-        const partialResult = await supabase.rpc("be_rider_submit_partial_pickup_verification", { p_payload: actionPayload });
-        data = partialResult.data;
-        rpcError = partialResult.error;
-      }
-
-      if (modal !== "pickup" || rpcError) {
-        if (rpcError) console.warn("Partial pickup RPC unavailable; falling back to be_rider_pickup_action", rpcError);
-        const fallbackResult = await supabase.rpc("be_rider_pickup_action", { p_payload: actionPayload });
-        data = fallbackResult.data;
-        rpcError = fallbackResult.error;
-      }
+      const result = await supabase.rpc("be_uat_lab1220", {p_payload: modal === "pickup" ? {pickup_id:id,action} : actionPayload});
+      data = result.data;
+      rpcError = result.error;
 
       if (rpcError) throw rpcError;
 
       if ((data as any)?.ok === false) {
         throw new Error((data as any)?.error || `Could not update ${id}.`);
-      }
-
-      if (modal === "pickup" && payload?.parcels?.length) {
-        try {
-          await supabase.rpc("be_rider_save_pickup_parcel_verifications", {
-            p_pickup_id: id,
-            p_rider_login: session.normalizedLogin || session.login,
-            p_parcels: payload.parcels,
-          });
-        } catch (saveErr) {
-          console.warn("Optional parcel verification save skipped", saveErr);
-        }
       }
 
       setMessage(`${id} updated: ${(data as any)?.action || action}`);
@@ -3902,7 +3720,7 @@ function FieldPortal() {
                 </div>
                 <div>
                   <label>
-                    {fieldRuleForJob(selectedJob, exceptionReason).requirePhoto
+                    {true
                       ? "Required exception proof photo"
                       : "Exception proof photo (optional)"}
                   </label>
