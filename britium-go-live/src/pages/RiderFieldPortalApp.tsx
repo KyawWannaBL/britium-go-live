@@ -14,7 +14,6 @@ import {
   DollarSign,
   Eye,
   EyeOff,
-  Fingerprint,
   Globe2,
   Headphones,
   Home,
@@ -39,7 +38,7 @@ import {
 } from "lucide-react";
 import { getRiderSupabase, riderSupabaseConfigured } from "../lib/riderPortalSupabase";
 
-import { supabase as enterpriseSupabase } from "../integrations/supabase/client";
+
 const supabase = getRiderSupabase();
 import AssignmentNotificationSound from "../components/AssignmentNotificationSound";
 import { compressRiderPhoto, confirmRiderStorageUpload, MAX_RIDER_PROOF_BYTES } from "../lib/riderPhotoUpload";
@@ -444,12 +443,17 @@ function inferWorkforceRole(value?: unknown, identity?: any) {
   const explicit = text(identity?.role || identity?.worker_role || identity?.workforce_role).toLowerCase();
   if (["rider", "driver", "helper"].includes(explicit)) return explicit;
   const raw = text(value).toLowerCase();
+  if (["rider","driver","helper"].includes(raw)) return raw;
+  const scoped = /^uat-(driver|helper|rider)-(isn|mdy)-\d{3}$/.exec(raw);
+  if (scoped) return scoped[1];
   if (raw.startsWith("drv") || raw.startsWith("driver_")) return "driver";
   if (raw.startsWith("hlp") || raw.startsWith("helper_")) return "helper";
   return "rider";
 }
 
 function defaultRiderEmail(code?: string) {
+  const scoped = /^uat-(driver|helper|rider)-(isn|mdy)-(\d{3})$/.exec(text(code).toLowerCase());
+  if (scoped) return scoped.slice(1).join("_") + "_uat@britiumventures.com";
   const m = text(code).match(/^(RID|DRV|HLP)(\d{3})$/i);
   if (!m) return "";
   const role = m[1].toUpperCase() === "DRV" ? "driver" : m[1].toUpperCase() === "HLP" ? "helper" : "rider";
@@ -1376,29 +1380,6 @@ function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, paylo
     }
   }
 
-  async function quickUnlock() {
-    setError("");
-    const saved = readSavedSession();
-    if (!saved) {
-      setError("No remembered field-team session. Sign in once first.");
-      return;
-    }
-    if (!("PublicKeyCredential" in window)) {
-      setError("This browser does not expose passkey / biometric unlock. Use workforce code/email and password.");
-      return;
-    }
-
-    const { data, error: authError } = await supabase.auth.getSession();
-    if (authError || !data?.session?.access_token) {
-      clearAllSessions();
-      setError("Your secure session has expired. Sign in again with your workforce code/email and password.");
-      return;
-    }
-
-    saveSession(saved);
-    onSignedIn(saved);
-  }
-
   const configured = riderSupabaseConfigured();
 
   return (
@@ -1505,7 +1486,6 @@ function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, paylo
                 </label>
               </>}
               <button type="submit" disabled={loading} style={buttonStyle("gold")}>{loading ? <RefreshCw size={17} className="be-spin" /> : <ShieldCheck size={17} />} {rotate ? "Change password" : "Sign in"}</button>
-              <button type="button" onClick={quickUnlock} style={buttonStyle("plain")}><Fingerprint size={17} /> Biometric / passkey quick unlock</button>
             </form>
           )}
 
@@ -1962,7 +1942,7 @@ function EmptyState({ title, body }: { title: string; body: string }) {
 }
 
 function FieldPortal() {
-  const [session, setSession] = useState<RiderSession | null>(() => readSavedSession());
+  const [session, setSession] = useState<RiderSession | null>(null);
   const [view, setView] = useState<View>("wall");
   const [identity, setIdentity] = useState<any>(null);
   const [jobs, setJobs] = useState<RiderJob[]>([]);
@@ -2020,39 +2000,25 @@ function FieldPortal() {
 
   useEffect(() => () => cancelPhotoOperations(), []);
 
+  // A remembered display profile is not proof of an authenticated field session.
   useEffect(() => {
     let active = true;
-    if (session) return () => { active = false; };
-
+    const saved = readSavedSession();
+    if (!saved?.worker_code) return;
     void (async () => {
-      try {
-        const { data: authData, error: authError } = await enterpriseSupabase.auth.getSession();
-        if (authError || !authData?.session?.user) return;
-
-        const { data: fieldIdentity, error: identityError } = await (enterpriseSupabase as any).rpc("be_current_field_team_identity");
-        if (identityError || !fieldIdentity?.worker_code || !active) return;
-
-        const mirrored = await supabase.auth.setSession({
-          access_token: authData.session.access_token,
-          refresh_token: authData.session.refresh_token,
-        });
-        if (mirrored.error) throw mirrored.error;
-
-        const enterpriseSession = makeSession(String(fieldIdentity.worker_code), fieldIdentity);
-        saveSession(enterpriseSession);
-        if (active) {
-          setIdentity(fieldIdentity);
-          setSession(enterpriseSession);
-          setSource("enterprise authenticated session → isolated mobile session");
-          setMessage("Enterprise field-team login securely connected to Mobile Sandbox.");
-        }
-      } catch (bridgeError) {
-        console.warn("Enterprise-to-Mobile Sandbox session bridge unavailable", bridgeError);
-      }
-    })();
-
+      const { data, error } = await supabase.auth.getSession();
+      if (!active || error || !data?.session?.user) return;
+      const assurance = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (!active || assurance.error || !assurance.data ||
+          (assurance.data.nextLevel === "aal2" && assurance.data.currentLevel !== "aal2")) return;
+      const { data: field, error: denied } = await supabase.rpc("be_field_team_resolve_login", { p_login: saved.worker_code });
+      if (!active || denied || !field?.ok || field.must_change_password !== false ||
+          field.auth_user_id !== data.session.user.id || readSavedSession()?.worker_code !== saved.worker_code) return;
+      setIdentity(field);
+      setSession(makeSession(field.worker_code, field));
+    })().catch(() => { /* stay on the login form */ });
     return () => { active = false; };
-  }, [session]);
+  }, []);
 
   function closeModal() {
     cancelPhotoOperations();
