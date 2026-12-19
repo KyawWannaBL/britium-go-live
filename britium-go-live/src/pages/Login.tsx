@@ -360,6 +360,7 @@ export default function Login() {
       const result = await response.json().catch(() => ({}));
       if (!response.ok) {
         const code = String(result?.error || "");
+        if (code === "uat_admin_recovery") throw new Error("UAT email recovery is unavailable. Ask your administrator to issue a temporary password from Account Management.");
         throw new Error(code === "rate_limited" ? "Please wait and try again." : code === "invalid_email" ? "Please enter a valid email address." : "Unable to send reset email.");
       }
 

@@ -1350,34 +1350,36 @@ function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, paylo
     }
   }
 
-  async function forgotPassword(e: React.FormEvent) {
+  function draftHelp(e: React.MouseEvent) {
     e.preventDefault();
     setError("");
     setSuccess("");
-    if (!login.includes("@")) {
-      setError("Enter your registered email address first.");
+    const account = login.trim().toLowerCase();
+    if (!/^(rider|driver|helper)_(isn|mdy)_\d{3}_uat@britiumventures\.com$/.test(account)) {
+      setError("Enter your Insein or Mandalay UAT field email.");
       return;
+    }
+    const body = "Please verify my identity and arrange a temporary UAT password for " + account + ". Please use the approved secure channel for credentials.";
+    window.location.href = "mailto:support@britiumventures.com?subject=Britium%20UAT%20field%20access&body=" + encodeURIComponent(body);
+    setSuccess("Send the draft in your mail app, or contact your UAT administrator directly. No reset email has been sent.");
+  }
+
+  async function forgotPassword(e: React.FormEvent) {
+    e.preventDefault();
+    setSuccess(""); setError("");
+    const email = login.trim().toLowerCase();
+    if (!/^(rider|driver|helper)_(isn|mdy)_\d{3}_uat@britiumventures\.com$/.test(email)) {
+      setError("Enter your Insein or Mandalay UAT field email."); return;
     }
     setLoading(true);
     try {
-      const normalizedEmail = login.trim().toLowerCase();
-      const response = await fetch("/api/password-recovery", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: normalizedEmail, mode: "rider" }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        const code = String(result?.error || "");
-        throw new Error(code === "rate_limited" ? "Please wait and try again." : code === "invalid_email" ? "Please enter a valid email address." : "Could not send reset email.");
-      }
-      setSuccess("Password reset email sent. Check your inbox.");
-      setMode("login");
-    } catch (err: any) {
-      setError(err?.message || "Could not send reset email.");
-    } finally {
-      setLoading(false);
-    }
+      const response = await fetch("/api/password-recovery",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,mode:"rider"})});
+      const result = await response.json().catch(()=>null);
+      if (response.ok && result?.ok) setSuccess("If eligible, check your inbox for a UAT recovery link.");
+      else if (response.status === 429) setError("Please wait before trying again.");
+      else setError("Email delivery is unavailable. Use Draft support request or contact your UAT administrator.");
+    } catch { setError("Unable to reach UAT. Contact your administrator."); }
+    finally { setLoading(false); }
   }
 
   const configured = riderSupabaseConfigured();
@@ -1501,9 +1503,10 @@ function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, paylo
 
           {mode === "forgot" && (
             <form onSubmit={forgotPassword} style={{ display: "grid", gap: 14 }}>
-              <p style={{ color: C.sub, lineHeight: 1.55 }}>Enter your registered Supabase Auth email. You will receive a password reset link.</p>
-              <div><label>Email</label><input value={login} onChange={(e) => setLogin(e.target.value)} style={inputStyle()} placeholder="rider_ygn_0001@britiumventures.com" /></div>
-              <button disabled={loading} style={buttonStyle("gold")}><Mail size={17} /> Send reset email</button>
+              <p style={{ color: C.sub, lineHeight: 1.55 }}>If reset emails are unavailable, ask your administrator to verify your identity and issue a temporary password through Account Management. Sign in with it here and choose a new password. Never email a password.</p>
+              <div><label>Email</label><input value={login} onChange={(e) => setLogin(e.target.value)} style={inputStyle()} placeholder="rider_isn_001_uat@britiumventures.com" /></div>
+              <button type="button" onClick={draftHelp} style={buttonStyle("gold")}><Mail size={17} /> Draft support request</button>
+              <button type="submit" disabled={loading} style={buttonStyle("plain")}>Request UAT reset email</button>
             </form>
           )}
         </Card>
