@@ -23,7 +23,8 @@ function redirectToLogin(path: string) {
 
 export async function checkEnterpriseAuthGate() {
   const path = hashPath();
-  if (isPublic(path)) return;
+  // The standalone field login verifies its own isolated Supabase session.
+  if (path === "/rider-app" || isPublic(path)) return;
   if (hasLocalSession()) return;
 
   try {
