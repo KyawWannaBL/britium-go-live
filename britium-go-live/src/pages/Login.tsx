@@ -119,6 +119,7 @@ export default function Login() {
   const [otpToken, setOtpToken] = useState("");
   const [targetPath, setTargetPath] = useState<string>("/dashboard");
   const [currentRole, setCurrentRole] = useState<string>("GUEST");
+  const [pendingPasswordChange, setPendingPasswordChange] = useState(false);
 
   const [errorMsg, setErrorMsg] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
@@ -171,10 +172,13 @@ export default function Login() {
 
   async function ensureMfa(role?: string) {
     const r = normalizeRole(role);
-    if (!MFA_REQUIRED_ROLES.has(r)) return true;
-
-    const ok = await hasAal2();
-    if (ok) return true;
+    const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (error) throw error;
+    if (!data?.currentLevel || !data?.nextLevel) {
+      throw new Error("Unable to verify MFA session. Please sign in again.");
+    }
+    if (data.currentLevel === "aal2") return true;
+    if (data.nextLevel !== "aal2" && !MFA_REQUIRED_ROLES.has(r)) return true;
 
     setView("mfa");
     await prepareMfa();
@@ -268,10 +272,19 @@ export default function Login() {
       const ok = await hasAal2();
       if (!ok) throw new Error("MFA verification incomplete.");
 
+      const { data: userData, error: userError } = await supabase.auth.getUser();
+      if (userError || !userData?.user) throw userError || new Error("Session not verified.");
+      const prof = await loadProfile(userData.user.id);
+      await auth.refreshProfile();
+      setCurrentRole(prof.role);
+      if (pendingPasswordChange || prof.mustChange) {
+        setPendingPasswordChange(true);
+        setView("force_change");
+        setSuccessMsg(t("MFA verified. Now choose your new password.", "MFA အတည်ပြုပြီးပါပြီ။ စကားဝှက်အသစ် သတ်မှတ်ပါ။"));
+        return;
+      }
       setSuccessMsg(t("MFA verified. Redirecting…", "MFA အောင်မြင်ပါပြီ။ ဆက်သွားနေသည်…"));
-      setTimeout(() => {
-        nav(targetPath || "/dashboard", { replace: true });
-      }, 400);
+      await goAfterAuth(prof.role);
     } catch (e: any) {
       setErrorMsg(e?.message || t("Invalid code.", "Code မမှန်ပါ။"));
     } finally {
@@ -307,13 +320,16 @@ export default function Login() {
 
       const isDefault = password === "P@ssw0rd1" || password.startsWith("Britium@");
 
-      if (prof.mustChange || isDefault) {
-        setView("force_change");
-        return;
-      }
+      const passwordChangeRequired = prof.mustChange || isDefault;
+      setPendingPasswordChange(passwordChangeRequired);
 
       const passed = await ensureMfa(prof.role);
       if (!passed) return;
+
+      if (passwordChangeRequired) {
+        setView("force_change");
+        return;
+      }
 
       await goAfterAuth(prof.role);
     } catch (e: any) {
@@ -392,6 +408,15 @@ export default function Login() {
 
     setLoading(true);
     try {
+      // Check again at submit time: an enrolled user's AAL1 session cannot
+      // update a password. Never clear the reset flags before Auth succeeds.
+      setPendingPasswordChange(true);
+      const passed = await ensureMfa(currentRole);
+      if (!passed) {
+        setNewPassword("");
+        setConfirmPassword("");
+        return;
+      }
       const { error } = await supabase.auth.updateUser({
         password: newPassword,
       });
@@ -401,13 +426,16 @@ export default function Login() {
         data: { user },
       } = await supabase.auth.getUser();
 
-      if (user?.id) {
-        const { error: profileError } = await supabase.rpc(
-          "be_complete_password_change"
-        );
-
-        if (profileError) throw profileError;
-      }
+      if (!user?.id) throw new Error("Session not verified.");
+      const { data: completed, error: profileError } = await supabase.rpc(
+        "be_complete_password_change"
+      );
+      if (profileError) throw profileError;
+      if (completed !== true) throw new Error("Password change completion not verified.");
+      await auth.refreshProfile();
+      setPendingPasswordChange(false);
+      setNewPassword("");
+      setConfirmPassword("");
 
       setSuccessMsg(
         t(
@@ -415,9 +443,6 @@ export default function Login() {
           "Password အသစ်ပြောင်းပြီးပါပြီ။ ဆက်သွားနိုင်ပါသည်။"
         )
       );
-
-      const passed = await ensureMfa(currentRole);
-      if (!passed) return;
 
       await goAfterAuth(currentRole);
     } catch (e: any) {
@@ -1141,3 +1166,4 @@ export default function Login() {
     </div>
   );
 }
+
