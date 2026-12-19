@@ -60,7 +60,8 @@ export default function EnvironmentBadge() {
           background: "#f59e0b",
           color: "#1b0b05",
           fontWeight: 950,
-          fontSize: 12,
+          fontSize: "clamp(9px, 2.6vw, 12px)",
+          width: "max-content", maxWidth: "96vw", textAlign: "center",
           letterSpacing: "0.1em",
           boxShadow: "0 10px 30px rgba(0,0,0,.32)",
           border: "1px solid rgba(255,255,255,.35)",
@@ -70,6 +71,12 @@ export default function EnvironmentBadge() {
         }}
       >
         {badge}
+        {label === "UAT" && window.location.hostname.endsWith(".vercel.app") && (
+          <a href="/uat-guide.html" target="_blank" rel="noopener noreferrer"
+             style={{ pointerEvents: "auto", color: "inherit", textDecoration: "underline", marginLeft: 8 }}>
+            Practice guide
+          </a>
+        )}
       </div>
 
       <div
