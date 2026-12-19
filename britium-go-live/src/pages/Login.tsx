@@ -634,7 +634,7 @@ export default function Login() {
 
                 <button
                   type="button"
-                  onClick={() => setPortalType("rider")}
+                  onClick={() => { window.location.hash = "/rider-app"; }}
                   className={portalTileClass(portalType === "rider")}
                 >
                   <RefreshCw className="h-5 w-5 text-[#49aee8]" />
