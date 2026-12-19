@@ -1176,8 +1176,11 @@ async function fetchRiderPayload(login: string) {
 
 function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, payload?: any) => void }) {
   const [mode, setMode] = useState<LoginMode>("login");
-  const [login, setLogin] = useState("RID001");
-  const [password, setPassword] = useState("12345678");
+  const [login, setLogin] = useState("");
+  const [password, setPassword] = useState("");
+  const [rotate, setRotate] = useState(false);
+  const [replacement, setReplacement] = useState("");
+  const [confirmation, setConfirmation] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [requestName, setRequestName] = useState("");
   const [requestPhone, setRequestPhone] = useState("");
@@ -1226,43 +1229,48 @@ function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, paylo
       clearAllSessions();
       try { await supabase.auth.signOut({ scope: "local" }); } catch {}
 
-      const normalizedRequested = normalizeRiderLogin(requestedLogin);
-      const { data: resolved, error: resolveError } = await supabase.rpc("be_field_team_resolve_login", {
-        p_login: normalizedRequested || requestedLogin,
-      });
-
-      if (resolveError) throw new Error("Could not resolve this workforce login: " + resolveError.message);
-      if (!resolved?.ok || !resolved?.email || !resolved?.auth_user_id) {
-        throw new Error(
-          resolved?.error === "workforce_login_not_mapped"
-            ? "This Rider / Driver / Helper account is not mapped to Supabase Auth. Contact an administrator."
-            : "This workforce login is not available for authenticated field-app access."
-        );
+      const candidate = requestedLogin.toLowerCase();
+      const code = /^uat-(rider|driver|helper)-(isn|mdy)-(\d{3})$/.exec(candidate);
+      const local = code ? code.slice(1).join("_") + "_uat" : candidate.replace(/@britiumventures\.com$/, "");
+      if (!/^(rider|driver|helper)_(isn|mdy)_\d{3}_uat$/.test(local)) {
+        throw new Error("Use your full UAT field email or branch code, for example UAT-RIDER-ISN-001. Office staff should use the Enterprise portal.");
       }
-
-      const authEmail = String(resolved.email).trim().toLowerCase();
-      const workerCode = String(resolved.worker_code || normalizedRequested || requestedLogin).trim().toUpperCase();
-
+      const authEmail = local + "@britiumventures.com";
       const auth = await supabase.auth.signInWithPassword({ email: authEmail, password });
-      if (auth.error) throw new Error("Invalid workforce code/email or password.");
-      if (!auth.data?.session?.access_token || !auth.data?.session?.refresh_token || !auth.data?.user?.id) {
-        throw new Error("Supabase authentication did not return a valid session. Please sign in again.");
+      if (auth.error || !auth.data?.session?.access_token || !auth.data.user?.id) {
+        throw new Error("Could not sign in. Check your field account and password.");
       }
-      if (String(auth.data.user.id) !== String(resolved.auth_user_id)) {
-        await supabase.auth.signOut({ scope: "local" });
-        throw new Error("Authenticated user does not match the workforce account mapping.");
+      const { data: assurance, error: assuranceError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (assuranceError || !assurance || (assurance.nextLevel === "aal2" && assurance.currentLevel !== "aal2")) {
+        throw new Error("Additional verification is required. Use the Enterprise portal for MFA.");
       }
-
-      const riderClient = getRiderSupabase();
-      if (riderClient && riderClient !== supabase) {
-        const mirrored = await riderClient.auth.setSession({
-          access_token: auth.data.session.access_token,
-          refresh_token: auth.data.session.refresh_token,
-        });
-        if (mirrored.error) {
-          await supabase.auth.signOut({ scope: "local" });
-          throw new Error("Could not initialize the field-app Auth session: " + mirrored.error.message);
+      const { data: resolved, error: resolveError } = await supabase.rpc("be_field_team_resolve_login", { p_login: candidate });
+      if (resolveError) throw new Error("Field account verification is unavailable. Please retry or contact support.");
+      if (!resolved?.ok || resolved.auth_user_id !== auth.data.user.id || resolved.email !== authEmail) {
+        throw new Error("This sign-in does not match an active field assignment. Contact your administrator.");
+      }
+      const workerCode = resolved.worker_code;
+      if (resolved.must_change_password) {
+        if (!rotate) {
+          setRotate(true);
+          throw new Error("Create a new password below, then submit again.");
         }
+        if (replacement.length < 12 || replacement === password || replacement !== confirmation) {
+          throw new Error("Use a different password with at least 12 characters and confirm it exactly.");
+        }
+        const update = await supabase.auth.updateUser({ password: replacement });
+        if (update.error) throw new Error("Password update failed. Check the password requirements and retry.");
+        setPassword("");
+        setReplacement("");
+        setConfirmation("");
+        setRotate(false);
+        const completed = await supabase.rpc("be_complete_password_change");
+        if (completed.error || completed.data !== true) {
+          throw new Error("Password changed but verification is pending. Sign in with the new password and contact support if still blocked.");
+        }
+        await supabase.auth.signOut({ scope: "local" });
+        setSuccess("Password changed. Sign in with your new password.");
+        return;
       }
 
       let payload = { identity: resolved, jobs: [], notifications: [], source: "auth:be_field_team_resolve_login" };
@@ -1291,6 +1299,7 @@ function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, paylo
       saveSession(session);
       onSignedIn(session, payload);
     } catch (err) {
+      try { await supabase.auth.signOut({ scope: "local" }); } catch {}
       clearAllSessions();
       setError(err?.message || "Could not sign in.");
     } finally {
@@ -1474,20 +1483,28 @@ function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, paylo
                 <label>Rider / Driver / Helper code or email</label>
                 <div style={{ position: "relative" }}>
                   <User size={18} style={{ position: "absolute", left: 13, top: 14, color: C.sub }} />
-                  <input value={login} onChange={(e) => setLogin(e.target.value)} placeholder="RID001 / DRV001 / HLP001 or company email" style={{ ...inputStyle(), paddingLeft: 42 }} />
+                  <input value={login} onChange={(e) => { setLogin(e.target.value); setRotate(false); setReplacement(""); setConfirmation(""); }} placeholder="UAT-RIDER-ISN-001 or UAT email" style={{ ...inputStyle(), paddingLeft: 42 }} />
                 </div>
               </div>
               <div>
                 <label>Password</label>
                 <div style={{ position: "relative" }}>
                   <Lock size={18} style={{ position: "absolute", left: 13, top: 14, color: C.sub }} />
-                  <input value={password} onChange={(e) => setPassword(e.target.value)} type={showPassword ? "text" : "password"} placeholder="Password" style={{ ...inputStyle(), paddingLeft: 42, paddingRight: 42 }} />
+                  <input autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} type={showPassword ? "text" : "password"} placeholder="Password" style={{ ...inputStyle(), paddingLeft: 42, paddingRight: 42 }} />
                   <button type="button" onClick={() => setShowPassword(!showPassword)} style={{ position: "absolute", right: 10, top: 8, ...buttonStyle("ghost"), minHeight: 30, padding: 6 }}>
                     {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
               </div>
-              <button type="submit" disabled={loading} style={buttonStyle("gold")}>{loading ? <RefreshCw size={17} className="be-spin" /> : <ShieldCheck size={17} />} Sign in</button>
+              {rotate && <>
+                <label>New password (12 or more characters)
+                  <input type="password" autoComplete="new-password" required minLength={12} value={replacement} onChange={e => setReplacement(e.target.value)} style={inputStyle()} />
+                </label>
+                <label>Confirm new password
+                  <input type="password" autoComplete="new-password" required value={confirmation} onChange={e => setConfirmation(e.target.value)} style={inputStyle()} />
+                </label>
+              </>}
+              <button type="submit" disabled={loading} style={buttonStyle("gold")}>{loading ? <RefreshCw size={17} className="be-spin" /> : <ShieldCheck size={17} />} {rotate ? "Change password" : "Sign in"}</button>
               <button type="button" onClick={quickUnlock} style={buttonStyle("plain")}><Fingerprint size={17} /> Biometric / passkey quick unlock</button>
             </form>
           )}
