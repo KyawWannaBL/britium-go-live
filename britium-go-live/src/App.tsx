@@ -224,7 +224,7 @@ function AuthLayout() {
   const location = useLocation();
 
   if (loading) return <PageLoader />;
-  if (!session) return <Navigate to="/" replace />;
+  if (!session || profile?.must_change_password) return <Navigate to="/" replace />;
   if (!profile?.authorized || !canRoleOpenPath(profile.role, location.pathname)) {
     return <Navigate to={defaultPortalForRole(profile?.role)} replace />;
   }

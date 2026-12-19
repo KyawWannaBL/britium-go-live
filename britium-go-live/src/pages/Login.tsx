@@ -277,7 +277,7 @@ export default function Login() {
       const prof = await loadProfile(userData.user.id);
       await auth.refreshProfile();
       setCurrentRole(prof.role);
-      if (pendingPasswordChange || prof.mustChange) {
+      if ((pendingPasswordChange || prof.mustChange) && !(prof.mustChange && await resumeVerifiedChange())) {
         setPendingPasswordChange(true);
         setView("force_change");
         setSuccessMsg(t("MFA verified. Now choose your new password.", "MFA အတည်ပြုပြီးပါပြီ။ စကားဝှက်အသစ် သတ်မှတ်ပါ။"));
@@ -290,6 +290,15 @@ export default function Login() {
     } finally {
       setLoading(false);
     }
+  }
+
+  async function resumeVerifiedChange() {
+    // Only Supabase can confirm a password update after the latest reset.
+    const result = await supabase.rpc("be_complete_password_change");
+    if (result.error || result.data !== true) return false;
+    await auth.refreshProfile();
+    setPendingPasswordChange(false);
+    return true;
   }
 
   async function handleLogin(e: React.FormEvent) {
@@ -306,7 +315,7 @@ export default function Login() {
       setRememberMe(remember);
 
       const { data, error } = await supabase.auth.signInWithPassword({
-        email,
+        email: email.trim().toLowerCase(),
         password,
       });
       if (error) throw error;
@@ -326,7 +335,7 @@ export default function Login() {
       const passed = await ensureMfa(prof.role);
       if (!passed) return;
 
-      if (passwordChangeRequired) {
+      if (passwordChangeRequired && !(prof.mustChange && await resumeVerifiedChange())) {
         setView("force_change");
         return;
       }
@@ -392,11 +401,12 @@ export default function Login() {
     e.preventDefault();
     clearMessages();
 
-    if (!newPassword || newPassword.length < 8) {
+    if (newPassword === password) return setErrorMsg(t("Choose a different UAT password.", "စကားဝှက်အသစ် ရွေးပါ။"));
+    if (!newPassword || newPassword.length < 12) {
       return setErrorMsg(
         t(
-          "New password must be at least 8 characters.",
-          "Password အသစ်သည် အနည်းဆုံး ၈ လုံးရှိရမည်။"
+          "New password must be at least 12 characters.",
+          "Password အသစ်သည် အနည်းဆုံး ၁၂ လုံးရှိရမည်။"
         )
       );
     }
@@ -418,6 +428,10 @@ export default function Login() {
         setConfirmPassword("");
         return;
       }
+      const current = await supabase.auth.getUser();
+      if (current.error || !current.data.user?.email || current.data.user.email.toLowerCase() !== email.trim().toLowerCase()) {
+        throw new Error("Your sign-in session changed. Sign in again before changing the password.");
+      }
       const { error } = await supabase.auth.updateUser({
         password: newPassword,
       });
@@ -431,7 +445,12 @@ export default function Login() {
       const { data: completed, error: profileError } = await supabase.rpc(
         "be_complete_password_change"
       );
-      if (profileError) throw profileError;
+      if (profileError) {
+        setPassword(""); setNewPassword(""); setConfirmPassword("");
+        await supabase.auth.signOut({scope:"local"});
+        setView("login");
+        throw new Error("Password saved. Sign in with the new password to retry verification.");
+      }
       if (completed !== true) throw new Error("Password change completion not verified.");
       await auth.refreshProfile();
       setPendingPasswordChange(false);
@@ -999,7 +1018,7 @@ export default function Login() {
                   <ShieldCheck className="h-5 w-5 shrink-0 mt-0.5" />
                   <div className="text-xs font-bold leading-relaxed">
                     {t(
-                      "You must change your password before continuing.",
+                      "Choose a new UAT-only password of at least 12 characters. Never use your production password.",
                       "ဆက်လက်မလုပ်ဆောင်မီ password အသစ်ပြောင်းရန်လိုအပ်ပါသည်။"
                     )}
                   </div>
@@ -1012,6 +1031,7 @@ export default function Login() {
                     <Input
                       type="password"
                       required
+                      autoComplete="new-password" minLength={12}
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       className="bg-black/40 border-white/10 text-white h-12 rounded-xl pl-12"
@@ -1027,6 +1047,7 @@ export default function Login() {
                     <Input
                       type="password"
                       required
+                      autoComplete="new-password" minLength={12}
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       className="bg-black/40 border-white/10 text-white h-12 rounded-xl pl-12"

@@ -1161,6 +1161,13 @@ function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, paylo
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
   const [rotate, setRotate] = useState(false);
+  const rotationUser = useRef("");
+  async function cancelRotation() {
+    rotationUser.current = "";
+    setRotate(false); setReplacement(""); setConfirmation(""); setPassword("");
+    setSuccess(""); setError("");
+    try { await supabase.auth.signOut({scope:"local"}); } catch {}
+  }
   const [replacement, setReplacement] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -1208,6 +1215,32 @@ function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, paylo
         throw new Error("Supabase is not configured. This field app requires authenticated Supabase login.");
       }
 
+      if (rotate) {
+        if (replacement.length < 12 || replacement === password || replacement !== confirmation) {
+          setError("Use a different password of at least 12 characters and confirm it exactly.");
+          return;
+        }
+        const current = await supabase.auth.getUser();
+        if (current.error || !rotationUser.current || current.data.user?.id !== rotationUser.current) {
+          throw new Error("The sign-in session changed. Sign in again.");
+        }
+        const level = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+        if (level.error || !level.data || (level.data.nextLevel === "aal2" && level.data.currentLevel !== "aal2")) {
+          throw new Error("Additional verification is required. Sign in again.");
+        }
+        const update = await supabase.auth.updateUser({password:replacement});
+        if (update.error) {
+          setError(update.error.message || "Password update failed. Try again.");
+          return;
+        }
+        const completed = await supabase.rpc("be_complete_password_change");
+        await cancelRotation();
+        if (completed.error || completed.data !== true) {
+          throw new Error("Password saved. Sign in with the new password to retry verification.");
+        }
+        setSuccess("Password changed. Sign in with your new password.");
+        return;
+      }
       clearAllSessions();
       try { await supabase.auth.signOut({ scope: "local" }); } catch {}
 
@@ -1226,33 +1259,22 @@ function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, paylo
       if (assuranceError || !assurance || (assurance.nextLevel === "aal2" && assurance.currentLevel !== "aal2")) {
         throw new Error("Additional verification is required. Use the Enterprise portal for MFA.");
       }
-      const { data: resolved, error: resolveError } = await supabase.rpc("be_field_team_resolve_login", { p_login: candidate });
+      const { data: resolved, error: resolveError } = await supabase.rpc("be_field_team_resolve_login", { p_login: authEmail });
       if (resolveError) throw new Error("Field account verification is unavailable. Please retry or contact support.");
       if (!resolved?.ok || resolved.auth_user_id !== auth.data.user.id || resolved.email !== authEmail) {
         throw new Error("This sign-in does not match an active field assignment. Contact your administrator.");
       }
       const workerCode = resolved.worker_code;
       if (resolved.must_change_password) {
-        if (!rotate) {
+        const verified = await supabase.rpc("be_complete_password_change");
+        if (verified.data !== true || verified.error) {
+          rotationUser.current = auth.data.user.id;
+          setShowPassword(false);
           setRotate(true);
-          throw new Error("Create a new password below, then submit again.");
+          setSuccess("Temporary password accepted. Choose a different UAT password below. Never use your production password.");
+          return;
         }
-        if (replacement.length < 12 || replacement === password || replacement !== confirmation) {
-          throw new Error("Use a different password with at least 12 characters and confirm it exactly.");
-        }
-        const update = await supabase.auth.updateUser({ password: replacement });
-        if (update.error) throw new Error("Password update failed. Check the password requirements and retry.");
-        setPassword("");
-        setReplacement("");
-        setConfirmation("");
-        setRotate(false);
-        const completed = await supabase.rpc("be_complete_password_change");
-        if (completed.error || completed.data !== true) {
-          throw new Error("Password changed but verification is pending. Sign in with the new password and contact support if still blocked.");
-        }
-        await supabase.auth.signOut({ scope: "local" });
-        setSuccess("Password changed. Sign in with your new password.");
-        return;
+        resolved.must_change_password = false;
       }
 
       let payload = { identity: resolved, jobs: [], notifications: [], source: "auth:be_field_team_resolve_login" };
@@ -1283,6 +1305,7 @@ function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, paylo
     } catch (err) {
       try { await supabase.auth.signOut({ scope: "local" }); } catch {}
       clearAllSessions();
+      if (rotate) await cancelRotation();
       setError(err?.message || "Could not sign in.");
     } finally {
       setLoading(false);
@@ -1340,24 +1363,6 @@ function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, paylo
     const body = "Please verify my identity and arrange a temporary UAT password for " + account + ". Please use the approved secure channel for credentials.";
     window.location.href = "mailto:support@britiumventures.com?subject=Britium%20UAT%20field%20access&body=" + encodeURIComponent(body);
     setSuccess("Send the draft in your mail app, or contact your UAT administrator directly. No reset email has been sent.");
-  }
-
-  async function forgotPassword(e: React.FormEvent) {
-    e.preventDefault();
-    setSuccess(""); setError("");
-    const email = login.trim().toLowerCase();
-    if (!/^(rider|driver|helper)_(isn|mdy)_\d{3}_uat@britiumventures\.com$/.test(email)) {
-      setError("Enter your Insein or Mandalay UAT field email."); return;
-    }
-    setLoading(true);
-    try {
-      const response = await fetch("/api/password-recovery",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,mode:"rider"})});
-      const result = await response.json().catch(()=>null);
-      if (response.ok && result?.ok) setSuccess("If eligible, check your inbox for a UAT recovery link.");
-      else if (response.status === 429) setError("Please wait before trying again.");
-      else setError("Email delivery is unavailable. Use Draft support request or contact your UAT administrator.");
-    } catch { setError("Unable to reach UAT. Contact your administrator."); }
-    finally { setLoading(false); }
   }
 
   const configured = riderSupabaseConfigured();
@@ -1430,9 +1435,9 @@ function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, paylo
 
         <Card style={{ padding: 24 }}>
           <div style={{ display: "flex", gap: 8, marginBottom: 18 }}>
-            <button onClick={() => setMode("login")} style={buttonStyle(mode === "login" ? "gold" : "ghost")}>Login</button>
-            <button onClick={() => setMode("signup")} style={buttonStyle(mode === "signup" ? "gold" : "ghost")}><UserPlus size={16} /> Sign up</button>
-            <button onClick={() => setMode("forgot")} style={buttonStyle(mode === "forgot" ? "gold" : "ghost")}>Forgot</button>
+            <button disabled={loading || rotate} onClick={() => setMode("login")} style={buttonStyle(mode === "login" ? "gold" : "ghost")}>Login</button>
+            <button disabled={rotate || loading} onClick={() => setMode("signup")} style={buttonStyle(mode === "signup" ? "gold" : "ghost")}><UserPlus size={16} /> Sign up</button>
+            <button disabled={rotate || loading} onClick={() => setMode("forgot")} style={buttonStyle(mode === "forgot" ? "gold" : "ghost")}>Forgot</button>
           </div>
 
           {error && <div style={{ border: `1px solid ${C.red}`, background: "rgba(248,113,113,0.12)", color: C.red, borderRadius: 14, padding: 12, marginBottom: 14 }}>{error}</div>}
@@ -1440,24 +1445,28 @@ function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, paylo
 
           {mode === "login" && (
             <form onSubmit={signIn} style={{ display: "grid", gap: 14 }}>
+              {!rotate && <>
               <div>
                 <label>Rider / Driver / Helper code or email</label>
                 <div style={{ position: "relative" }}>
                   <User size={18} style={{ position: "absolute", left: 13, top: 14, color: C.sub }} />
-                  <input value={login} onChange={(e) => { setLogin(e.target.value); setRotate(false); setReplacement(""); setConfirmation(""); }} placeholder="UAT-RIDER-ISN-001 or UAT email" style={{ ...inputStyle(), paddingLeft: 42 }} />
+                  <input autoComplete="username" disabled={loading} value={login} onChange={(e) => { setLogin(e.target.value); setRotate(false); setReplacement(""); setConfirmation(""); }} placeholder="UAT-RIDER-ISN-001 or UAT email" style={{ ...inputStyle(), paddingLeft: 42 }} />
                 </div>
               </div>
               <div>
                 <label>Password</label>
                 <div style={{ position: "relative" }}>
                   <Lock size={18} style={{ position: "absolute", left: 13, top: 14, color: C.sub }} />
-                  <input autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} type={showPassword ? "text" : "password"} placeholder="Password" style={{ ...inputStyle(), paddingLeft: 42, paddingRight: 42 }} />
+                  <input autoComplete="current-password" disabled={loading} value={password} onChange={(e) => setPassword(e.target.value)} type={showPassword ? "text" : "password"} placeholder="Password" style={{ ...inputStyle(), paddingLeft: 42, paddingRight: 42 }} />
                   <button type="button" onClick={() => setShowPassword(!showPassword)} style={{ position: "absolute", right: 10, top: 8, ...buttonStyle("ghost"), minHeight: 30, padding: 6 }}>
                     {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
               </div>
+              </>}
               {rotate && <>
+                <strong>{login}</strong>
+                <button type="button" disabled={loading} style={buttonStyle("plain")} onClick={cancelRotation}>Cancel and sign out</button>
                 <label>New password (12 or more characters)
                   <input type="password" autoComplete="new-password" required minLength={12} value={replacement} onChange={e => setReplacement(e.target.value)} style={inputStyle()} />
                 </label>
@@ -1480,11 +1489,11 @@ function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, paylo
           )}
 
           {mode === "forgot" && (
-            <form onSubmit={forgotPassword} style={{ display: "grid", gap: 14 }}>
-              <p style={{ color: C.sub, lineHeight: 1.55 }}>If reset emails are unavailable, ask your administrator to verify your identity and issue a temporary password through Account Management. Sign in with it here and choose a new password. Never email a password.</p>
+            <form onSubmit={e=>e.preventDefault()} style={{ display: "grid", gap: 14 }}>
+              <p style={{ color: C.sub, lineHeight: 1.55 }}>Ask your administrator to verify your identity and issue a temporary password through Account Management. Sign in with it here and choose a new password. Never email a password.</p>
               <div><label>Email</label><input value={login} onChange={(e) => setLogin(e.target.value)} style={inputStyle()} placeholder="rider_isn_001_uat@britiumventures.com" /></div>
               <button type="button" onClick={draftHelp} style={buttonStyle("gold")}><Mail size={17} /> Draft support request</button>
-              <button type="submit" disabled={loading} style={buttonStyle("plain")}>Request UAT reset email</button>
+              <p>UAT reset email is unavailable. Contact your administrator for a new temporary password.</p>
             </form>
           )}
         </Card>
