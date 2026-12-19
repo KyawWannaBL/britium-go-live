@@ -35,6 +35,7 @@ try {
     const canonical = SITE_ORIGIN + page.path;
     const image = SITE_ORIGIN + "/website-media/fleet-twilight.webp";
     const metadata = [
+      ...(page.path === "/" ? ['<meta name="business-profile-verification" content="R__daIEuV-wx4ZoFJehnsFcMQo9er8lC9BpFkbER_i8">'] : []),
       `<title>${title}</title>`,
       `<meta name="description" content="${description}">`,
       `<link rel="canonical" href="${canonical}">`,
