@@ -2476,7 +2476,7 @@ function FieldPortal() {
     setMessage("");
 
     try {
-      const { data, error } = await client.rpc("be_uat_lab1220", { p_payload:{pickup_id:id,action:"verify_pickup"} });
+      const { data, error } = await client.rpc("be_field_team_verify_and_release_v140", { p_payload:{pickup_id:id} });
 
       if (error) throw error;
 
@@ -2497,7 +2497,7 @@ function FieldPortal() {
       }
 
       setMessage(
-        `${id}: WAYBILL READY — pickup verified and collected, released to Data Entry.`
+        `${id}: Pickup collected. Check the practice record in Data Entry before printing.`
       );
       await load(session, true);
     } catch (err: any) {
@@ -2590,9 +2590,12 @@ function FieldPortal() {
         if (!operationId) throw new Error("Approve the current photo before upload.");
         publicUrl = await labPhoto(row.photoFile);
         if (parcelPhotoOperations.current.get(rowId)?.id !== operationId || pickupId(selectedJobRef.current || {}) !== currentPickupId) return false;
-        const result = await supabase.rpc("be_uat_lab1220", {p_payload:{action:"photo",pickup_id:currentPickupId,photo:publicUrl,weight}});
+        const result = await supabase.rpc("be_rider_save_parcel_proof", {p_payload:{pickup_id:currentPickupId,photo:publicUrl,weight,idempotency_key: operationId}});
         if (result.error) throw result.error;
         if (!result.data?.ok) throw new Error("Missing photo receipt");
+        const receipt = await supabase.rpc("be_submit_parcel_photo_for_review", {p_payload:{pickup_id:currentPickupId,idempotency_key: operationId}});
+        if (receipt.error) throw receipt.error;
+        if (!receipt.data?.ok) throw new Error("Missing review receipt");
         if (parcelPhotoOperations.current.get(rowId)?.id !== operationId || modalRef.current !== "pickup") return false;
       } else {
         await loadParcelVerificationQueue(currentPickupId,selectedJob);
