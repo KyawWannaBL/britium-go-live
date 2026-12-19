@@ -1,5 +1,27 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
+const UAT_PROJECT_REF = "hgijdyfwmvskchsruknp";
+const UAT_PROJECT_URL = `https://${UAT_PROJECT_REF}.supabase.co`;
+
+function getUatConfig() {
+  const url = String(import.meta.env.VITE_SUPABASE_URL || "").trim().replace(/\/+$/, "");
+  const anon = String(import.meta.env.VITE_SUPABASE_ANON_KEY || "").trim();
+  if (url !== UAT_PROJECT_URL) return null;
+
+  // Publishable keys are opaque; the UAT backend still validates the key.
+  // Legacy JWTs can additionally be checked for project and anonymous role.
+  if (/^sb_publishable_[A-Za-z0-9_-]+$/.test(anon)) return { url, anon };
+  try {
+    const parts = anon.split(".");
+    if (parts.length !== 3) return null;
+    const claims = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/")));
+    if (claims.ref === UAT_PROJECT_REF && claims.role === "anon") return { url, anon };
+  } catch {
+    // Fail closed on missing, malformed or privileged credentials.
+  }
+  return null;
+}
+
 let riderClient: SupabaseClient | null = null;
 
 /**
@@ -12,12 +34,9 @@ let riderClient: SupabaseClient | null = null;
 export function getRiderSupabase(): SupabaseClient {
   if (riderClient) return riderClient;
 
-  const url = String(import.meta.env.VITE_SUPABASE_URL || "").trim();
-  const anon = String(import.meta.env.VITE_SUPABASE_ANON_KEY || "").trim();
-  if (!url || !anon || !/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(url) ||
-      url.includes("dltavabvjwocknkyvwgz") || url.includes("www.britiumexpress.com")) {
-    throw new Error("UAT Rider backend is missing, invalid, or points at Production. Rider connection refused.");
-  }
+  const config = getUatConfig();
+  if (!config) throw new Error("UAT Rider backend configuration is invalid. Use only the approved isolated project and its publishable or anonymous key.");
+  const { url, anon } = config;
 
   riderClient = createClient(url, anon, {
     global: { headers: { "x-britium-data-epoch": "2026-11-01" } },
@@ -35,7 +54,7 @@ export function getRiderSupabase(): SupabaseClient {
 }
 
 export function riderSupabaseConfigured(): boolean {
-  return Boolean(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY);
+  return getUatConfig() !== null;
 }
 
 export default getRiderSupabase;
