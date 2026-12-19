@@ -25,7 +25,9 @@ export async function checkEnterpriseAuthGate() {
   const path = hashPath();
   // AuthLayout owns this route and preserves its merchant query when it
   // needs to send a signed-out user through the login screen.
-  if (isPublic(path) || path === "/merchant-accounts") return;
+  // RiderFieldPortalApp owns its separate sign-in and role checks.
+  // Do not replace rider authentication with an enterprise login redirect.
+  if (isPublic(path) || path === "/merchant-accounts" || path === "/rider-app") return;
   if (hasLocalSession()) return;
 
   try {
@@ -52,3 +54,4 @@ if (document.readyState === "loading") {
 } else {
   start();
 }
+
