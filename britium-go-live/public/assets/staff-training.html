@@ -1,0 +1,83 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-s5LnZJCuGxYPrruB7peEQ42LPFUhQEq4D3vB0qQUARU='; style-src 'sha256-lMMIbAhnCFuWN1f/4vy6IAC7EssF+mzT0IFizDkhRCc='; connect-src 'none'; img-src 'self' data:; base-uri 'none'; form-action 'none'"><title>Britium Staff Training Sandbox</title><style>*{box-sizing:border-box}body{font:15px/1.55 system-ui,sans-serif;background:#f0f4f8;color:#163147;margin:0}header{background:#102b42;color:white;padding:18px max(20px,4vw);display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}header b{color:#ffcf70;display:block;letter-spacing:.08em}header span{font-size:13px;color:#c6d9e7}header strong{border:1px solid #ffcb6a;color:#ffcf70;padding:7px 12px;border-radius:5px;font-size:12px;letter-spacing:.04em}main{max-width:1250px;margin:auto;padding:25px 20px 40px}.intro,.sectionhead{display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap}h1,h2,p{margin:0}h1{font-size:clamp(24px,3vw,35px);line-height:1.3}h2{font-size:18px}p{color:#536a7d;font-size:14px;margin-top:5px}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:20px 0}.stat,.panel,.workspace,aside{background:#fff;border:1px solid #dbe4eb;border-radius:9px;box-shadow:0 2px 6px #152a4010}.stat{padding:15px}.stat span{display:block;color:#526b7d;font-size:13px}.stat b{display:block;font-size:24px;letter-spacing:-.02em}.layout{display:grid;grid-template-columns:240px minmax(0,1fr);gap:15px}aside,.workspace,.panel{padding:18px}nav{display:grid;gap:7px;margin-top:15px}button,select,input{font:inherit}button{cursor:pointer;background:#116588;color:#fff;border:1px solid #116588;border-radius:5px;padding:10px 14px;font-weight:650}button:hover{background:#0c4d6a}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #e0a743;outline-offset:2px}.secondary,nav button{color:#204157;background:#fff;border-color:#c7d7e1}nav button{text-align:left;font-weight:550}nav button[aria-current=true]{color:white;background:#153c56;border-color:#153c56}.secondary:hover,nav button:hover{background:#e1eef5;color:#153c56}.workspace label{display:block;margin:16px 0 5px;font-weight:650}select,input[type=number]{border:1px solid #afc3d3;background:#fff;border-radius:5px;padding:10px;width:100%;color:#17364c}input[type=checkbox]{width:20px;height:20px;vertical-align:middle}.details{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;background:#eff6fa;border:1px solid #dce9f2;border-radius:6px;padding:15px;margin:15px 0}.details span{display:block;font-size:12px;color:#536a7d}.details b{overflow-wrap:anywhere}.badge{padding:5px 9px;background:#ddf1e9;color:#12604a;border-radius:4px;font-size:12px;font-weight:bold}.actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:15px}#status{margin-top:14px;min-height:25px;font-weight:600;color:#12604a}#status.error{color:#a22b27}.panel{margin-top:16px}.table-wrap{overflow-x:auto;margin-top:12px}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}th,td{padding:10px 12px;border-bottom:1px solid #e0e9ef}th{background:#edf3f7;color:#345266;font-size:12px}td:first-child{font-weight:bold}#audit{margin-top:10px}.audit-row{border-bottom:1px solid #e0e9ef;padding:9px 0}.audit-row small{color:#60778a}footer{padding:15px 20px;border-top:1px solid #dce6ef;text-align:center;font-size:12px;color:#4e6577}@media(max-width:700px){.layout{grid-template-columns:1fr}nav{grid-template-columns:repeat(2,1fr)}main{padding:17px 12px}aside,.workspace,.panel{padding:14px}.stats{grid-template-columns:repeat(2,1fr)}.stat b{font-size:20px}}
+</style><script type="module">const roles=['Data Entry','Warehouse','Dispatch','Rider','Customer Service','3rd Party','Finance'];
+const actions={
+ register:['Data Entry','pickup','registered'],
+ receive:['Warehouse','registered','received'],
+ assign:['Dispatch','received','assigned'],
+ accept:['Rider','assigned','accepted'],
+ dispatch:['Rider','accepted','dispatched'],
+ deliver:['Rider','dispatched','delivered'],
+ fail:['Rider','dispatched','failed'],
+ reschedule:['Customer Service','failed','received'],
+ return:['Warehouse','failed','returned'],
+ transfer:['3rd Party','received','carrier'],
+ carrierDeliver:['3rd Party','carrier','delivered'],
+ carrierFail:['3rd Party','carrier','failed'],
+ handover:['Finance','delivered','cash_received'],
+ settle:['Finance','cash_received','settled']
+};
+function createState(){return {version:1,ways:[
+ {id:'TRAIN-001',merchant:'Demo Merchant A',zone:'Yangon',provider:'Britium',item:19000,fee:4000,cod:23000,stage:'pickup'},
+ {id:'TRAIN-002',merchant:'Demo Merchant B',zone:'Yangon',provider:'Britium',item:0,fee:0,cod:0,stage:'pickup'},
+ {id:'TRAIN-003',merchant:'Demo Merchant C',zone:'Other city',provider:'Royal',item:39500,fee:5500,cod:45000,stage:'pickup'},
+ {id:'TRAIN-004',merchant:'Demo Merchant D',zone:'Mandalay',provider:'DK',item:14000,fee:6000,cod:20000,stage:'pickup'},
+ {id:'TRAIN-005',merchant:'Demo Merchant E',zone:'Naypyitaw',provider:'NPT',item:15000,fee:6000,cod:21000,stage:'pickup'},
+ {id:'TRAIN-006',merchant:'Demo Merchant F',zone:'Htauk Kyant',provider:'အဝယ်တော်',item:6000,fee:4000,cod:10000,stage:'pickup'}
+],audit:[]};}
+function act(state, {role,id,action,amount,proof,reason}){
+ const rule=actions[action]; if(!rule||rule[0]!==role)throw Error('Incorrect role for this action.');
+ const way=state.ways.find(w=>w.id===id);if(!way)throw Error('Unknown training Way ID.');
+ if(way.stage!==rule[1])throw Error('Incorrect stage or duplicate action.');
+ if(action==='assign'&&way.provider!=='Britium')throw Error('Use third-party confirmation for this provider.');
+ if(action==='transfer'&&way.provider==='Britium')throw Error('Use internal dispatch for this way.');
+ if(['deliver','carrierDeliver','handover'].includes(action)&&(!Number.isFinite(amount)||amount!==way.cod))throw Error('COD must match the expected training amount.');
+ if(['deliver','carrierDeliver','transfer'].includes(action)&&proof!==true)throw Error('Confirm simulated proof first.');
+ if(['fail','carrierFail','reschedule'].includes(action)&&!reason)throw Error('Select a reason.');
+ const next={...way,stage:rule[2],...(['deliver','carrierDeliver'].includes(action)?{collected:amount}:{}),...(['fail','carrierFail','reschedule'].includes(action)?{reason}: {})};
+ return {...state,ways:state.ways.map(w=>w.id===id?next:w),audit:[...state.audit,{id,role,action,from:way.stage,to:next.stage,at:new Date().toISOString()}]};
+}
+function summary(state){
+ const count=(...stages)=>state.ways.filter(w=>stages.includes(w.stage)).length;
+ const sum=(...stages)=>state.ways.filter(w=>stages.includes(w.stage)).reduce((n,w)=>n+(w.collected||0),0);
+ return {ways:state.ways.length,delivered:count('delivered','cash_received','settled'),returned:count('returned'),settled:count('settled'),collected:sum('delivered','cash_received','settled'),cashInTransit:sum('delivered')};
+}
+
+const $=id=>document.getElementById(id);
+const key='britium-training-only-v1';
+let state=createState();try{const saved=JSON.parse(sessionStorage.getItem(key));if(saved?.version===1&&Array.isArray(saved.ways)&&Array.isArray(saved.audit))state=saved;}catch{}
+let role='Data Entry',selected='TRAIN-001';
+const money=n=>n.toLocaleString('en-US');
+const labels={register:'Register / မှတ်ပုံတင်',receive:'Receive scan / လက်ခံ',assign:'Assign wayplan / တာဝန်ပေး',accept:'Accept assignment / လက်ခံ',dispatch:'Dispatch / ထွက်ခွာ',deliver:'Confirm delivery / ပို့ပြီး',fail:'Failed delivery / မပို့နိုင်',reschedule:'Reschedule / ပြန်ချိန်း',return:'Receive RTO / ပြန်ရောက်',transfer:'Confirm carrier handoff / လွှဲပြောင်း',carrierDeliver:'Confirm carrier delivery / ပို့ပြီး',carrierFail:'Carrier failure / မပို့နိုင်',handover:'Verify cash handover / ငွေလက်ခံ',settle:'Simulate settlement / စာရင်းရှင်း'};
+const stages={pickup:'Pickup requested',registered:'Registered',received:'Warehouse received',assigned:'Wayplan assigned',accepted:'Rider accepted',dispatched:'Dispatched',delivered:'Delivered – cash review',failed:'Failed – follow-up',returned:'RTO received',carrier:'Carrier handed over',cash_received:'Cash verified',settled:'Training settled'};
+const guide={'Data Entry':'Register a sample pickup. Check the ID, provider, item price and expected COD.','Warehouse':'Receive registered parcels or receive failed deliveries back into warehouse.','Dispatch':'Assign an internal Britium wayplan only after warehouse receipt.','Rider':'Accept, dispatch and deliver. Confirm sample proof and exact COD or record a failure.','Customer Service':'Select a reason and reschedule a failed delivery for a new assignment.','3rd Party':'Use carrier handoff and delivery confirmation for Royal, DK, NPT or အဝယ်တော်. Verify sample proof.','Finance':'Verify sample cash handover then simulate settlement. Repeated settlement is rejected.'};
+const mm={'Data Entry':'ဒေတာသွင်း','Warehouse':'ဂိုဒေါင်','Dispatch':'လမ်းကြောင်း','Rider':'ပို့ဆောင်သူ','Customer Service':'ဖောက်သည်ဝန်ဆောင်မှု','3rd Party':'မိတ်ဖက်ပို့ဆောင်ရေး','Finance':'ဘဏ္ဍာရေး'};
+function el(tag,txt,cls){const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e;}
+function notice(msg,error=false){$('status').textContent=msg;$('status').className=error?'error':'';}
+function save(){try{sessionStorage.setItem(key,JSON.stringify(state));}catch{}}
+function render(){
+ const s=summary(state);$('stats').replaceChildren(...[['Sample ways',s.ways],['Delivered',s.delivered],['Returned',s.returned],['Settled',s.settled],['Cash in transit (MMK)',money(s.cashInTransit)]].map(([t,v])=>{const d=el('div',undefined,'stat');d.append(el('span',t),el('b',v));return d;}));
+ $('roles').replaceChildren(...roles.map(r=>{const b=el('button',r+' · '+mm[r]);b.setAttribute('aria-current',String(r===role));b.onclick=()=>{role=r;notice('');render()};return b;}));
+ $('role-title').textContent=role+' / '+mm[role];$('guidance').textContent=guide[role];$('role-badge').textContent='Simulated role';
+ $('way').replaceChildren(...state.ways.map(w=>{const o=el('option',w.id+' · '+w.provider+' · '+stages[w.stage]);o.value=w.id;return o;}));$('way').value=selected;
+ const w=state.ways.find(w=>w.id===selected);$('details').replaceChildren(...[['Status',stages[w.stage]],['Merchant',w.merchant],['Provider',w.provider],['Item price',money(w.item)+' MMK'],['Delivery fee',money(w.fee)+' MMK'],['Expected COD',money(w.cod)+' MMK']].map(([k,v])=>{const d=el('div');d.append(el('span',k),el('b',v));return d;}));
+ const available=Object.keys(actions).filter(a=>actions[a][0]===role&&actions[a][1]===w.stage&&(a!=='assign'||w.provider==='Britium')&&(a!=='transfer'||w.provider!=='Britium'));
+ const c=$('controls');c.replaceChildren();if(!available.length)c.append(el('p','No action for this role at the current stage. Select the appropriate role or another sample way.'));
+ const hasAmount=available.some(a=>['deliver','carrierDeliver','handover'].includes(a)),hasProof=available.some(a=>['deliver','carrierDeliver','transfer'].includes(a)),hasReason=available.some(a=>['fail','carrierFail','reschedule'].includes(a));
+ if(hasAmount){const l=el('label','Simulated actual cash received (MMK)');l.htmlFor='amount';const i=el('input');i.id='amount';i.type='number';i.min='0';i.step='1';i.placeholder='Enter sample COD amount';c.append(l,i);}
+ if(hasProof){const l=el('label');const i=el('input');i.id='proof';i.type='checkbox';l.append(i,document.createTextNode(' Confirm simulated carrier evidence / delivery proof'));c.append(l);}
+ if(hasReason){const l=el('label','Reason / အကြောင်းရင်း');l.htmlFor='reason';const i=el('select');i.id='reason';for(const reason of ['','Recipient unavailable','Phone unavailable','Address correction','Customer requested reschedule','Outside carrier coverage']){const o=el('option',reason||'Select reason');o.value=reason;i.append(o);}c.append(l,i);}
+ const buttons=el('div',undefined,'actions');for(const action of available){const b=el('button',labels[action]);b.onclick=()=>{try{state=act(state,{role,id:selected,action,amount:$('amount')?.value!==''?Number($('amount')?.value):NaN,proof:$('proof')?.checked,reason:$('reason')?.value});save();notice('Training action saved: '+labels[action]);render();}catch(e){notice(e.message,true);}};buttons.append(b);}c.append(buttons);
+ $('register').replaceChildren(...state.ways.map(w=>{const tr=el('tr');for(const v of [w.id,w.provider,w.zone,money(w.cod),stages[w.stage]])tr.append(el('td',v));return tr;}));
+ $('audit').replaceChildren(...(state.audit.length?state.audit.slice().reverse().map(a=>{const d=el('div',undefined,'audit-row');d.append(el('b',a.id+' · '+a.role+' · '+labels[a.action]),el('div',stages[a.from]+' → '+stages[a.to]),el('small',new Date(a.at).toLocaleString()));return d;}):[el('p','No training actions yet.')]));
+}
+$('way').onchange=e=>{selected=e.target.value;notice('');render();};
+$('reset').onclick=()=>{if(confirm('Reset this browser’s training examples and audit trail?')){state=createState();role='Data Entry';selected='TRAIN-001';save();notice('Training reset.');render();}};
+render();
+</script></head><body>
+<header><div><b>BRITIUM EXPRESS</b><span>Staff training workspace</span></div><strong>TRAINING ONLY · NO LIVE DATA</strong></header>
+<main><div class="intro"><div><h1>Practice parcel operations</h1><p>စမ်းသပ်လေ့ကျင့်ရန်သာ • All sample parcels and transactions are simulated. Never enter customer information or real payment details.</p></div><button id="reset" class="secondary">Reset practice / ပြန်စရန်</button></div>
+<section class="stats" id="stats" aria-label="Training summary"></section>
+<div class="layout"><aside><h2>Choose staff role</h2><p>တာဝန်အလိုက် ရွေးချယ်ပါ</p><nav id="roles" aria-label="Training roles"></nav></aside><section class="workspace"><div class="sectionhead"><div><h2 id="role-title"></h2><p id="guidance"></p></div><span id="role-badge" class="badge"></span></div><label for="way">Practice Way ID / နမူနာ Way ID</label><select id="way"></select><div id="details" class="details"></div><div id="controls"></div><div id="status" role="status" aria-live="polite"></div></section></div>
+<section class="panel"><h2>Workflow register / လုပ်ငန်းမှတ်တမ်း</h2><div class="table-wrap"><table><thead><tr><th>Way ID</th><th>Provider</th><th>Destination</th><th>Expected COD (MMK)</th><th>Stage</th></tr></thead><tbody id="register"></tbody></table></div></section>
+<section class="panel"><h2>Training audit trail / လုပ်ဆောင်မှု မှတ်တမ်း</h2><div id="audit"></div></section>
+</main><footer>Browser-local practice only. No Supabase connection, no payment posting, no real staff account permissions. This is not integrated UAT.</footer></body></html>
