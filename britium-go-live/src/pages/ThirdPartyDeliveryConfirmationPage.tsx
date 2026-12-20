@@ -52,9 +52,15 @@ export default function ThirdPartyDeliveryConfirmationPage(){
  const hasDuplicate=(id:string)=>Boolean(uploadedInventory[id]?.rows>1||reconciliation[id]?.duplicate_inventory_way);
  const hasConflict=(r:Row)=>Boolean(reconciliation[r.delivery_way_id]?.inventory_amount_conflict||uploadedInventory[r.delivery_way_id]?.amountConflict||(uploadedInventory[r.delivery_way_id]?.amount!=null&&r.system_cod_amount!=null&&uploadedInventory[r.delivery_way_id].amount!==Number(r.system_cod_amount)));
  const visibleRows=useMemo(()=>reviewOnly?rows.filter(r=>{const d=reconciliation[r.delivery_way_id];return !d||hasConflict(r)||hasDuplicate(r.delivery_way_id)||d.route_review_required||(Object.keys(uploadedInventory).length>0?!uploadedInventory[r.delivery_way_id]:d.inventory_row_count===0);}):rows,[rows,reconciliation,reviewOnly,uploadedInventory]);
- function downloadReview(){const header=['Way ID','Merchant','Recipient','Township','System COD MMK','Inventory COD min MMK','Inventory COD max MMK','Variance MMK','Inventory rows','Route mode','Gate','Review reasons'];
-  const quote=(value:unknown)=>'"'+String(value??'').replace(/"/g,'""')+'"';
-  const data=visibleRows.map(r=>{const d=reconciliation[r.delivery_way_id];const reasons=[hasConflict(r)?'COD_MISMATCH':'',hasDuplicate(r.delivery_way_id)?'DUPLICATE_INVENTORY':'',d?.route_review_required?'ROUTING_REVIEW':'',d&&d.inventory_row_count===0?'NO_REFERENCE_INVENTORY':''].filter(Boolean).join(';');return [r.delivery_way_id,r.merchant_name,r.recipient_name,d?.township,r.system_cod_amount,inventoryAmount(r.delivery_way_id),uploadedInventory[r.delivery_way_id]?.amount??d?.inventory_cod_max,inventoryAmount(r.delivery_way_id)==null?'':Number(r.system_cod_amount||0)-Number(inventoryAmount(r.delivery_way_id)),d?.inventory_row_count,d?.delivery_route_mode,d?.handoff_station_name,reasons].map(quote).join(',')});
+ function downloadReview(){
+  const header=['Way ID','Latest schedule','Township','Route mode','Provider code','Merchant','Merchant code','Recipient','System status','CS status','System COD MMK','Inventory COD min MMK','Inventory COD max MMK','Inventory match status','Variance MMK','Variance status','Finance review','Inventory rows','Gate','Review reasons','CS reason code','CS notes','Schedule occurrences'];
+  const quote=(value:unknown)=>{const raw=String(value??'');const safe=typeof value==='string'&&/^[\s]*[=+@-]/.test(raw)?"'"+raw:raw;return '"'+safe.replace(/"/g,'""')+'"';};
+  const data=visibleRows.map(r=>{
+   const id=r.delivery_way_id,d=reconciliation[id],local=uploadedInventory[id],amount=inventoryAmount(id);
+   const reasons=[hasConflict(r)?'COD_MISMATCH':'',hasDuplicate(id)?'DUPLICATE_INVENTORY':'',d?.route_review_required?'ROUTING_REVIEW':'',r.merchant_prefix_conflict?'MERCHANT_PREFIX_CONFLICT':'',!d?'RECONCILIATION_UNAVAILABLE':'',amount==null?'NO_REFERENCE_INVENTORY':''].filter(Boolean).join(';');
+   const variance=amount==null||r.system_cod_amount==null?null:Number(r.system_cod_amount)-Number(amount);
+   return [id,r.last_schedule_date||'Not yet scheduled',d?.township,d?.delivery_route_mode||'Unverified routing',r.provider_code,r.merchant_name,r.merchant_code,r.recipient_name,r.system_parcel_status||'Not in Parcel Master',r.cs_outcome,r.system_cod_amount,amount,local?.amount??d?.inventory_cod_max,amount==null?'Not matched':'Matched',variance,variance==null?'Pending':variance===0?'Matched':'Difference',r.finance_review_status||'Awaiting CS',local?.rows??d?.inventory_row_count,d?.handoff_station_name,reasons,r.reason_code,r.notes,r.schedule_occurrences].map(quote).join(',');
+  });
   const csv='\uFEFF'+[header.map(quote).join(','),...data].join('\r\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='thirdparty-reconciliation-review.csv';a.click();URL.revokeObjectURL(url);
  }
  const chosen=useMemo(()=>rows.find(r=>r.delivery_way_id===selected?.delivery_way_id)||selected,[rows,selected]);
@@ -79,7 +85,7 @@ export default function ThirdPartyDeliveryConfirmationPage(){
    <button type="button" disabled={busy} onClick={()=>void refresh()} style={{padding:'9px 16px',background:'#f5b942',color:'#111',borderRadius:6}}>Search / Refresh</button>
    <label style={{display:'flex',alignItems:'center',gap:6,fontSize:13}}>Compare Excel <input aria-label="Import inventory Excel" type="file" accept=".xlsx,.xls,.csv" onChange={e=>void importInventory(e.target.files?.[0])}/></label>
    <label style={{display:'flex',alignItems:'center',gap:6}}><input type="checkbox" checked={reviewOnly} onChange={e=>setReviewOnly(e.target.checked)}/> Needs review only</label>
-   <button type="button" disabled={!rows.length} onClick={downloadReview} style={{padding:'9px 13px',background:'#1f4b67',color:'#fff',border:'1px solid #88a4b9',borderRadius:6}}>Export review CSV</button>
+   <button type="button" disabled={busy||!visibleRows.length} onClick={downloadReview} style={{padding:'9px 13px',background:'#1f4b67',color:'#fff',border:'1px solid #88a4b9',borderRadius:6}}>Export review CSV ({visibleRows.length})</button>
   </div>
   <p>{total} current third-party Ways matching this filter. Royal Express parcels are included even when no partner schedule has been recorded; an unscheduled parcel is not proof of dispatch, handover, or delivery.</p>
   {uploadNotice&&<p role="status" style={{color:'#fcd58c'}}>{uploadNotice}</p>}
