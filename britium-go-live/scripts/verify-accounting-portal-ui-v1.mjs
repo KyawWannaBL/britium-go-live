@@ -75,7 +75,8 @@ assertIncludes(pickup, "200,000 MMK", "Pickup COD threshold guidance");
 
 assertIncludes(codSettlement, "FinanceCodCenterPage", "COD Settlement live finance center route");
 if (financeCodCenter.includes('rpc("be_finance_cod_sync_v48"')) throw new Error("Finance COD page loading must not run global reconciliation");
-assertIncludes(financeCodCenter, "be_finance_wayplan_cod_center_v92", "COD Wayplan settlement center");
+assertIncludes(financeCodCenter, 'completeReport(supabase,"be_report_cod_page_v2"', "COD Wayplan paginated settlement center");
+assertIncludes(financeCodCenter, "p_from:from||null,p_to:to||null", "COD server-side date range");
 assertIncludes(workforce, "be_workforce_commission_sync_range_v202", "Workforce bounded delivered-stop commission synchronization");
 assertIncludes(workforce, "be_v_commission_settlement", "Workforce read-only earnings ledger");
 assertIncludes(workforce, "fromDate", "Workforce report historical date range");

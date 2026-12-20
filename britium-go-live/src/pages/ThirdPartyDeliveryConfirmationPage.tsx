@@ -7,7 +7,7 @@ import {CorporateThirdPartyContext} from '@/components/tariff/CorporateTariffPan
 
 const OUTCOMES=['DELIVERED','RTO','FAILED','POSTPONED','NO_ATTEMPT','UNREACHABLE','REFUSED','ADDRESS_ISSUE','LOST','DAMAGED','HANDED_TO_PARTNER','OTHER'];
 const REASONS=['','PHONE_OFF','NOT_ANSWERING','UNREACHABLE','OUT_OF_AREA','ADDRESS_INCORRECT','RECIPIENT_REFUSED','RECIPIENT_ABSENT','TIME_NOT_ENOUGH','CUSTOMER_REQUESTED_POSTPONEMENT','DAMAGED','LOST','RTO_REQUESTED','OTHER'];
-type Row={delivery_way_id:string;last_schedule_date:string;schedule_occurrences:number;merchant_code:string|null;merchant_name:string|null;recipient_name:string|null;system_parcel_status:string|null;system_cod_amount:number|null;cs_outcome:string;revision:number;finance_review_status:string|null;merchant_prefix_conflict:boolean;provider_code:string|null;reason_code:string|null;notes:string|null;};
+type Row={report_date:string|null;delivery_way_id:string;last_schedule_date:string;schedule_occurrences:number;merchant_code:string|null;merchant_name:string|null;recipient_name:string|null;system_parcel_status:string|null;system_cod_amount:number|null;cs_outcome:string;revision:number;finance_review_status:string|null;merchant_prefix_conflict:boolean;provider_code:string|null;reason_code:string|null;notes:string|null;};
 const money=(v:unknown)=>v==null?'Unknown':Number(v).toLocaleString('en-US')+' MMK';
 type Reconcile={delivery_way_id:string;township:string|null;city:string|null;region_state:string|null;delivery_route_mode:string|null;handoff_station_name:string|null;system_cod_amount:number|null;inventory_row_count:number;inventory_cod_min:number|null;inventory_cod_max:number|null;inventory_township:string|null;inventory_amount_conflict:boolean;duplicate_inventory_way:boolean;route_review_required:boolean;parcel_master_row_count:number;};
 type LocalInventory={amount:number|null;township:string|null;sheet:string;rows:number;amountConflict:boolean};
@@ -17,6 +17,7 @@ export default function ThirdPartyDeliveryConfirmationPage(){
  const [outcome,setOutcome]=useState('DELIVERED'),[provider,setProvider]=useState('Royal Express'),[reason,setReason]=useState(''),[note,setNote]=useState(''),[evidence,setEvidence]=useState('');
  const [uploadedInventory,setUploadedInventory]=useState<Record<string,LocalInventory>>({}),[uploadNotice,setUploadNotice]=useState('');
  const [reconciliation,setReconciliation]=useState<Record<string,Reconcile>>({}),[reconcileError,setReconcileError]=useState(''),[reviewOnly,setReviewOnly]=useState(false);
+ const [basis,setBasis]=useState('registered');
  const [from,setFrom]=useState(''),[to,setTo]=useState(''),[includeUndated,setIncludeUndated]=useState(true);
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[modalError,setModalError]=useState(''),[total,setTotal]=useState(0);
  const sequence=React.useRef(0);
@@ -25,8 +26,8 @@ export default function ThirdPartyDeliveryConfirmationPage(){
   const token=++sequence.current, current=()=>token===sequence.current;
   setBusy(true);setRows([]);setTotal(0);setReconciliation({});setReconcileError('');setPage(0);
   try{
-   const data=await completeReport(supabase,'be_report_partner_page_v2',{
-    p_search:search.trim()||null,p_outcome:filter,p_from:from||null,p_to:to||null,p_undated:includeUndated&&!from&&!to
+   const data=await completeReport(supabase,'be_report_partner_page_v3',{
+    p_search:search.trim()||null,p_outcome:filter,p_from:from||null,p_to:to||null,p_basis:basis,p_undated:includeUndated&&!from&&!to
    },r=>r.delivery_way_id,current);
    const details:Record<string,Reconcile>={};
    for(let i=0;i<data.rows.length;i+=300){
@@ -41,7 +42,7 @@ export default function ThirdPartyDeliveryConfirmationPage(){
   }catch(e:any){if(current())setReconcileError(e.message);}finally{if(current())setBusy(false);}
  }
  useEffect(()=>{setRows([]);setTotal(0);setBusy(true);const timer=setTimeout(()=>void refresh(),300);
-  return()=>{clearTimeout(timer);sequence.current++;};},[filter,search,from,to,includeUndated]);
+  return()=>{clearTimeout(timer);sequence.current++;};},[filter,search,from,to,includeUndated,basis]);
  useEffect(()=>setPage(0),[reviewOnly,uploadedInventory]);
  async function importInventory(file:File|undefined){if(!file)return;
   try{if(file.size>15_000_000)throw new Error('File exceeds 15 MB maximum');
@@ -67,13 +68,13 @@ export default function ThirdPartyDeliveryConfirmationPage(){
  const visibleRows=useMemo(()=>reviewOnly?rows.filter(r=>{const d=reconciliation[r.delivery_way_id];return !d||hasConflict(r)||hasDuplicate(r.delivery_way_id)||d.route_review_required||(Object.keys(uploadedInventory).length>0?!uploadedInventory[r.delivery_way_id]:d.inventory_row_count===0);}):rows,[rows,reconciliation,reviewOnly,uploadedInventory]);
  const reportRows=visibleRows;
  function downloadReview(){
-  const header=['Way ID','Latest schedule','Township','Route mode','Provider code','Merchant','Merchant code','Recipient','System status','CS status','System COD MMK','Inventory COD min MMK','Inventory COD max MMK','Inventory match status','Variance MMK','Variance status','Finance review','Inventory rows','Gate','Review reasons','CS reason code','CS notes','Schedule occurrences'];
+  const header=['Way ID',basis+' date','Latest schedule','Township','Route mode','Provider code','Merchant','Merchant code','Recipient','System status','CS status','System COD MMK','Inventory COD min MMK','Inventory COD max MMK','Inventory match status','Variance MMK','Variance status','Finance review','Inventory rows','Gate','Review reasons','CS reason code','CS notes','Schedule occurrences'];
   const quote=(value:unknown)=>{const raw=String(value??'');const safe=typeof value==='string'&&/^[\s]*[=+@-]/.test(raw)?"'"+raw:raw;return '"'+safe.replace(/"/g,'""')+'"';};
   const data=reportRows.map(r=>{
    const id=r.delivery_way_id,d=reconciliation[id],local=uploadedInventory[id],amount=inventoryAmount(id);
    const reasons=[hasConflict(r)?'COD_MISMATCH':'',hasDuplicate(id)?'DUPLICATE_INVENTORY':'',d?.route_review_required?'ROUTING_REVIEW':'',r.merchant_prefix_conflict?'MERCHANT_PREFIX_CONFLICT':'',!d?'RECONCILIATION_UNAVAILABLE':'',amount==null?'NO_REFERENCE_INVENTORY':''].filter(Boolean).join(';');
    const variance=amount==null||r.system_cod_amount==null?null:Number(r.system_cod_amount)-Number(amount);
-   return [id,r.last_schedule_date||'Not yet scheduled',d?.township,d?.delivery_route_mode||'Unverified routing',r.provider_code,r.merchant_name,r.merchant_code,r.recipient_name,r.system_parcel_status||'Not in Parcel Master',r.cs_outcome,r.system_cod_amount,amount,local?.amount??d?.inventory_cod_max,amount==null?'Not matched':'Matched',variance,variance==null?'Pending':variance===0?'Matched':'Difference',r.finance_review_status||'Awaiting CS',local?.rows??d?.inventory_row_count,d?.handoff_station_name,reasons,r.reason_code,r.notes,r.schedule_occurrences].map(quote).join(',');
+   return [id,r.report_date||'',r.last_schedule_date||'Not yet scheduled',d?.township,d?.delivery_route_mode||'Unverified routing',r.provider_code,r.merchant_name,r.merchant_code,r.recipient_name,r.system_parcel_status||'Not in Parcel Master',r.cs_outcome,r.system_cod_amount,amount,local?.amount??d?.inventory_cod_max,amount==null?'Not matched':'Matched',variance,variance==null?'Pending':variance===0?'Matched':'Difference',r.finance_review_status||'Awaiting CS',local?.rows??d?.inventory_row_count,d?.handoff_station_name,reasons,r.reason_code,r.notes,r.schedule_occurrences].map(quote).join(',');
   });
   const csv='\uFEFF'+[header.map(quote).join(','),...data].join('\r\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='thirdparty-reconciliation-review.csv';a.click();URL.revokeObjectURL(url);
  }
@@ -99,12 +100,13 @@ export default function ThirdPartyDeliveryConfirmationPage(){
    <button type="button" disabled={busy} onClick={()=>void refresh()} style={{padding:'9px 16px',background:'#f5b942',color:'#111',borderRadius:6}}>Search / Refresh</button>
    <label style={{display:'flex',alignItems:'center',gap:6,fontSize:13}}>Compare Excel <input aria-label="Import inventory Excel" type="file" accept=".xlsx,.xls,.csv" onChange={e=>void importInventory(e.target.files?.[0])}/></label>
    <label style={{display:'flex',alignItems:'center',gap:6}}><input type="checkbox" checked={reviewOnly} onChange={e=>setReviewOnly(e.target.checked)}/> Needs review only</label>
-   <label>Schedule from <input type="date" value={from} onChange={e=>setFrom(e.target.value)} style={input}/></label>
-   <label>Schedule to <input type="date" value={to} onChange={e=>setTo(e.target.value)} style={input}/></label>
-   <label><input type="checkbox" disabled={!!(from||to)} checked={includeUndated&&!from&&!to} onChange={e=>setIncludeUndated(e.target.checked)}/> Include unscheduled</label>
+   <label>Date by <select style={input} value={basis} onChange={e=>setBasis(e.target.value)}><option value="registered">Registration</option><option value="scheduled">Latest schedule</option><option value="confirmed">CS confirmation</option><option value="settled">Provider settlement</option></select></label>
+   <label>From <input type="date" value={from} onChange={e=>setFrom(e.target.value)} style={input}/></label>
+   <label>To <input type="date" value={to} onChange={e=>setTo(e.target.value)} style={input}/></label>
+   <label><input type="checkbox" disabled={!!(from||to)} checked={includeUndated&&!from&&!to} onChange={e=>setIncludeUndated(e.target.checked)}/> Include Ways missing this date</label>
    <button type="button" disabled={busy||!reportRows.length||Boolean(from&&to&&from>to)} onClick={downloadReview} style={{padding:'9px 13px',background:'#1f4b67',color:'#fff',border:'1px solid #88a4b9',borderRadius:6}}>Export review CSV ({reportRows.length})</button>
   </div>
-  <p>{busy?'Loading all matching Ways…':'Date range uses the latest schedule. Clear both dates to include unscheduled Ways.'}</p>
+  <p>{busy?'Loading all matching Ways…':'Myanmar dates. Clear both dates to include Ways missing the selected date.'}</p>
   <button disabled={!page} onClick={()=>setPage(page-1)}>← Previous</button> · Page {page+1} · <button disabled={(page+1)*100>=reportRows.length} onClick={()=>setPage(page+1)}>Next →</button>
   {from&&to&&from>to&&<p role="alert">Start date must not be after end date.</p>}
   <p>Report rows: {reportRows.length} · Loaded rows: {rows.length} · Matching source rows: {total}</p>
@@ -114,9 +116,9 @@ export default function ThirdPartyDeliveryConfirmationPage(){
   {message&&<p role="status" style={{padding:12,background:'#17324b',borderRadius:6}}>{message}</p>}
   {total===0&&<p role="status" style={{padding:12,border:'1px solid #486a88',borderRadius:7,margin:'8px 0',color:'#fbbf24'}}>No current third-party Ways qualify under the live go-live cutoff. Royal Express Ways should appear once registered in the current Data Entry parcel master, even without an old schedule. Historical schedules remain excluded.</p>}
   <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',minWidth:940}}>
-   <thead><tr>{['Way ID','Latest schedule','Township / branch review','Merchant account','Recipient','System status','CS status','System COD','Inventory COD (reference)','Variance / flags','Finance review','Action'].map(x=><th key={x} style={{textAlign:'left',padding:10,background:'#193a55'}}>{x}</th>)}</tr></thead>
+   <thead><tr>{['Way ID',basis+' date','Latest schedule','Township / branch review','Merchant account','Recipient','System status','CS status','System COD','Inventory COD (reference)','Variance / flags','Finance review','Action'].map(x=><th key={x} style={{textAlign:'left',padding:10,background:'#193a55'}}>{x}</th>)}</tr></thead>
    <tbody>{reportRows.slice(page*100,page*100+100).map(r=><tr key={r.delivery_way_id} style={{borderBottom:'1px solid #36506a'}}>
-    <td style={{padding:9,minWidth:140}}>{r.delivery_way_id}</td><td>{r.last_schedule_date||'Not yet scheduled'}</td><td style={{minWidth:155}}>{reconciliation[r.delivery_way_id]?.township||'—'}<div style={{fontSize:12,color:'#fcd58c'}}>{reconciliation[r.delivery_way_id]?.delivery_route_mode||'Unverified routing'} {reconciliation[r.delivery_way_id]?.route_review_required?'⚠ Review branch':''}</div></td>
+    <td style={{padding:9,minWidth:140}}>{r.delivery_way_id}</td><td>{r.report_date||'—'}</td><td>{r.last_schedule_date||'Not yet scheduled'}</td><td style={{minWidth:155}}>{reconciliation[r.delivery_way_id]?.township||'—'}<div style={{fontSize:12,color:'#fcd58c'}}>{reconciliation[r.delivery_way_id]?.delivery_route_mode||'Unverified routing'} {reconciliation[r.delivery_way_id]?.route_review_required?'⚠ Review branch':''}</div></td>
     <td style={{color:r.merchant_prefix_conflict?'#ffb36b':undefined}}>{r.merchant_name||'Unresolved'} ({r.merchant_code||'—'}){r.merchant_prefix_conflict?' ⚠':''}</td>
     <td>{r.recipient_name||'—'}</td><td>{r.system_parcel_status||'Not in Parcel Master'}</td><td>{r.cs_outcome}</td><td>{money(r.system_cod_amount)}</td><td>{inventoryAmount(r.delivery_way_id)==null?'Not matched':money(inventoryAmount(r.delivery_way_id))}{reconciliation[r.delivery_way_id]?.inventory_cod_min!==reconciliation[r.delivery_way_id]?.inventory_cod_max&&<span style={{color:'#fbbf24'}}> (varies)</span>}</td><td style={{minWidth:145}}>{inventoryAmount(r.delivery_way_id)==null?'Pending':money(Number(r.system_cod_amount||0)-Number(inventoryAmount(r.delivery_way_id)))}{hasConflict(r)&&<div style={{color:'#fda4af'}}>⚠ COD mismatch</div>}{hasDuplicate(r.delivery_way_id)&&<div style={{color:'#fbbf24'}}>⚠ Inventory duplicates</div>}{reconciliation[r.delivery_way_id]?.route_review_required&&<div style={{color:'#fbbf24'}}>⚠ Wrong branch/provider?</div>}</td><td>{r.finance_review_status||'Awaiting CS'}</td>
     <td><button type="button" onClick={()=>choose(r)} style={{padding:'7px 12px',background:'#f5b942',color:'#111',borderRadius:6}}>Confirm / RTO</button></td>
