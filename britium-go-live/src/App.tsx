@@ -255,7 +255,7 @@ function AppRoutes() {
               Enterprise AuthLayout so Rider/Driver/Helper authentication cannot
               be bounced back to the enterprise login page. Backend field RPC/RLS
               remains the authorization boundary for operational actions. */}
-          <Route path="/rider-app" element={<RiderAppPage />} />
+          <Route path="/rider-app" element={<><UatPractice role="mobile-training" /><RiderAppPage /></>} />
 
           <Route element={<AuthLayout />}>
             <Route path="/dashboard" element={<DashboardPage />} />
