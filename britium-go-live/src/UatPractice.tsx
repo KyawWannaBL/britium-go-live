@@ -1,7 +1,102 @@
 import {useState} from 'react'
 import {supabase} from '@/lib/supabaseClient'
 
-export default function UatPractice({role}:{role:string}) {
+import {useEffect,useRef} from 'react'
+import {getRiderSupabase} from './lib/riderPortalSupabase'
+
+export default function UatPractice({role}:{role:string}){
+ if(import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/,'')!=='https://hgijdyfwmvskchsruknp.supabase.co')return null
+ return <><TeamShift mobile={role==='mobile-training'}/>{role!=='mobile-training'&&<LegacyPractice role={role}/>}</>
+}
+type Job={way:string;desk:string;pos:number;title:string;guide:string;source:string;editable:boolean;fields:string[][]}
+type Score={person:string;desk:string;tasks:number;first_pass:number;completed:number;errors:number}
+type EventRow={stamp:string;actor:string;way:string;desk:string;feedback:string;ok:boolean}
+type Board={manager:boolean;role:string;round:number;branch:string;jobs:Job[];history:EventRow[];scores:Score[];message:string}
+const views=['Work queue','Handover log','Competency']
+function TeamShift({mobile}:{mobile:boolean}){
+ const dlg=useRef<HTMLDialogElement>(null)
+ const [open,show]=useState(false),[board,set]=useState<Board>(),[view,tab]=useState(0)
+ const [filter,choose]=useState('Mine'),[search,find]=useState(''),[way,pick]=useState('')
+ const [busy,lock]=useState(false),[error,warn]=useState(''),[msg,note]=useState('')
+ const serial=useRef(0),sending=useRef(false)
+ async function load(payload:Record<string,unknown>={},branch=board?.branch){
+  if(sending.current)return
+  const token=++serial.current
+  const write=Boolean(payload.action)
+  if(write){sending.current=true;lock(true)}
+  try{
+   const client=mobile?getRiderSupabase():supabase
+   const {data,error}=await client.rpc('be_uat_shift21',{p:{branch,...payload}})
+   if(token!==serial.current)return
+   if(error)throw error
+   set(data as Board);warn('')
+   if(write){note(data.message||'New shift opened');if(data.message?.startsWith('Saved'))pick('')}
+  }catch(e:any){if(token===serial.current){warn(e.message||'Refresh your UAT session');if(!write)set(undefined)}}
+  finally{if(write){sending.current=false;lock(false)}}
+ }
+ useEffect(()=>{
+  if(!open)return
+  const timer=setInterval(()=>{if(!document.hidden)void load()},10000)
+  return ()=>clearInterval(timer)
+ },[open,board?.branch])
+ const jobs=board?.jobs||[],mine=jobs.filter(j=>j.editable),done=jobs.filter(j=>j.desk==='Complete').length
+ const rows=jobs.filter(j=>(filter==='All'||(filter==='Mine'?j.editable:j.desk===filter))&&[j.way,j.desk,j.title,j.source].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
+ const current=rows.find(j=>j.way===way)||rows[0]
+ const canSwitch=['superadmin','super-admin'].includes(board?.role||'')
+ return <>
+ <button type="button" style={mobile?{position:'fixed',bottom:136,right:14,zIndex:125,borderRadius:10,background:'#123450',color:'white',padding:10}:{background:'#123450',padding:'12px 18px',color:'white',borderRadius:10,marginBottom:8}} onClick={()=>{dlg.current?.showModal();show(true);void load()}}>UAT · Team shift / ဌာနအလိုက် လေ့ကျင့်ရန်</button>
+ <dialog ref={dlg} className="beShift21" onClose={()=>{serial.current++;show(false);set(undefined);note('');warn('');pick('');find('');choose('Mine');tab(0)}}>
+ <style>{`
+ .beShift21{margin:auto;padding:0;width:min(1240px,97vw);max-width:98vw;height:92dvh;max-height:96dvh;background:#eff4f8;color:#17324a;border:0;border-radius:14px;font:14px/1.65 Arial,"Myanmar Text",sans-serif;overflow:auto}
+ .beShift21::backdrop{background:#05182cd9}
+ .beShift21 .bar{display:flex;flex-wrap:wrap;align-items:center;gap:9px;padding:14px 18px}
+ .beShift21 .topbar{background:#0c2945;color:white;justify-content:space-between}
+ .beShift21 :is(input,button,select){font:inherit;color:#123450;background:white;border:1px solid #b8ccdb;padding:9px 13px;border-radius:7px;max-width:100%}
+ .beShift21 button{cursor:pointer;font-weight:600}.beShift21 button:disabled{opacity:.5}
+ .beShift21 button[aria-pressed=true],.beShift21 form button{background:#006c66;color:white}
+ .beShift21 .grid21{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:15px;padding:0 18px 18px}
+ .beShift21 .card{background:white;border:1px solid #d7e3ec;border-radius:10px;overflow:auto;padding:16px}
+ .beShift21 table{width:100%;border-collapse:collapse;font-size:13px;color:#15304b}
+ .beShift21 :is(td,th){text-align:left;padding:10px;border-bottom:1px solid #dbe5ed;white-space:nowrap}
+ .beShift21 th{background:#e8eff5;color:#15304b}
+ .beShift21 tr.active{background:#e2f4ef}
+ .beShift21 label{display:block;font-weight:bold;margin:14px 0}
+ .beShift21 form :is(input,select,button){display:block;width:100%}
+ .beShift21 h2{font-size:21px;font-weight:bold;margin:8px 0}
+ .beShift21 .evidence{background:#fff5d9;border-left:4px solid #e9a426;padding:14px;margin:14px 0}
+ @media(max-width:800px){.beShift21 .grid21{display:flex;flex-direction:column}.beShift21 .queue{max-height:230px}.beShift21 .bar{padding:9px}}
+ `}</style>
+ <div className="bar topbar"><div><b style={{color:'#ffcc72'}}>BRITIUM EXPRESS　/　STAFF TEST ONLY</b><h2>{board?.branch} · Team shift {board?.round}　{board?.role}</h2>နမူနာစာရင်းသာ သုံးပါ။ ငွေလွှဲခြင်း မရှိပါ။</div>
+ <button onClick={()=>dlg.current?.close()}>Close ×</button></div>
+ <div className="bar">{views.map((v,i)=><button key={v} aria-pressed={view===i} onClick={()=>tab(i)}>{v}</button>)}
+ {canSwitch&&<select aria-label="Training branch" disabled={busy} value={board?.branch} onChange={e=>{set(undefined);note('');choose('All');void load({},e.target.value)}}>{['YGN','ISN','MDY'].map(b=><option key={b}>{b}</option>)}</select>}
+ <button disabled={busy} onClick={()=>void load()}>Refresh</button>
+ {board?.manager&&done===jobs.length&&<button disabled={busy} onClick={()=>void load({action:'next',round:board.round})}>Open next shift</button>}</div>
+ {error&&<div className="bar" role="alert">{error} · Sign in with your training account and refresh.</div>}
+ {!board&&!error&&<p className="bar">Loading branch work…</p>}
+ {board&&view===0&&<>
+ <div className="bar"><b>{mine.length} assigned to my role　·　{done}/{jobs.length} closed</b>
+ <select aria-label="Department queue" value={filter} onChange={e=>{choose(e.target.value);pick('')}}>{Array.from(new Set(['Mine','All',filter,...jobs.map(j=>j.desk)])).map(x=><option key={x}>{x}</option>)}</select>
+ <input type="search" placeholder="Way ID, desk, reference" value={search} onChange={e=>find(e.target.value)}/>Sync every 10s</div>
+ <div className="grid21"><div className="card queue"><table><thead><tr><th>Way ID</th><th>Desk</th><th>Next action</th></tr></thead><tbody>
+ {rows.map(j=><tr key={j.way} className={j===current?'active':''}><td><button onClick={()=>{pick(j.way);note('')}}>{j.way}</button></td><td>{j.desk}</td><td>{j.title||'Closed'}</td></tr>)}</tbody></table>
+ {!rows.length&&<p>No matching work. Select All to follow other departments.</p>}</div>
+ <div className="card"><strong role="status">{msg}</strong>
+ {current&&<><div>{current.way}　/　{current.desk}</div><h2>{current.title||'Completed'}</h2>
+ {current.source&&<div className="evidence">{current.source}</div>}<p>{current.guide}</p>
+ {current.editable?<form key={current.way+':'+current.pos} autoComplete="off" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);void load({action:'submit',way:current.way,pos:current.pos,values:[f.get('0'),f.get('1')]})}}>
+ {current.fields.map(([label,opts],i)=><label key={i}>{label}{opts?<select required name={String(i)} defaultValue=""><option value="">ရွေးပါ</option>{opts.split(',').map(o=><option key={o}>{o}</option>)}</select>:<input required maxLength={60} name={String(i)}/>}</label>)}
+ <button disabled={busy}>{busy?'Saving…':current.title+' →'}</button></form>:<p>Read only · {current.desk}</p>}</>}</div></div></>}
+ {board&&view===1&&<div className="card">Latest 100 actions · Myanmar time · {board.manager?'Branch':'My actions'}<table><thead><tr>{['Time','Staff ID','Way','Desk','Outcome','Correction'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{board.history.map((e,i)=><tr key={i}><td>{new Date(e.stamp).toLocaleString('en-GB',{timeZone:'Asia/Yangon'})}</td><td>{e.actor}</td><td>{e.way}</td><td>{e.desk}</td><td>{e.ok?'Accepted':'Retry'}</td><td>{e.feedback}</td></tr>)}</tbody></table></div>}
+ {board&&view===2&&<div className="card"><h2>{board.manager?'Branch':'My'} competency · All shifts</h2>
+ <p>ပထမအကြိမ် မှန်ကန်မှုနှင့် ပြင်ဆင်ရသည့် အကြိမ်များကို သီးခြားဖော်ပြထားသည်။</p>
+ First-pass rate = tasks correct on first submission ÷ tasks attempted. Incomplete attempts remain visible.
+ <table><thead><tr>{['Staff','Skill','Attempted','Completed','Corrections','First pass','Coaching'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{board.scores.map((s,i)=><tr key={i}><td>{s.person}</td><td>{s.desk}</td><td>{s.tasks}</td><td>{s.completed}</td><td>{s.errors}</td><td>{Math.round(s.first_pass*100/s.tasks)}%</td><td>{s.completed<s.tasks?'Finish open work':s.errors?'Repeat with a supervisor':'No corrections'}</td></tr>)}</tbody></table>
+ {!board.scores.length&&<p>No submissions yet.</p>}</div>}
+ </dialog></>
+}
+
+function LegacyPractice({role}:{role:string}) {
   const [rows,setRows]=useState<any[]>([])
   const [busy,setBusy]=useState(false)
   const [message,setMessage]=useState('')
