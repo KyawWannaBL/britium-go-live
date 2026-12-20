@@ -9,7 +9,105 @@
 <h1>ဝန်ထမ်း လေ့ကျင့်ရေးနှင့် လုပ်ငန်းလမ်းညွှန်</h1>
 <p>အင်းစိန်၊ မန္တလေးနှင့် ရုံးချုပ်အတွက် • အဝါရောင် STAFF TEST — NO LIVE DATA ကို စစ်ပြီးမှ ဝင်ပါ။</p>
 <a href="https://britium-go-live-git-uat-mandala-bd230c-britium-ventures-website.vercel.app/" target="_blank" rel="noopener">Enterprise Sandbox ↗</a><a href="https://britium-go-live-git-uat-mandala-bd230c-britium-ventures-website.vercel.app/#/rider-app" target="_blank" rel="noopener">Rider Sandbox ↗</a></div>
-<div class="toolbar"><a href="#home">အစ</a><a href="#s1">ဌာနခွဲ</a><a href="#s4">Rider</a><a href="#h1">ရုံးချုပ်</a><a href="#h10">Finance</a><a href="#practice">စမ်းဖြေ</a><a href="#english">EN</a></div>
+<div class="toolbar"><a href="#shift">Shift practice</a><a href="#home">အစ</a><a href="#s1">ဌာနခွဲ</a><a href="#s4">Rider</a><a href="#h1">ရုံးချုပ်</a><a href="#h10">Finance</a><a href="#practice">စမ်းဖြေ</a><a href="#english">EN</a></div>
+<div id="shift"></div><script>
+(()=>{
+const root=document.getElementById('shift').attachShadow({mode:'open'});
+const key='be.shift.v1';
+let state={run:1,active:0,events:[]};
+try{const saved=JSON.parse(sessionStorage.getItem(key));if(saved?.run>0&&Array.isArray(saved.events))state=saved}catch{}
+const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const fmt=n=>n.toLocaleString('en-US');
+const normalize=v=>v.trim().toUpperCase().replace(/[၀-၉]/g,x=>String(x.charCodeAt(0)-4160));
+const amount=v=>/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(v)?Number(v.replaceAll(',','')):NaN;
+const field=(label,value,error,options=[],numeric=false)=>({label,value,error,options,numeric});
+const money=(label,value,error)=>field(label,value,error,[],true);
+const providers=['Britium Express','DK','NPT Branch','Royal Express'];
+function cases(run){
+ const shift=run%3, base=24000+shift*3500, fee=3000+shift*500, cod=base+fee, short=500*shift+500;
+ const way='UAT-YGN-'+(3100+run), ref='TR-'+(7010+run);
+ const scan=field('Way ID',way,'Pickup ID ကို သုံး၍ မရပါ။ ပါဆယ်တံဆိပ်ပေါ်ရှိ Way ID ကို ပြန်စစ်ပါ။');
+ const phase=(desk,title,source,task,fields,action,result)=>({desk,title,source,task,fields,action,result});
+ const parcel=(id,merchant,route,steps)=>({id,merchant,route,steps});
+ const local=parcel(way,'TSW','Insein',[
+ phase('Data Entry','စာရင်းသွင်းရန်','Pickup PU-'+run+' · Batch BBB · Original merchant TSW · Insein · Item '+fmt(base)+' · Delivery '+fmt(fee)+' MMK','ပစ္စည်းဖိုးနှင့် ပို့ခကို လက်ခံသူထံမှ ကောက်ခံပါ။ မူရင်းဆိုင်အမည်ဖြင့် စာရင်းသွင်းပါ။',[
+ field('Merchant code','TSW','BBB သည် ဖိုင်အစုကုဒ်သာ ဖြစ်သည်။ မူရင်းဆိုင်ကုဒ်ကို သုံးပါ။'),
+ money('Collect from recipient · MMK',cod,'ပစ္စည်းဖိုးနှင့် ပို့ခ နှစ်ခုလုံး ထည့်ပါ။')],'Register parcel','Registered'),
+ phase('Warehouse','ပစ္စည်းလက်ခံရန်','Pickup PU-'+run+' · Label '+way+' · 1 parcel','တံဆိပ်ပေါ်ရှိ Way ID ကို ရိုက်ထည့်ပြီး လက်ခံပါ။',[scan],'Receive','Received'),
+ phase('Supervisor','လမ်းကြောင်းခွဲရန်','Insein · 1.2 kg · YGN-04 bicycle available · YGN-09 off duty','ရန်ကုန်မြို့တွင်း ပါဆယ်ကို တာဝန်ကျသူထံ ခွဲပေးပါ။',[field('Provider',providers[0],'အင်းစိန်သည် တိုက်ရိုက်ပို့ဆောင်သည့် နယ်မြေဖြစ်သည်။',providers),field('Rider','YGN-04','ယနေ့ တာဝန်ချိန်ကို ပြန်စစ်ပါ။',['YGN-09','YGN-04'])],'Assign route','Assigned to YGN-04'),
+ phase('Warehouse','ထုတ်ပေးရန်','Wayplan WP-'+run+' · '+way+' · YGN-04','Wayplan နှင့် ပါဆယ်ကို တိုက်စစ်ပြီး ထုတ်ပေးပါ။',[scan,field('Rider ID','YGN-04','Wayplan တွင် တာဝန်ပေးထားသည့် Rider ကို စစ်ပါ။')],'Dispatch','Dispatched'),
+ phase('Rider','ပို့ဆောင်မှု အတည်ပြုရန်','YGN-04 · '+way+' · COD '+fmt(cod)+' · POD-01 blurred · POD-02 clear, correct label','လက်ခံသူက ငွေအပြည့်ပေးပြီးပါပြီ။ ငွေစာရင်းနှင့် အထောက်အထားကို စစ်ပါ။',[money('Cash collected · MMK',cod,'ပို့ခကို နောက်တစ်ကြိမ် မပေါင်းပါနှင့်။ COD ကို ပြန်စစ်ပါ။'),field('Proof ID','POD-02','မရှင်းသော ဓာတ်ပုံဖြင့် အတည်မပြုပါနှင့်။',['POD-01','POD-02'])],'Confirm delivery','Delivered'),
+ phase('Cashier','ငွေကွာဟချက် စစ်ရန်','Rider report '+fmt(cod)+' · Cash counted '+fmt(cod-short)+' MMK','ငွေမပြည့်ပါက စာရင်းမပိတ်ဘဲ ကွာဟချက်ကို မှတ်တမ်းတင်ပါ။',[money('Shortage · MMK',short,'Rider စာရင်းမှ လက်ခံရငွေကို နုတ်ပါ။'),field('Disposition','Hold for review','ငွေမပြည့်သေးသဖြင့် အပြည့်ရကြောင်း အတည်မပြုရပါ။',['Close as paid','Hold for review'])],'Record discrepancy','Cash on hold'),
+ phase('Finance review','ထပ်မံပေးသွင်းငွေ စစ်ရန်','Cash '+fmt(cod-short)+' · Top-up '+fmt(short)+' MMK · Receipt '+ref+' · Verified by cashier','ထပ်မံပေးသွင်းငွေ အထောက်အထားနှင့် စုစုပေါင်းကို တိုက်စစ်ပါ။',[field('Receipt reference',ref,'ငွေလက်ခံပြေစာအမှတ်ကို စစ်ပါ။'),money('Reconciled COD · MMK',cod,'မူလရငွေနှင့် ထပ်မံပေးငွေကို ပေါင်းပါ။')],'Reconcile','COD reconciled'),
+ phase('Finance maker','ဆိုင်ရှင်းတမ်း ပြင်ဆင်ရန်','TSW · COD '+fmt(cod)+' · Britium fee '+fmt(fee)+' · Approved credit 1,000 · Deduction 500 MMK','ဆိုင်သို့ပေးရန် အသားတင်ငွေကို တွက်ပြီး စစ်ဆေးသူထံ ပို့ပါ။',[money('Net payable · MMK',base+500,'COD မှ ပို့ခနုတ်ပါ။ Credit ပေါင်း၍ deduction နုတ်ပါ။'),field('Next desk','Independent reviewer','မိမိပြုစုသော စာရင်းကို မိမိကိုယ်တိုင် အတည်မပြုပါနှင့်။',['Payment officer','Independent reviewer','Self approval'])],'Submit draft','Draft awaiting review')
+ ]);
+ const partner=[['Mandalay','DK'],['Naypyitaw','NPT Branch'],['Bago · Royal coverage confirmed','Royal Express']][shift];
+ const ext='UAT-EXT-'+(6400+run),due=42000+run*500;
+ const remote=parcel(ext,'BBW',partner[0],[
+ phase('Operations','မိတ်ဖက်ထံ လွှဲရန်',partner[0]+' · '+ext+' · Manifest MF-'+run,'ပို့ဆောင်မည့် နယ်မြေအတွက် ဝန်ဆောင်မှုပေးသူကို ရွေးပြီး လွှဲစာအမှတ် ထည့်ပါ။',[field('Provider',partner[1],'Mandalay → DK · Naypyitaw → NPT Branch · Bago → Royal Express',providers),field('Manifest','MF-'+run,'Way ID နှင့် လွှဲစာအမှတ် ကွဲပြားသည်။')],'Transfer','Transferred to '+partner[1]),
+ phase('Reconciliation','ထပ်နေသည့် စာရင်း စစ်ရန်',partner[1]+' · Delivered · '+ext+' · COD '+fmt(due)+' MMK · Bank ref '+ref+'B appears twice in import','Way ID နှင့် ဘဏ်အမှတ်တူသော လိုင်းနှစ်ကြောင်းကို တစ်ကြိမ်သာ စာရင်းသွင်းပါ။',[field('Duplicate action','Hold duplicate','ဒုတိယလိုင်းကို စစ်ဆေးရန် ခွဲထားပါ။',['Post both','Hold duplicate','Delete both']),money('Unique COD · MMK',due,'ဘဏ်အမှတ်တူသော ငွေကို နှစ်ကြိမ် မပေါင်းပါနှင့်။')],'Reconcile provider','Duplicate held for review')
+ ]);
+ const date='2027-01-'+String(12+shift);
+ const retry=parcel('UAT-CS-'+(9500+run),'MML','North Dagon',[
+ phase('Rider','ရက်ရွှေ့ရန်','Attempt 1 · 2027-01-10 · Customer requests '+date+' · No cash received','လက်ခံသူ တောင်းဆိုသည့်ရက်ကို မှတ်တမ်းတင်ပါ။',[field('Reason','Customer postponed','ဖုန်းပိတ်ခြင်းနှင့် ရက်ရွှေ့ခြင်းကို ခွဲခြားပါ။',['Phone off','Customer postponed','Refused']),field('Retry date · YYYY-MM-DD',date,'လက်ခံသူ တောင်းဆိုသည့်ရက်ကိုသာ သုံးပါ။')],'Save attempt','Deferred to '+date),
+ phase('Customer service','ပြန်ပို့မည့်စာရင်း စစ်ရန်','Planning date 2027-01-11 · Retry '+date+' · North Dagon, standard coverage','သတ်မှတ်ရက်မတိုင်ခင် ထပ်မံခွဲဝေခြင်းကို တားဆီးပါ။',[field('Queue','Scheduled','ယနေ့စာရင်းထဲ မထည့်ရပါ။',['Dispatch today','Scheduled','Return to merchant']),field('Provider',providers[0],'ပုံမှန် မြောက်ဒဂုံလိပ်စာကို Britium က ပို့ဆောင်ပါသည်။',providers)],'Confirm schedule','Scheduled for '+date)
+ ]);
+ return [local,remote,retry]
+}
+const css=`
+:host{display:block;max-width:1160px;margin:20px auto;color:#17334a;font:14px/1.75 Arial,"Myanmar Text",sans-serif;scroll-margin-top:70px}
+*{box-sizing:border-box}main{border-radius:12px;overflow:hidden;border:1px solid #c5d2da;background:white}
+header,footer,nav{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:14px 20px}
+header{background:#102e48;color:white}header b{color:#ffcb67;font-size:12px;letter-spacing:1px}
+h2,h3,p{margin:0 0 7px}h2{font-size:19px}h3{font-size:17px}small{display:block;font-size:12px}
+button,input,select{font:inherit;color:inherit;border:1px solid #bbcdd8;border-radius:6px;background:white;padding:8px 12px;max-width:100%}
+button{font-weight:bold;cursor:pointer;color:#15354b}button:hover{border-color:#06766c}button[aria-current=true]{background:#dfefed;border-color:#15776e}
+nav{background:#f1f6f9}nav button{text-align:left;flex:1;min-width:175px}nav small{font-weight:normal}
+article{display:grid;grid-template-columns:1fr 1fr;gap:22px;padding:22px}
+aside{padding:14px;background:#f1f6f9;border-left:4px solid #cf8517;margin:10px 0;overflow-wrap:anywhere}
+label{display:block;margin-bottom:10px;font-weight:bold}input,select{display:block;width:100%;font-weight:normal}
+form button{background:#006e67;color:white;width:100%}
+footer,details{border-top:1px solid #d2dfe6;padding:12px 20px}summary{cursor:pointer;font-weight:bold}
+[role=alert]{color:#a43713;margin:8px 0}strong{color:#006b62}li{break-inside:avoid}
+@media(max-width:680px){article{grid-template-columns:1fr;gap:8px;padding:14px}nav{gap:5px;padding:10px}nav button{min-width:100%;padding:5px 10px}nav small{display:inline;margin-left:6px}}
+@media print{:host{display:none}}`;
+function validate(step,values){
+ return step.fields.map((f,i)=>(f.numeric?amount(normalize(values[i])):normalize(values[i]))===(f.numeric?f.value:normalize(f.value))?'':f.error)
+}
+function draw(){
+ const list=cases(state.run),log=state.events;
+ const done=i=>log.filter(e=>e.id===i&&e.ok).length;
+ const i=state.active,c=list[i],step=c.steps[done(i)],last=j=>list[j].steps[done(j)-1]?.result||'Pending';
+ const total=list.reduce((n,x)=>n+x.steps.length,0),passed=log.filter(e=>e.ok).length;
+ const history=log.map(e=>'<li>'+esc([e.time,list[e.id].id,e.desk,e.note].join(' · '))+'</li>').join('');
+ root.innerHTML='<style>'+css+'</style><main><header><div><b>BRITIUM EXPRESS　/　UAT　·　SHIFT '+state.run+'</b><h2>လုပ်ငန်းတာဝန် လက်တွေ့လေ့ကျင့်ရေး</h2>နမူနာအချက်အလက်သာ သုံးပါ။ ငွေအစစ် လွှဲမည်မဟုတ်ပါ။</div><div>'+passed+' / '+total+' completed<small>'+ (log.length-passed)+' corrections requested</small></div></header>'+
+ '<nav>'+list.map((x,j)=>'<button data-case="'+j+'" aria-current="'+(i===j)+'">'+x.id+' · '+x.merchant+'<small>'+x.route+' · '+done(j)+'/'+x.steps.length+'</small><small>'+last(j)+'</small></button>').join('')+'</nav>'+
+ (step?'<article><div><strong>'+step.desk+'　/　'+(done(i)+1)+' of '+c.steps.length+'</strong><h3>'+step.title+'</h3><aside>'+step.source+'</aside><p>'+step.task+'</p><small>တာဝန်တစ်ဆင့်ပြီးတိုင်း နောက်ဌာန၏ လုပ်ငန်းကို ဆက်လက်လေ့ကျင့်ပါ။</small></div><form autocomplete="off">'+step.fields.map((f,k)=>'<label>'+f.label+(f.options.length?'<select name="f'+k+'" required><option value="">ရွေးပါ</option>'+f.options.map(x=>'<option>'+x+'</option>').join('')+'</select>':'<input name="f'+k+'" required maxlength="45" '+(f.numeric?'inputmode="numeric"':'')+'>')+'</label>').join('')+'<div role="alert"></div><button>'+step.action+' →</button></form></article>':
+ '<article><div><strong>'+last(i)+'</strong><h3>'+c.id+'</h3></div><p>'+(passed===total?'လေ့ကျင့်မှုပြီးပါပြီ။ အောက်ပါမှတ်တမ်းကို စစ်၍ ကြီးကြပ်သူထံ တင်ပြပါ။':'နောက်ထပ် လုပ်ဆောင်ရန် ကျန်သည့် Way ID ကို အပေါ်တွင် ရွေးပါ။')+'</p></article>')+
+ '<details '+(passed===total?'open':'')+'><summary>Handover log · လွှဲပြောင်းမှတ်တမ်း ('+log.length+')</summary><ol>'+history+'</ol></details><footer><small>Practice only · ဤ tab အတွင်းသာ မှတ်ထားပါသည်။</small><button id="print">Print handover</button><button id="reset">New shift</button></footer></main>';
+ root.querySelectorAll('[data-case]').forEach(b=>b.onclick=()=>{state.active=Number(b.dataset.case);save();draw()});
+ root.querySelector('#reset').onclick=()=>{if(confirm('လက်ရှိမှတ်တမ်းကို ဖယ်ရှားပြီး နောက်အလှည့် စတင်မည်လား။')){state={run:state.run+1,active:0,events:[]};save();draw()}};
+ root.querySelector('#print').onclick=()=>{
+   const win=window.open('','_blank');if(!win){alert('Allow pop-ups to print the handover.');return}
+   win.document.title='Britium Express · UAT shift '+state.run;
+   win.document.body.innerHTML='<h2>Britium Express · Training handover · '+state.run+'</h2><p>Simulation only · '+passed+'/'+total+' steps · '+(log.length-passed)+' corrections requested · Myanmar time</p>'+list.map((x,j)=>'<p>'+x.id+' · '+last(j)+'</p>').join('')+'<ol>'+history+'</ol>';
+   win.print()
+ };
+ if(step)root.querySelector('form').onsubmit=e=>{
+   e.preventDefault();
+   const form=e.currentTarget,values=step.fields.map((f,k)=>form.elements.namedItem('f'+k).value);
+   const errors=validate(step,values),bad=errors.findIndex(Boolean),ok=bad===-1;
+   const note=ok?step.result+' · '+step.fields.map((f,k)=>f.label+' '+(f.numeric?fmt(f.value):f.value)).join(' / '):step.fields[bad].label+' · '+errors[bad];
+   log.push({id:i,ok,desk:step.desk,note,time:new Date().toLocaleTimeString('en-GB',{timeZone:'Asia/Yangon'})});save();
+   if(ok){draw();root.querySelector('form input,form select,summary')?.focus()}
+   else{const line=document.createElement('li');line.textContent=[log.at(-1).time,c.id,step.desk,note].join(' · ');root.querySelector('ol').append(line);root.querySelector('summary').textContent='Handover log · လွှဲပြောင်းမှတ်တမ်း ('+log.length+')';form.querySelector('[role=alert]').textContent=errors[bad];form.elements.namedItem('f'+bad).focus();root.querySelector('header small').textContent=(log.length-passed)+' corrections requested'}
+ }
+}
+function save(){try{sessionStorage.setItem(key,JSON.stringify(state))}catch{}}
+draw()
+})();
+
+</script>
 <div class="box"><h2>တာဝန်အလိုက် ရွေးဖတ်ရန်</h2><label>ဌာနခွဲ <select id="branch"><option value="ISN">အင်းစိန်</option><option value="MDY">မန္တလေး</option></select></label>
 <label>တာဝန် <select id="role"><option value="s2">ဝန်ထမ်းသစ်</option><option value="s5">Branch Manager</option><option value="s5">Warehouse • ဌာနခွဲ</option><option value="s7">Cashier</option><option value="s4">Rider 001</option><option value="s4">Rider 002</option><option value="s4">Rider 003</option><option value="s4">Driver 001</option><option value="s4">Helper 001</option><option value="s9">Admin</option><option value="h3">Data Entry</option><option value="h5">CS</option><option value="h7">Warehouse • ရုံးချုပ်</option><option value="h8">Supervisor</option><option value="h9">Operations Manager</option><option value="h11">Finance 1</option><option value="h12">Finance 2</option><option value="h13">Finance 3</option><option value="h14">Finance 4</option><option value="h15">Payment Officer</option></select></label><p id="hint"></p><a href="#s2" id="go">သက်ဆိုင်ရာအခန်းသို့ သွားရန် →</a>
 <p>ဤနေရာတွင် တာဝန်ရွေးခြင်းက စနစ်ခွင့်ပြုချက်ကို မပြောင်းပါ။ လက်တွေ့အလုပ်နှင့် စာရွက်ပေါ် လေ့ကျင့်မှုကို သီးခြားမှတ်ပါ။</p></div>
