@@ -1,3 +1,4 @@
+import {completeReport} from "@/lib/completeReport";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, FileText, RefreshCw, WalletCards } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -65,7 +66,12 @@ export default function MerchantSettlementPage(){
    finally{uploadLock.current=false;setUploading(null);}
  }
  async function rpc(name:string,args:Row){ const r=await (supabase as any).rpc(name,args); if(r.error||r.data?.ok===false) throw Object.assign(new Error(r.error?.message||r.data?.error||r.data?.code||"Request failed"),{code:r.error?.code}); return r.data; }
+ const sequence=useRef(0);
+ const [page,setPage]=useState(0);
+ useEffect(()=>setPage(0),[merchant,from,to,statusFilter,search,data]);
  async function load(afterPayment=false){
+   const token=++sequence.current,current=()=>token===sequence.current;
+
    setLoading(true); setError("");
    try {
      // Resolve the actual merchant display name from merchant masters, not from
@@ -78,8 +84,9 @@ export default function MerchantSettlementPage(){
        source("be_merchant_master","merchant_code,merchant_name"),
        source("be_merchant_financial_profiles_v2","merchant_id,merchant_name"),
        source("merchant_master","merchant_code,merchant_name,business_name"),
-       rpc("be_finance_settlement_snapshot_v3",{p_merchant_id:null,p_search:null,p_limit:5000}),
+       completeReport(supabase,"be_report_merchant_page_v2",{p_from:from||null,p_to:to||null,p_merchant_id:null,p_search:null},r=>r.parcel_id,current),
      ]);
+     if(!current()) return;
      const names:Record<string,string>={};
      for(const r of [...(profiles.data||[]),...(legacyMaster.data||[]),...(canonical.data||[])]){
        const code=String(r.merchant_code||r.merchant_id||"").trim().toUpperCase();
@@ -89,7 +96,7 @@ export default function MerchantSettlementPage(){
      setCanonicalMerchantNames(names);
      setData(next);setMerchant((current:string)=>current||String(next.rows?.find((r:Row)=>r.merchant_id)?.merchant_id||""));
    }
-   catch(e:any){setError(afterPayment?"Payment was recorded. Refresh to reload balances and payment history.":e.message);} finally{setLoading(false);}
+   catch(e:any){if(!current())return;setData({rows:[],payments:[],batches:[],wallet:{}});setError(afterPayment?"Payment was recorded. Refresh to reload balances and payment history.":e.message);} finally{if(current())setLoading(false);}
  }
  async function loadRequests(){try{const x=await rpc("be_finance_post_payment_adjustments_list_v1",{});setRequests(Array.isArray(x)?x:[]);}catch(e:any){setError(e.message);}}
  function exportAdjustments(){
@@ -101,7 +108,11 @@ export default function MerchantSettlementPage(){
  }
  async function requestPost(){const ok=await mutate(()=>rpc("be_finance_post_payment_adjustment_request_v1",{p_batch_id:post.batch,p_type:post.type,p_direction:post.direction,p_amount:Number(post.amount),p_reason:post.reason,p_evidence_url:post.evidence.trim()||null}),"Adjustment requested without transferring funds.");if(ok)await loadRequests();}
  async function reviewPost(){const ok=await mutate(()=>rpc("be_finance_post_payment_adjustment_review_v1",{p_adjustment_id:review.id,p_action:review.action,p_note:review.note}),"Review recorded; funds have not been transferred.");if(ok){setReview({id:"",action:"APPROVE",note:""});await loadRequests();}}
- useEffect(()=>{void load();void loadRequests();},[]);
+ useEffect(()=>{void loadRequests();},[]);
+ useEffect(()=>{setLoading(true);setSelected([]);setData({rows:[],payments:[],batches:[],wallet:{}});
+  const timer=setTimeout(()=>void load(),250);
+  return()=>{clearTimeout(timer);sequence.current++;};
+ },[from,to]);
  useEffect(() => {
    if (!merchant) return;
    let current = true;
@@ -128,8 +139,8 @@ export default function MerchantSettlementPage(){
  const postAmountValid=post.amount.trim()!==""&&Number.isFinite(postAmount)&&postAmount>0&&postAmount<=1000000000&&Math.round(postAmount*100)/100===postAmount;
  const postEvidenceValid=!post.evidence.trim()||(/^https:\/\/\S+$/i.test(post.evidence.trim())&&post.evidence.trim().length<=2000);
  const rows=useMemo(()=>(data.rows||[]).filter((r:Row)=>{
-   const day=String(r.created_at||"").slice(0,10);
-   return (!merchant||r.merchant_id===merchant)&&(!from||day>=from)&&(!to||day<=to)&&(!search||JSON.stringify(r).toLowerCase().includes(search.toLowerCase()));
+
+   return (!merchant||r.merchant_id===merchant)&&(!search||JSON.stringify(r).toLowerCase().includes(search.toLowerCase()));
  }),[data.rows,search,merchant,from,to]);
  const merchantNames=useMemo(()=>{
    const names:Record<string,string>={};
@@ -148,11 +159,11 @@ export default function MerchantSettlementPage(){
  const payments=(data.payments||[]).filter((r:Row)=>!merchant||r.merchant_id===merchant);
  const payableBatches=batches.filter((b:Row)=>["APPROVED","PARTIALLY_PAID"].includes(b.status)&&Number(b.outstanding_amount)>0);
  const isRto=(r:Row)=>/RTO|RETURN/.test(String(r.status||"")+" "+String(r.settlement_state||""));
- const isSettled=(r:Row)=>["SETTLED","PAID","FULLY_PAID"].includes(String(r.settlement_state||"").toUpperCase());
+ const isSettled=(r:Row)=>Boolean(r.financial_settled_at)||r.batch_status==="PAID"||r.payment_status==="PAID"||["SETTLED","PAID","FULLY_PAID"].includes(String(r.settlement_state||"").toUpperCase());
  const merchantRows=rows.filter((r:Row)=>!isSettled(r));
  const visibleRows=merchantRows.filter((r:Row)=>statusFilter==="ALL_UNSETTLED"||(statusFilter==="READY"?Boolean(r.settlement_eligible):statusFilter==="RTO"?isRto(r):!r.settlement_eligible&&!isRto(r)));
  const merchantRtoRows=(data.rows||[]).filter((r:Row)=>(!merchant||r.merchant_id===merchant)&&!isSettled(r)&&isRto(r));
- const merchantSettledRows=(data.rows||[]).filter((r:Row)=>(!merchant||r.merchant_id===merchant)&&isSettled(r));
+ const merchantSettledRows=rows.filter((r:Row)=>(!merchant||r.merchant_id===merchant)&&isSettled(r));
  const chosen=rows.filter((r:Row)=>selected.includes(r.parcel_id));
  const eligibleRows=visibleRows.filter((r:Row)=>r.settlement_eligible&&Number(r.merchant_final_settlement_amount)>0&&(!chosen.length||r.merchant_id===chosen[0].merchant_id));
  const selectableIds=eligibleRows.map((r:Row)=>String(r.parcel_id));
@@ -237,16 +248,16 @@ export default function MerchantSettlementPage(){
    },"Confirmed transfers recorded.",true);
  }
  function exportPayments(){
-   const headers=["confirmed_at","batch_number","merchant_id","merchant_name","amount","payment_method","payment_group_reference","payment_reference","bank_account","evidence_url","entered_by","confirmed_by","status"];
-   const cell=(v:unknown)=>'"'+String(v??"").replace(/^[=+@-]/,"' function exportRows(){").replace(/"/g,'""')+'"';
+   const headers=["payment_date","confirmed_at","batch_number","merchant_id","merchant_name","amount","payment_method","payment_group_reference","payment_reference","bank_account","evidence_url","entered_by","confirmed_by","status"];
+   const cell=(v:any)=>'"'+String(v??"").replace(/^[=+@-]/,"'$&").replace(/"/g,'""')+'"';
    const lines=[headers.map(cell).join(","),...payments.map((r:Row)=>headers.map(k=>cell(k==="merchant_name"?merchantName(r.merchant_id):r[k])).join(","))].join("\r\n");
    const url=URL.createObjectURL(new Blob([lines],{type:"text/csv;charset=utf-8"}));
    const a=document.createElement("a");a.href=url;a.download="merchant-payment-history.csv";a.click();URL.revokeObjectURL(url);
  }
- function exportRows(){
-   const headers=["delivery_way_id","merchant_id","amount_entry_type","status","customer_total_collection","cod_reported","cod_received","net_system_delivery_charge","merchant_final_settlement_amount","settlement_state"];
+ function exportRows(report:Row[]=visibleRows){
+   const headers=["report_date","delivery_way_id","merchant_id","amount_entry_type","status","customer_total_collection","cod_reported","cod_received","net_system_delivery_charge","merchant_final_settlement_amount","settlement_state"];
    const cell=(v:any)=>'"'+String(v??"").replace(/^[=+@-]/,"'$&").replace(/"/g,'""')+'"';
-   const csv=[headers.map(cell).join(","),...rows.map((r:Row)=>headers.map(h=>cell(r[h])).join(","))].join("\r\n");
+   const csv=[headers.map(cell).join(","),...report.map((r:Row)=>headers.map(h=>cell(r[h])).join(","))].join("\r\n");
    const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="merchant-settlement.csv";a.click();URL.revokeObjectURL(url);
  }
  function actions(b:Row){
@@ -265,7 +276,7 @@ export default function MerchantSettlementPage(){
    <div className="flex flex-wrap items-center gap-2 text-xs">
     <span className="hidden rounded-lg border border-slate-700 bg-[#06101e] px-3 py-2 lg:block">Outstanding: <strong className="text-amber-400">{money(data.wallet?.britium_owes)}</strong></span>
     <button className={button} disabled={loading||busy} onClick={()=>{void load();void loadRequests();}}><RefreshCw size={14} className="mr-1 inline"/>Refresh</button>
-    <button className={button} disabled={loading} onClick={exportRows}><Download size={14} className="mr-1 inline"/>Export</button>
+    <button className={button} disabled={loading||!visibleRows.length} onClick={()=>exportRows()}><Download size={14} className="mr-1 inline"/>Export unsettled ({visibleRows.length})</button>
     <button className={button} onClick={()=>setDrawer("history")}>Settled History</button>
    </div>
   </header>
@@ -304,7 +315,7 @@ export default function MerchantSettlementPage(){
         <button type="button" className={secondaryStageButton} disabled={!requests.length} onClick={exportAdjustments}>Export adjustment CSV</button>
       </>}
       {activeTab==="history"&&<>
-        <button type="button" data-action="export-payment-history" className={primaryStageButton} disabled={!payments.length} onClick={exportPayments}>Export payments CSV</button>
+        <button type="button" data-action="export-payment-history" className={primaryStageButton} disabled={loading||!payments.length} onClick={exportPayments}>Export payments CSV</button>
         <button type="button" className={secondaryStageButton} disabled={busy||loading} onClick={()=>void load()}>Refresh history</button>
         <button type="button" className={secondaryStageButton} onClick={()=>window.print()}>Print history</button>
       </>}
@@ -330,17 +341,17 @@ export default function MerchantSettlementPage(){
       <div className="flex min-w-0 flex-wrap items-center gap-2">
        <div className="flex overflow-x-auto rounded-lg border border-slate-700 bg-[#112240] p-1">{([{id:"ALL_UNSETTLED",label:"All Unsettled"},{id:"READY",label:"Ready"},{id:"RTO",label:"RTO"},{id:"IN_TRANSIT",label:"Other"}] as const).map(t=><button key={t.id} onClick={()=>{setStatusFilter(t.id);setSelected([]);}} className={"shrink-0 rounded px-2 py-1 text-[11px] font-bold "+(statusFilter===t.id?"bg-amber-400 text-[#06101e]":"text-slate-300")}>{t.label}</button>)}</div>
        <input aria-label="Search settlements" className="w-36 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 sm:w-44" placeholder="Filter Way ID..." value={search} onChange={e=>{setSearch(e.target.value);setSelected([]);}}/>
-       <label className="text-[10px] text-slate-400">From<input type="date" className="ml-1 rounded bg-white p-1.5 text-xs text-slate-900" value={from} onChange={e=>{setFrom(e.target.value);setSelected([]);}}/></label><label className="text-[10px] text-slate-400">To<input type="date" className="ml-1 rounded bg-white p-1.5 text-xs text-slate-900" value={to} onChange={e=>{setTo(e.target.value);setSelected([]);}}/></label>
+       <label className="text-[10px] text-slate-400">Settlement / calculation from<input type="date" className="ml-1 rounded bg-white p-1.5 text-xs text-slate-900" value={from} onChange={e=>{setFrom(e.target.value);setSelected([]);}}/></label><label className="text-[10px] text-slate-400">To<input type="date" className="ml-1 rounded bg-white p-1.5 text-xs text-slate-900" value={to} onChange={e=>{setTo(e.target.value);setSelected([]);}}/></label>
       </div>
      </div>
      <div className="min-h-0 flex-1 overflow-auto">
       <table className="w-full min-w-[780px] border-collapse text-left text-xs">
        <thead className="sticky top-0 z-10 bg-amber-400 text-[10px] font-extrabold uppercase tracking-wide text-[#06101e]"><tr>{["Select","Way ID / date","Collection type","Delivery state","Expected COD","Britium Fee","Net Payable"].map(h=><th key={h} className="px-3 py-3">{h}</th>)}</tr></thead>
-       <tbody className="divide-y divide-slate-200 bg-slate-50 text-slate-900">{visibleRows.slice(0,200).map((r:Row)=><tr key={r.parcel_id} className={selected.includes(r.parcel_id)?"bg-amber-100":"hover:bg-sky-50"}><td className="px-3 py-2"><input type="checkbox" aria-label={"Select "+r.delivery_way_id} checked={selected.includes(r.parcel_id)} disabled={!r.settlement_eligible||Number(r.merchant_final_settlement_amount)<=0||busy||!canCreate} onChange={()=>toggle(r)}/></td><td className="px-3 py-2 font-mono font-bold text-sky-950">{r.delivery_way_id}<div className="text-[10px] font-normal text-slate-500">{String(r.created_at||"").slice(0,10)}</div></td><td className="px-3 py-2 text-[10px]">{r.amount_entry_type}</td><td className="px-3 py-2"><span className={"rounded px-2 py-1 text-[10px] font-bold "+(r.settlement_eligible?"bg-emerald-100 text-emerald-800":isRto(r)?"bg-rose-100 text-rose-800":"bg-slate-200 text-slate-700")}>{r.status||r.settlement_state||"UNKNOWN"}</span>{r.validation_status!=="OK"&&<p className="mt-1 max-w-[160px] text-[10px] text-rose-700">{r.validation_message}</p>}</td><td className="px-3 py-2 text-right font-mono">{money(r.customer_total_collection)}</td><td className="px-3 py-2 text-right font-mono">{money(r.net_system_delivery_charge)}</td><td className={"px-3 py-2 text-right font-mono font-extrabold "+(Number(r.merchant_final_settlement_amount)<0?"text-rose-700":"text-emerald-800")}>{money(r.merchant_final_settlement_amount)}</td></tr>)}</tbody>
+       <tbody className="divide-y divide-slate-200 bg-slate-50 text-slate-900">{visibleRows.slice(page*200,page*200+200).map((r:Row)=><tr key={r.parcel_id} className={selected.includes(r.parcel_id)?"bg-amber-100":"hover:bg-sky-50"}><td className="px-3 py-2"><input type="checkbox" aria-label={"Select "+r.delivery_way_id} checked={selected.includes(r.parcel_id)} disabled={!r.settlement_eligible||Number(r.merchant_final_settlement_amount)<=0||busy||!canCreate} onChange={()=>toggle(r)}/></td><td className="px-3 py-2 font-mono font-bold text-sky-950">{r.delivery_way_id}<div className="text-[10px] font-normal text-slate-500">{String(r.created_at||"").slice(0,10)}</div></td><td className="px-3 py-2 text-[10px]">{r.amount_entry_type}</td><td className="px-3 py-2"><span className={"rounded px-2 py-1 text-[10px] font-bold "+(r.settlement_eligible?"bg-emerald-100 text-emerald-800":isRto(r)?"bg-rose-100 text-rose-800":"bg-slate-200 text-slate-700")}>{r.status||r.settlement_state||"UNKNOWN"}</span>{r.validation_status!=="OK"&&<p className="mt-1 max-w-[160px] text-[10px] text-rose-700">{r.validation_message}</p>}</td><td className="px-3 py-2 text-right font-mono">{money(r.customer_total_collection)}</td><td className="px-3 py-2 text-right font-mono">{money(r.net_system_delivery_charge)}</td><td className={"px-3 py-2 text-right font-mono font-extrabold "+(Number(r.merchant_final_settlement_amount)<0?"text-rose-700":"text-emerald-800")}>{money(r.merchant_final_settlement_amount)}</td></tr>)}</tbody>
       </table>
       {!loading&&!visibleRows.length&&<p className="p-6 text-center text-sm text-slate-400">No unsettled parcels match this merchant and filter.</p>}
      </div>
-     <div className="flex shrink-0 justify-between gap-2 border-t border-slate-800 bg-[#0a192f] px-4 py-2 text-[11px] text-slate-400"><span>Showing {Math.min(visibleRows.length,200)} of {visibleRows.length} unsettled · {selected.length} selected · Settled items hidden</span><button className="font-semibold text-sky-400" onClick={()=>setDrawer("history")}>View settled parcels</button></div>
+     <div className="flex shrink-0 justify-between gap-2 border-t border-slate-800 bg-[#0a192f] px-4 py-2 text-[11px] text-slate-400"><button disabled={!page} onClick={()=>setPage(page-1)}>← Previous</button><button disabled={(page+1)*200>=visibleRows.length} onClick={()=>setPage(page+1)}>Next →</button><span>Page {page+1} · {Math.max(0,Math.min(visibleRows.length-page*200,200))} of {visibleRows.length} unsettled · {selected.length} selected · Settled items hidden</span><button className="font-semibold text-sky-400" onClick={()=>setDrawer("history")}>View settled parcels</button></div>
     </section>
     <section className={(mobilePayout?"flex ":"hidden ")+"min-h-0 min-w-0 flex-col overflow-hidden bg-[#0b1628] lg:col-span-5 lg:flex xl:col-span-4"}>
      <div className="shrink-0 border-b border-slate-800 bg-[#0a192f] px-4 py-3"><p className="text-[10px] font-bold uppercase tracking-wider text-amber-400">STEP 2 · Cashier Payout Sheet</p><h2 className="mt-1 truncate text-sm font-extrabold">{merchant?merchantLabel(merchant):"Select a merchant"} — Settlement builder</h2></div>
@@ -412,7 +423,7 @@ export default function MerchantSettlementPage(){
     <div className="mt-3 space-y-2">{requests.map((a:Row)=><div className="rounded-xl border border-slate-700 p-3" key={a.id}><p>{a.batch_number} · {merchantLabel(a.merchant_id)} · {a.adjustment_type} · {money(Math.abs(Number(a.difference||0)))} · {a.status}</p><p className="text-sm text-slate-300">Reason: {a.reason}</p>{a.supporting_document_url&&<p className="mt-1 text-sm"><SettlementReceiptLink url={a.supporting_document_url} label="View adjustment evidence"/></p>}<p className="text-xs text-slate-400">Requested: {a.requested_by||"Unknown"} · Reviewed: {a.approved_by||"Pending"} · {a.created_at?new Date(a.created_at).toLocaleString():""}</p>{a.status==="APPROVED_UNPAID"&&<p className="text-amber-300 text-sm">Approved; payment not yet confirmed.</p>}{a.status==="PAID"&&<p className="text-sky-300 text-sm">Marked paid in Finance. Payment reference and supporting receipt must be reconciled separately; they are not included in this adjustment register.</p>}{a.status==="REJECTED"&&<p className="text-slate-400 text-sm">Rejected; no payment is authorized.</p>}{a.status==="PENDING_APPROVAL"&&canReviewPost&&<button className={button+" mt-2"} onClick={()=>setReview({...review,id:a.id})}>Review this request</button>}</div>)}</div>
     {review.id&&<div className="mt-3 flex flex-wrap gap-3"><select className={field} value={review.action} onChange={e=>setReview({...review,action:e.target.value})}><option value="APPROVE">Approve (unpaid)</option><option value="REJECT">Reject</option></select><input className={field} placeholder="Review note (required)" maxLength={1000} value={review.note} onChange={e=>setReview({...review,note:e.target.value})}/><button className={button} disabled={busy||!canReviewPost||review.note.trim().length<8} onClick={()=>void reviewPost()}>Record independent review</button></div>}
   </section>}
-  {activeTab==="history"&&<section id="settlement-history" role="tabpanel" className="rounded-2xl border border-slate-700 bg-[#0a192f] p-4 md:p-5"><h2 className="text-xl font-bold">Payment history</h2><div className="mt-4 overflow-auto"><table className="w-full min-w-[900px] text-left text-sm"><thead><tr>{["Date","Batch / merchant","Amount","Method","Reference","Account","Evidence","Entered / confirmed by","Status"].map(h=><th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>{payments.map((p:Row)=><tr key={p.id} className="border-t border-slate-700"><td className="p-3">{new Date(p.confirmed_at||p.created_at).toLocaleString()}</td><td className="p-3">{p.batch_number}<br/>{merchantLabel(p.merchant_id)}</td><td className="p-3">{money(p.amount)}</td><td className="p-3">{p.payment_method}</td><td className="p-3">{p.payment_group_reference||p.payment_reference}</td><td className="p-3">{p.bank_account||"—"}</td><td className="p-3">{<SettlementReceiptLink url={p.evidence_url||""}/>}</td><td className="p-3">{p.entered_by}<br/>{p.confirmed_by}</td><td className="p-3">{p.status}</td></tr>)}</tbody></table>{!payments.length&&<p className="p-5">No recorded payments.</p>}</div></section>}
+  {activeTab==="history"&&<section id="settlement-history" role="tabpanel" className="rounded-2xl border border-slate-700 bg-[#0a192f] p-4 md:p-5"><h2 className="text-xl font-bold">Payment history</h2><div>Payment date <input className={field} type="date" value={from} onChange={e=>setFrom(e.target.value)}/> to <input className={field} type="date" value={to} onChange={e=>setTo(e.target.value)}/></div><div className="mt-4 overflow-auto"><table className="w-full min-w-[900px] text-left text-sm"><thead><tr>{["Date","Batch / merchant","Amount","Method","Reference","Account","Evidence","Entered / confirmed by","Status"].map(h=><th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>{payments.map((p:Row)=><tr key={p.id} className="border-t border-slate-700"><td className="p-3">{new Date(p.confirmed_at||p.created_at).toLocaleString()}</td><td className="p-3">{p.batch_number}<br/>{merchantLabel(p.merchant_id)}</td><td className="p-3">{money(p.amount)}</td><td className="p-3">{p.payment_method}</td><td className="p-3">{p.payment_group_reference||p.payment_reference}</td><td className="p-3">{p.bank_account||"—"}</td><td className="p-3">{<SettlementReceiptLink url={p.evidence_url||""}/>}</td><td className="p-3">{p.entered_by}<br/>{p.confirmed_by}</td><td className="p-3">{p.status}</td></tr>)}</tbody></table>{!payments.length&&<p className="p-5">No recorded payments.</p>}</div></section>}
 
   </div>
   {drawer&&<div className="fixed inset-0 z-50 flex justify-end bg-black/70" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setDrawer(null);}}><aside role="dialog" aria-modal="true" aria-label={drawer==="rto"?"Return parcel inspection":drawer==="history"?"Settled history":"Adjustment requests"} className={`flex h-full w-full ${drawer==="rto"?"max-w-4xl":"max-w-xl"} flex-col border-l border-slate-700 bg-[#0a192f] text-white shadow-2xl`}><div className="flex shrink-0 items-center justify-between border-b border-slate-700 p-4"><h2 className="font-extrabold">{drawer==="rto"?"RTO Inspector & Fee Review":drawer==="history"?"Settled Parcels & Payment History":"Refund & Promotion Adjustments"}</h2><button aria-label="Close drawer" className={button} onClick={()=>setDrawer(null)}>Close</button></div><div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 text-sm">
@@ -429,7 +440,7 @@ export default function MerchantSettlementPage(){
      {merchantRtoRows.filter(row=>!rtoRows.some(rto=>rto.delivery_way_id===String(row.delivery_way_id).trim().toUpperCase())).map((row:Row)=><div key={row.parcel_id} className="rounded-xl border border-slate-700 p-3"><strong className="text-rose-300">{row.delivery_way_id}</strong><p className="mt-1 text-slate-300">{row.status} · Review the recorded return date and service type.</p></div>)}
      {currentRtoPreview&&!currentRtoPreview.error&&!rtoRows.length&&!merchantRtoRows.length&&<p>No RTO items found for this merchant.</p>}
    </>}
-   {drawer==="history"&&<><h3 className="font-bold text-amber-400">Settled ways · {merchant?merchantLabel(merchant):"All merchants"}</h3>{merchantSettledRows.slice(0,100).map((r:Row)=><div key={r.parcel_id} className="flex justify-between gap-3 border-b border-slate-700 py-2"><span>{r.delivery_way_id}</span><strong>{money(r.merchant_final_settlement_amount)}</strong></div>)}{!merchantSettledRows.length&&<p>No settled parcel rows returned in this snapshot.</p>}<h3 className="pt-4 font-bold text-amber-400">Confirmed payment records</h3>{payments.slice(0,100).map((p:Row)=><div key={p.id} className="rounded-lg border border-slate-700 p-3"><p className="font-semibold">{p.batch_number} · {money(p.amount)}</p><p className="text-xs text-slate-400">{p.payment_method} · {p.payment_group_reference||p.payment_reference}</p><SettlementReceiptLink url={p.evidence_url||""}/></div>)}</>}
+   {drawer==="history"&&<><h3 className="font-bold text-amber-400">Settled ways · {merchant?merchantLabel(merchant):"All merchants"}</h3><button className={button} disabled={loading||!merchantSettledRows.length} onClick={()=>exportRows(merchantSettledRows)}>Export settled CSV ({merchantSettledRows.length})</button>{merchantSettledRows.map((r:Row)=><div key={r.parcel_id} className="flex justify-between gap-3 border-b border-slate-700 py-2"><span>{r.delivery_way_id}</span><strong>{money(r.merchant_final_settlement_amount)}</strong></div>)}{!merchantSettledRows.length&&<p>No settled parcel rows returned in this snapshot.</p>}<h3 className="pt-4 font-bold text-amber-400">Confirmed payment records</h3>{payments.slice(0,100).map((p:Row)=><div key={p.id} className="rounded-lg border border-slate-700 p-3"><p className="font-semibold">{p.batch_number} · {money(p.amount)}</p><p className="text-xs text-slate-400">{p.payment_method} · {p.payment_group_reference||p.payment_reference}</p><SettlementReceiptLink url={p.evidence_url||""}/></div>)}</>}
    {drawer==="adjustments"&&<><p>Use the Adjustments tab to submit and review requests with the existing approval functions.</p><button className={button} onClick={()=>{setDrawer(null);setActiveTab("adjustments");}}>Open adjustment workflow</button></>}
   </div></aside></div>}
  </main>;

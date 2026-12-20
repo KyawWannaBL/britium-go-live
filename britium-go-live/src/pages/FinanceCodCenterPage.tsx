@@ -1,4 +1,5 @@
 // @ts-nocheck
+import {completeReport} from "@/lib/completeReport";
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -120,7 +121,9 @@ function Badge({ status }: { status: string }) {
 
 export default function FinanceCodCenterPage() {
   const [rows, setRows] = useState<Row[]>([]);
-  const [summary, setSummary] = useState<Row>({});
+  const [from,setFrom]=useState(""), [to,setTo]=useState("");
+  const [page,setPage]=useState(0);
+  const sequence=React.useRef(0);
   const [exceptionHolds, setExceptionHolds] = useState<Row[]>([]);
   const [reviewRows, setReviewRows] = useState<Row[]>([]);
   const [reviewError, setReviewError] = useState("");
@@ -156,6 +159,15 @@ export default function FinanceCodCenterPage() {
     });
   }, [rows, filter, query]);
 
+  const summary=useMemo(()=>({
+    total_expected:visibleRows.reduce((s,r)=>s+Number(r.cod_expected||0),0),
+    total_collected:visibleRows.reduce((s,r)=>s+Number(r.cod_collected||0),0),
+    pending_settlement:visibleRows.reduce((s,r)=>s+(r.settlement_status==="PENDING_SETTLEMENT"?Number(r.cod_collected||0):0),0),
+    settled:visibleRows.reduce((s,r)=>s+(r.settlement_status==="SETTLED"?Number(r.cod_collected||0):0),0),
+    exception_hold_count:exceptionHolds.length,
+    exception_hold_amount:exceptionHolds.reduce((s,r)=>s+Number(r.reported_collected??r.expected_cod??0),0)
+  }),[visibleRows,exceptionHolds]);
+  useEffect(()=>setPage(0),[query,filter,rows]);
   const selectedRows = useMemo(
     () => visibleRows.filter((r) => selected[`${r.wayplan_id}|${r.delivery_way_id}`]),
     [visibleRows, selected]
@@ -164,6 +176,8 @@ export default function FinanceCodCenterPage() {
   const selectedTotal = selectedRows.reduce((sum, r) => sum + Number(r.cod_collected || 0), 0);
 
   async function loadData() {
+    const token=++sequence.current,current=()=>token===sequence.current;
+    setRows([]);setActiveRow(null);setSelected({});setExceptionHolds([]);
     setLoading(true);
     setError("");
     setMessage("");
@@ -174,29 +188,26 @@ export default function FinanceCodCenterPage() {
       // triggered ledger/accounting reconciliation and timed out before
       // the queue could be displayed. Delivery events sync their own COD
       // records; Finance actions remain explicit and audited.
-      const { data, error } = await supabase.rpc("be_finance_wayplan_cod_center_v92", {
-        p_limit: 500,
-      });
-
-      if (error) throw error;
-      if (data?.ok === false) throw new Error(data?.error || "Finance COD load failed.");
-
-      setRows(Array.isArray(data?.rows) ? data.rows : []);
+      const data=await completeReport(supabase,"be_report_cod_page_v2",{p_from:from||null,p_to:to||null},r=>r.id,current);
+      if(!current())return;
+      setRows(data.rows);
       const review = await (supabase as any).from("be_wayplan_cod_settlements")
         .select("delivery_way_id,wayplan_id,recipient_name,cod_expected,cod_collected,settlement_status,metadata")
         .in("delivery_way_id",["D1023-KSC-026","D1023-KSC-033","D1023-KSC-042","D1023-KSC-128","D1023-KSC-129","D1021-BBW-067","D1021-RYP-009","D1023-KSC-021","D1023-KSC-024","D1023-KSC-052","D1023-KSC-058"]);
+      if(!current())return;
       setReviewError(review.error ? review.error.message : "");
       setReviewRows((review.data || []).filter((r: Row) => ["REVIEW_HOLD","FINANCE_REVIEW_QUEUE"].includes(r.metadata?.reconciliation_review_state)));
-      setSummary(data?.summary || {});
+
       setExceptionHolds(Array.isArray(data?.exception_holds) ? data.exception_holds : []);
-      if (!activeRow && Array.isArray(data?.rows) && data.rows.length) {
+      if (Array.isArray(data?.rows) && data.rows.length) {
         setActiveRow(data.rows[0]);
       }
     } catch (err: any) {
+      if(!current())return;
       console.error(err);
       setError(err?.message || "Could not load finance COD center.");
     } finally {
-      setLoading(false);
+      if(current())setLoading(false);
     }
   }
 
@@ -332,7 +343,7 @@ export default function FinanceCodCenterPage() {
       headers.join(","),
       ...data.map((r) =>
         headers
-          .map((h) => `"${String(r[h] ?? "").replace(/"/g, '""')}"`)
+          .map((h) => `"${String(r[h] ?? "").replace(/^\s*[=+@-]/,m=>typeof r[h]==="string"?"'"+m:m).replace(/"/g, '""')}"`)
           .join(",")
       ),
     ].join("\n");
@@ -347,8 +358,8 @@ export default function FinanceCodCenterPage() {
   }
 
   useEffect(() => {
-    void loadData();
-  }, []);
+    void loadData();return ()=>{sequence.current++;};
+  }, [from,to]);
 
   return (
     <main style={{ minHeight: "100vh", background: C.bg, color: C.text, padding: 20 }}>
@@ -371,7 +382,7 @@ export default function FinanceCodCenterPage() {
               <button onClick={settleWholeWayplan} disabled={loading || !activeRow} style={btn("gold")}>
                 <Banknote size={16} /> Settle Whole Wayplan
               </button>
-              <button onClick={exportCsv} style={btn("blue")}>
+              <button disabled={loading||!visibleRows.length} onClick={exportCsv} style={btn("blue")}>
                 <Download size={16} /> Export CSV
               </button>
             </div>
@@ -413,7 +424,7 @@ export default function FinanceCodCenterPage() {
               <Badge status="HOLD_EXCEPTION" />
             </div>
             <div style={{ display: "grid", gap: 8 }}>
-              {exceptionHolds.slice(0, 25).map((h: any) => (
+              {exceptionHolds.map((h: any) => (
                 <div key={h.delivery_way_id} style={{ display: "grid", gridTemplateColumns: "1.1fr 1fr 1fr 1.2fr", gap: 10, borderTop: `1px solid ${C.border}`, padding: "10px 0", fontSize: 12 }}>
                   <div><strong style={{ color: C.gold }}>{h.delivery_way_id}</strong><div style={{ color: C.sub }}>{h.pickup_id || "-"}</div></div>
                   <div>{h.rider_code || h.driver_code || "-"}<div style={{ color: C.sub }}>Field workforce</div></div>
@@ -426,6 +437,14 @@ export default function FinanceCodCenterPage() {
         )}
 
         <Card>
+          <div style={{display:"flex",gap:12,flexWrap:"wrap",marginBottom:12}}>
+            <label>From <input type="date" value={from} onChange={e=>setFrom(e.target.value)} /></label>
+            <label>To <input type="date" value={to} onChange={e=>setTo(e.target.value)} /></label>
+            <span>Myanmar dates · Settled by settlement date · Pending by delivery date · Separate holds by hold date</span>
+            <button disabled={!page} onClick={()=>setPage(page-1)}>← Previous</button>
+            <span>Page {page+1} · {visibleRows.length} matches</span>
+            <button disabled={(page+1)*100>=visibleRows.length} onClick={()=>setPage(page+1)}>Next →</button>
+          </div>
           <div style={{ display: "grid", gridTemplateColumns: "220px 1fr 260px auto auto", gap: 10, marginBottom: 12, alignItems: "center" }}>
             <select value={filter} onChange={(e) => setFilter(e.target.value)} style={input()}>
               <option value="ALL">All Status</option>
@@ -451,7 +470,7 @@ export default function FinanceCodCenterPage() {
             />
 
             <button onClick={toggleAll} style={btn("plain")}>
-              {selectedRows.length === visibleRows.length && visibleRows.length ? "Clear" : "Select All"}
+              {selectedRows.length === visibleRows.length && visibleRows.length ? "Clear" : "Select all "+visibleRows.length+" matches"}
             </button>
 
             <div style={{ color: C.sub, fontSize: 12 }}>
@@ -476,7 +495,7 @@ export default function FinanceCodCenterPage() {
                 </tr>
               </thead>
               <tbody>
-                {visibleRows.length ? visibleRows.map((r) => {
+                {visibleRows.length ? visibleRows.slice(page*100,page*100+100).map((r) => {
                   const key = `${r.wayplan_id}|${r.delivery_way_id}`;
                   return (
                     <tr

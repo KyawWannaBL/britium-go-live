@@ -1,3 +1,4 @@
+import {completeReport} from "@/lib/completeReport";
 import React,{useEffect,useState} from 'react';
 import {codPaymentTypeLabel} from '@/lib/paymentAllocations';
 import {supabase} from '@/integrations/supabase/client';
@@ -12,13 +13,12 @@ export default function FinanceCollectionTotals({refreshKey=0}:{refreshKey?:numb
  const [reviewQueue,setReviewQueue]=useState<any[]>([]),[reviewError,setReviewError]=useState('');
  const [exportError,setExportError]=useState('');
  useEffect(()=>{let active=true;(async()=>{try{
- const {data,error}=await (supabase as any).rpc('be_finance_ground_reconciliation_queue_v1',{p_limit:1000});
- if(error||!data?.ok)throw new Error(error?.message||data?.error||'Review queue unavailable');
+ const data=await completeReport(supabase,"be_report_ground_page_v2",{p_from:"2026-10-20",p_to:"2026-10-22"},r=>JSON.stringify([r.source_sheet,r.source_row,r.sheet_date,r.delivery_way_id]),()=>active);
  if(active){setReviewQueue(Array.isArray(data.rows)?data.rows:[]);setReviewError('');}
  }catch(e:any){if(active)setReviewError(e?.message||'Review queue unavailable');}})();return()=>{active=false;};},[refreshKey]);
 
  useEffect(()=>{let active=true;(async()=>{try{const {data,error}=await (supabase as any).rpc('be_finance_ground_reported_totals_v1',{p_from:'2026-10-20',p_to:'2026-10-22'});if(error||!data?.ok)throw new Error(error?.message||data?.error||'Unavailable');if(active)setGround(data);}catch(e:any){if(active)setGroundError(e.message);}})();return()=>{active=false};},[refreshKey]);
- useEffect(()=>{let active=true;if(from&&to&&from>to){setError('Start date must be on or before end date.');setRows([]);return;}
+ useEffect(()=>{let active=true;if(from&&to&&from>to){setLoading(false);setError('Start date must be on or before end date.');setRows([]);return;}
  setLoading(true);setRows([]);setError('');
  (async()=>{try{const {data,error}=await (supabase as any).rpc('be_finance_collection_totals_v215',{p_from:from||null,p_to:to||null,p_group:group});if(error||!data?.ok)throw new Error(error?.message||data?.message||data?.error||'Unable to load collection totals.');if(active)setRows(Array.isArray(data.rows)?data.rows:[]);}catch(e:any){if(active)setError(e.message);}finally{if(active)setLoading(false);}})();return()=>{active=false;};
  },[from,to,group,refreshKey]);
@@ -60,7 +60,7 @@ export default function FinanceCollectionTotals({refreshKey=0}:{refreshKey?:numb
  </div>
 
  <div style={{padding:12,marginBottom:16,border:'1px solid #42617d',borderRadius:8}}>
- <h4>Parcel-level Finance reconciliation queue — read-only</h4>
+ <h4>Parcel-level Finance reconciliation queue · 20–22 October 2026 · read-only</h4>
  <p style={{color:'#ffca79',fontSize:12}}>Ground figures are not confirmed receipts. No entries here authorize settlement.</p>
  {reviewError&&<p role="alert">{reviewError}</p>}
  {!reviewError&&<><p>Reported parcel rows: {reviewQueue.length} · Way ID not matched: {reviewQueue.filter(r=>r.review_state==='WAY_ID_NOT_MATCHED').length} · Missing COD: {reviewQueue.filter(r=>r.review_state==='MISSING_COD').length} · Payment split mismatch: {reviewQueue.filter(r=>r.review_state==='SPLIT_MISMATCH').length} · On review hold: {reviewQueue.filter(r=>r.review_state==='REVIEW_HOLD').length}</p><p style={{fontSize:12,color:'#ffca79'}}>These counts indicate the first detected issue per record. A row may have additional issues. Finance must verify receipts before posting any amounts.</p><div style={{maxHeight:340,overflow:'auto'}}>
@@ -70,7 +70,7 @@ export default function FinanceCollectionTotals({refreshKey=0}:{refreshKey?:numb
  </div>
  </details>
  <div data-collection-report-export-actions="true" style={{display:"flex",flexDirection:"column",alignItems:"flex-start",gap:10,width:"100%",maxWidth:"100%",minWidth:0,margin:"12px 0"}}>
-  <strong style={{fontSize:13}}>Historical collection report · {rows.length} grouped rows</strong>
+  <strong style={{fontSize:13}}>Historical collection report · {rows.length} grouped rows · {rows.reduce((s,r)=>s+Number(r.waybill_count||0),0)} Ways</strong>
   <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center",width:"100%",maxWidth:"100%"}}>
     <button type="button" disabled={loading||!!error||!rows.length} onClick={()=>void downloadCollectionExcel()} style={{padding:"10px 14px",borderRadius:8,background:"#f6b84b",color:"#061524",border:0,fontWeight:900,opacity:!rows.length?0.5:1}}>Export Excel (.xlsx)</button>
     <button type="button" disabled={loading||!!error||!rows.length} onClick={printCollectionPdf} style={{padding:"10px 14px",borderRadius:8,background:"#38bdf8",color:"#061524",border:0,fontWeight:900,opacity:!rows.length?0.5:1}}>PDF / Print report</button>
