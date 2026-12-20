@@ -110,6 +110,7 @@ function advance(s: Training, action: string, value = ""): Training {
 
 function AdminTraining() {
   const [s, setS] = useState(initial);
+  const [advanced,setAdvanced]=useState(true);
   const [scan, setScan] = useState("");
   const [cash, setCash] = useState("");
   const done = s.stage >= STEPS.length;
@@ -140,7 +141,13 @@ function AdminTraining() {
     <div className="be-sa-inner">
       <header className="be-sa-header"><div><span className="be-sa-check">VERIFIED SUPER ADMIN</span><h1>Mobile Sandbox: workflow training</h1><p>Practice parcel handovers and exception handling with sample records.</p></div><a className="be-sa-secondary" href="#/dashboard">Back to Enterprise</a></header>
       <div className="be-sa-notice"><strong>Training simulation only</strong><p>No production parcels, photos, assignments, or finance records are changed. Live workforce functions still require an active rider, driver or helper account. This simulation does not test live backend posting.</p></div>
-      <div className="be-sa-grid">
+      <div className="be-sa-controls" style={{marginBottom:12}}>
+        {button("Provider & Finance • လက်တွေ့",()=>setAdvanced(true),!advanced)}
+        {button("Pickup & delivery • 13 steps",()=>setAdvanced(false),advanced)}
+        <a href="/operations-practice.html" target="_blank" rel="noopener noreferrer" className="be-sa-secondary">Full screen ↗</a>
+      </div>
+      <iframe hidden={!advanced} sandbox="allow-scripts" title="Provider and settlement practice" src="/operations-practice.html" style={{width:"100%",height:"min(78vh,890px)",border:0}} />
+      <div className="be-sa-grid" style={advanced?{display:"none"}:undefined}>
         <section className="be-sa-panel"><h3>Training workflow</h3><p>{Math.min(s.stage,STEPS.length)} of {STEPS.length} steps completed</p><progress value={s.stage} max={STEPS.length} style={{width:"100%",accentColor:"#34d399"}}/>
           {STEPS.map((item,i)=><div key={i} className={"be-sa-step "+(i<s.stage?"be-sa-done":i===s.stage?"be-sa-active":"")}><span>{i<s.stage?"✓":i+1}</span><span>{item[0]} · {item[1]}</span></div>)}
         </section>
@@ -161,6 +168,12 @@ function AdminTraining() {
           <section className="be-sa-panel"><h3>Training event log</h3>{s.log.length?<ol>{s.log.map((entry,i)=><li key={i}>{entry}</li>)}</ol>:<p>No sample activity yet.</p>}{button("Reset demonstration",()=>{act("reset");setScan("");setCash("");},true)}</section>
         </div>
       </div>
+      <section className="be-sa-panel" style={{marginTop:18}}>
+        <h3>Enterprise • Live workspaces</h3><p>အစစ်အမှန် လုပ်ငန်းမှတ်တမ်းများ • Open only for authorized work. Practice data stays here.</p>
+        <div className="be-sa-controls"><a className="be-sa-secondary" href="#/provider-custody">Provider handover</a>
+        <a className="be-sa-secondary" href="#/cs-third-party">CS outcomes</a>
+        <a className="be-sa-secondary" href="#/finance?tab=third-party">Finance settlement</a></div>
+      </section>
     </div>
   </main>;
 }

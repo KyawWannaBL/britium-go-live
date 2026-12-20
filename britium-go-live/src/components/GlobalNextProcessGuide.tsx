@@ -345,6 +345,7 @@ export default function GlobalNextProcessGuide() {
         </div>
 
         <div className="flex flex-wrap gap-2">
+          <a className="rounded-lg bg-teal-800 px-3 py-2 text-xs font-bold text-white" href="/operations-practice.html" target="_blank" rel="noopener noreferrer">လေ့ကျင့်ရန် · Practice</a>
           <button
             type="button"
             onClick={() =>

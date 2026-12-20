@@ -1,0 +1,64 @@
+<!doctype html><html lang="my"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Britium Express • Operations practice</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1050px;padding:16px;background:#071a2b;color:#f3f8fc;font:15px/1.8 system-ui,sans-serif}small,b{color:#6de4cd}h1,h2,p{margin:4px 0 12px;line-height:1.65}h1{font-size:23px}h2{font-size:19px}main{display:grid;grid-template-columns:1fr 2fr;gap:16px}section,aside{background:#102b42;padding:18px;border:1px solid #365068;border-radius:16px}button,input,select{font:inherit;cursor:pointer;border:1px solid #53748b;padding:9px 12px;border-radius:9px;color:inherit;background:#163952;max-width:100%}button:hover,button[aria-pressed=true]{border-color:#6de4cd;background:#16484e}aside button{display:block;width:100%;margin:6px 0;text-align:left}input,select{display:block;background:white;color:#112d40;width:100%;margin:4px 0 12px}#submit{background:#ffc45c;color:#102236;font-weight:700}#status{color:#ffda8c}#facts{background:#091e30;padding:12px;border-radius:8px;white-space:pre-line}progress{width:100%;accent-color:#56dfbd}#answers button{display:block;text-align:left;width:100%;margin:7px 0}#language{float:right}summary{cursor:pointer;color:#8fe8d8}ol{padding-left:20px} @media(max-width:650px){main{display:flex;flex-direction:column}aside{order:2}body{padding:10px}h1{font-size:19px}section,aside{padding:13px}}
+</style>
+<button id="language">English</button><small>BRITIUM EXPRESS　/　PRACTICE ONLY</small><h1 id="title"></h1><p id="intro"></p>
+<main><aside><b id="count"></b><progress max="9" id="progress"></progress><div id="menu"></div><button id="reset"></button></aside>
+<section><label id="picker" for="case"></label><select id="case"></select><small id="step"></small><h2 id="question"></h2><p id="facts"></p><div id="answers"></div><p id="status" role="status"></p><details><summary id="help"></summary><p id="tip"></p></details><ol id="history"></ol></section></main>
+<script>
+const $=id=>document.getElementById(id), providers=['Royal Express','DK Delivery','NPT Branch','Highway Terminal','Britium Express'];
+const jobs=[
+['Data Entry','LAB-001 • BBW • 23,000 MMK','Way ID တူပြီး မြို့နယ်ကွဲနေသည်။|Same Way ID, different township.',['ထပ်သိမ်းပါ|Save twice','မူရင်းလိပ်စာနှင့် နှိုင်းပြီး ပြင်ဆင်ခွင့်တောင်းပါ|Hold and verify the original address','ကုန်သည်ကုဒ် ဖျက်ပါ|Remove merchant code'],1,'Way ID တစ်ခုကို တစ်ကြိမ်သာ စာရင်းသွင်းပါ။|Keep one verified record per Way ID.'],
+['Warehouse • Royal','LAB-002 • Royal Express • Manifest RX-45','လက်ခံသူ လက်မှတ်မရှိသေးပါ။|No signed handover receipt.',providers,0,'Manifest ကို စစ်ပြီး လက်ခံသူ၊ နေရာနှင့် ပြေစာရမှ လွှဲပါ။|Match the manifest, receiver, site and signed receipt before recording custody.'],
+['Dispatch • DK','LAB-003 • Mandalay • DK Delivery • Dock M2','စာရင်းတွင် သတ်မှတ်ထားသော မိတ်ဖက်ကို ရွေးပါ။|Choose the carrier on this manifest.',providers,1,'မြို့အမည်တစ်ခုတည်းဖြင့် မဆုံးဖြတ်ပါနှင့်။|Follow the verified assignment, not the city alone.'],
+['Branch • NPT','LAB-004 • NPT Branch • Transfer T-11','ဌာနခွဲအချင်းချင်း လွှဲရန်ဖြစ်သည်။|This is an interbranch movement.',providers,2,'ဌာနခွဲ လက်ခံမှုနှင့် ပြင်ပကုမ္ပဏီ ငွေရှင်းမှုကို ခွဲထားပါ။|Branch receipt is separate from outsourced settlement.'],
+['Gate • Terminal','LAB-005 • Highway Terminal • Gate G4','ဂိတ်ချ ပြေစာသာ ရထားသည်။|Only a terminal receipt is available.',providers,3,'ဂိတ်ချပြီးခြင်းသည် လက်ခံသူထံ ရောက်ရှိခြင်း မဟုတ်ပါ။|A terminal receipt proves handover only.'],
+['Rider / Driver / Helper','LAB-006 • North Dagon • Britium Express','ပို့ဆောင်ရန် သတ်မှတ်ပြီးသား လမ်းကြောင်းကို စစ်ပါ။|Check the assigned direct route.',providers,4,'အဖွဲ့ဝင်တိုင်း မိမိအလုပ်ကိုသာ လက်ခံပါ။|Accept only your assigned job. Escalate remote-area changes to Dispatch.'],
+['Customer Service','LAB-007 • Royal Express • RTO','ဖောက်သည် ငြင်းဆိုသဖြင့် ပစ္စည်းပြန်ရောက်ပြီ။|Recipient refused and the return reached the warehouse.',['Delivered','RTO • မှတ်တမ်းတင်ပြီး အပြန်စကင်ကို စစ်ပါ|RTO • verify return scan and reason','Settled'],1,'အပြန်အထောက်အထားနှင့် အကြောင်းရင်းကို မှတ်တမ်းတင်ပါ။|Link the refusal reason and warehouse return evidence.'],
+['Finance • COD','LAB-008 • Royal Express • COD 23,000 MMK\nReceipt 19,500 • Deduction 3,500 • Delivery fee 4,000 • Provider share 3,500','စာရင်းနှင့်တိုက်စစ်ပြီး အမှန်တကယ်ရငွေ၊ ဖြတ်ငွေနှင့် ဝင်ငွေကို ဖြည့်ပါ။|Reconcile the receipt, deduction and net delivery income.',[],0,'ရငွေ + ဖြတ်ငွေ = COD ။ ဝင်ငွေ = ပို့ခ − မိတ်ဖက်ဝေစု။|Received + deduction = COD. Income = delivery fee less provider share.'],
+['Finance • DK','LAB-009 • DK Delivery • COD 30,000 MMK\nReceipt 23,500 • Deduction 6,500 • Delivery fee 6,000 • Provider share 6,500','အရှုံးရှိလျှင် အနုတ်ဖြင့် ရေးပါ။|Use a minus sign for a loss.',[],0,'အရှုံးကို ဖျောက်မထားဘဲ အထောက်အထားနှင့်တင်ပြပါ။|Document the actual loss and escalate it for review.']
+];
+let en=false,index=0,stage=0,done=new Set(),log=[];
+const t=s=>s.split('|')[en?1:0]||s.split('|')[0];
+function button(label,run){let b=document.createElement('button');b.textContent=t(label);b.onclick=run;return b}
+function choose(i){index=i;stage=0;render()}
+function result(ok,tip){
+ if(!ok){$('status').textContent=t('ပြန်စစ်ပါ။|Check again. ')+t(tip);return}
+ if(stage===0){stage=1;render();$('status').textContent=t(tip);return}
+ done.add(index);log[index]=jobs[index][0]+' ✓';stage=2;render()
+}
+function render(){
+ const [name,facts,q,opts,key,tip]=jobs[index];
+ $('language').textContent=en?'မြန်မာ':'English';document.documentElement.lang=en?'en':'my';
+ $('title').textContent=t('လက်တွေ့ လုပ်ငန်းလေ့ကျင့်ခန်း|Operations practice');
+ $('intro').textContent=t('နမူနာ အချက်အလက်များသာ ဖြစ်သည်။ အစစ်ကို မထည့်ပါနှင့်။ စာမျက်နှာပိတ်လျှင် တိုးတက်မှု ပျောက်ပါမည်။|Sample data only. No live changes. Progress lasts until you close or reload this page.');
+ $('picker').textContent=t('လေ့ကျင့်ခန်း ရွေးပါ|Choose a case');$('case').replaceChildren();$('menu').replaceChildren();
+ jobs.forEach(([label],i)=>{const title=(done.has(i)?'✓ ':'')+label;let b=button(title,()=>choose(i));b.setAttribute('aria-pressed',String(i===index));$('menu').append(b);$('case').add(new Option(title,i))});$('case').selectedIndex=index;
+ $('count').textContent=done.size+' / '+jobs.length+' '+t('ပြီးပါပြီ|complete');$('progress').value=done.size;
+ $('reset').textContent=t('အစမှပြန်စရန်|Reset practice');$('step').textContent=name+'　/　'+Math.min(stage+1,2)+' of 2';
+ $('facts').textContent=facts;$('help').textContent=t('ဖြေဆိုနည်း|Show guidance');$('tip').textContent=t(tip);$('status').textContent='';$('answers').replaceChildren();$('history').replaceChildren();
+ if(stage===2){$('question').textContent=t('မှန်ပါသည်။|Correct. ')+t(tip);$('answers').append(button(t('ထပ်လေ့ကျင့်ရန်|Try again'),()=>choose(index)));if(done.size<jobs.length)$('answers').append(button('နောက်တစ်ခု|Next unfinished case',()=>choose(jobs.findIndex((_,i)=>!done.has(i)))));log.forEach(x=>{let li=document.createElement('li');li.textContent=x;$('history').append(li)});return}
+ if(stage===1){
+ const next=[
+ ['Data Entry','မူရင်းကိုစစ်ပြီး ပြင်ဆင်ချက်ကို ပြန်စစ်ခိုင်းပါ။|Submit the corrected entry for independent review.'],
+ ['Warehouse','ပြေစာရသည်အထိ လွှဲပြီးဟု မမှတ်ပါနှင့်။|Hold custody until a signed receipt is available.'],
+ ['Supervisor','Way ID နှင့် နေရာကို စစ်ပြီးမှ လမ်းကြောင်းတင်ပါ။|Check the Way ID and receiving site before submitting the draft.'],
+ ['Branch','လက်ခံဌာနခွဲတွင် စကင်ဖတ်ပြီး အရေအတွက်စစ်ပါ။|Scan and reconcile quantities at the receiving branch.'],
+ ['Gate','ဂိတ်ပြေစာကို သိမ်းပြီး ပို့ဆောင်မှုအဖြေ စောင့်ပါ။|Record the terminal receipt and await the delivery outcome.'],
+ ['Rider','ပို့မရလျှင် အကြောင်းရင်းနှင့် ပြန်ပို့ရက်ကို မှတ်ပါ။|Record the failed attempt and agreed retry date.'],
+ ['CS','ပြန်ရောက်မှု အထောက်အထားနှင့် ငွေစာရင်း ပြန်စစ်ပါ။|Send return evidence for Finance review.'],
+ ['Finance','သီးခြားစစ်ဆေးသူထံ ပြေစာနှင့် ပို့ပါ။|Pass the receipt to a separate reviewer.'],
+ ['Finance','၅၀၀ ကျပ် အရှုံးကို အကြောင်းပြချက်နှင့် တင်ပါ။|Escalate the 500 MMK loss with an explanation.']][index];
+ $('question').textContent=next[0]+' • '+t('နောက်တစ်ဆင့် ဘာလုပ်မလဲ။|What comes next?');
+ let options=['အထောက်အထားမပါဘဲ အပြီးသတ်ပါ။|Close without evidence.','အခြားအကောင့်ဖြင့် အတည်ပြုပါ။|Approve using someone else’s account.'];options.splice(index%3,0,next[1]);options.forEach((v,i)=>$('answers').append(button(v,()=>result(i===index%3,tip))));return}
+ $('question').textContent=t(q);
+ if(opts.length){opts.forEach((v,i)=>$('answers').append(button(v,()=>result(i===key,tip))));return}
+ const fields=['ရငွေ|Receipt','ဖြတ်ငွေ|Deduction','Britium ဝင်ငွေ|Net income'].map(v=>{let l=document.createElement('label');l.textContent=t(v)+' • MMK';let el=document.createElement('input');el.autocomplete='off';l.append(el);$('answers').append(l);return el});
+ let submit=button('တွက်ချက်စစ်ဆေးရန်|Check settlement',()=>{let values=fields.map(el=>el.value.trim().replace(/[၀-၉]/g,c=>String(c.charCodeAt(0)-4160)));if(!values.every(v=>/^-?(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(v))){$('status').textContent=t('ဂဏန်း သုံးကွက်လုံး ဖြည့်ပါ။|Complete all three numeric fields.');return}
+ const [a,b,c]=values.map(v=>Number(v.replaceAll(',',''))),[r,d,n]=index===7?[19500,3500,500]:[23500,6500,-500];
+ if(a!==r||b!==d||c!==n){$('status').textContent=t('COD ကွာဟချက်|COD difference')+' '+(r+d-a-b)+' MMK • '+t(a!==r||b!==d?'ပြေစာနှင့် ဖြတ်ငွေကို ပြန်စစ်ပါ။|Recheck receipt and deduction.':'ဝင်ငွေကို ပြန်တွက်ပါ။|Recalculate income.');return}result(true,tip)});submit.id='submit';$('answers').append(submit)
+}
+$('case').onchange=()=>choose($('case').selectedIndex);$('language').onclick=()=>{en=!en;render()};$('reset').onclick=()=>{done.clear();log=[];choose(0)};render()
+</script></html>

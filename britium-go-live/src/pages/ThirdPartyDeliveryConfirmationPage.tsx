@@ -22,7 +22,7 @@ type LocalInventory={amount:number|null;township:string|null;sheet:string;rows:n
 const input:React.CSSProperties={background:'#f8fafc',color:'#111827',padding:'9px',borderRadius:6,width:'100%',border:'1px solid #64748b'};
 export default function ThirdPartyDeliveryConfirmationPage(){
  const [rows,setRows]=useState<Row[]>([]),[search,setSearch]=useState(''),[filter,setFilter]=useState('ALL'),[selected,setSelected]=useState<Row|null>(null);
- const [outcome,setOutcome]=useState('DELIVERED'),[provider,setProvider]=useState('Royal Express'),[reason,setReason]=useState(''),[note,setNote]=useState(''),[evidence,setEvidence]=useState('');
+ const [outcome,setOutcome]=useState('DELIVERED'),[provider,setProvider]=useState(''),[reason,setReason]=useState(''),[note,setNote]=useState(''),[evidence,setEvidence]=useState('');
  const [uploadedInventory,setUploadedInventory]=useState<Record<string,LocalInventory>>({}),[uploadNotice,setUploadNotice]=useState('');
  const [reconciliation,setReconciliation]=useState<Record<string,Reconcile>>({}),[reconcileError,setReconcileError]=useState(''),[reviewOnly,setReviewOnly]=useState(false);
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[modalError,setModalError]=useState(''),[total,setTotal]=useState(0);
@@ -61,15 +61,32 @@ export default function ThirdPartyDeliveryConfirmationPage(){
  const inventoryAmount=(id:string)=>uploadedInventory[id]?.amount??reconciliation[id]?.inventory_cod_min??null;
  const hasDuplicate=(id:string)=>Boolean(uploadedInventory[id]?.rows>1||reconciliation[id]?.duplicate_inventory_way);
  const hasConflict=(r:Row)=>Boolean(reconciliation[r.delivery_way_id]?.inventory_amount_conflict||uploadedInventory[r.delivery_way_id]?.amountConflict||(uploadedInventory[r.delivery_way_id]?.amount!=null&&r.system_cod_amount!=null&&uploadedInventory[r.delivery_way_id].amount!==Number(r.system_cod_amount)));
- const visibleRows=useMemo(()=>reviewOnly?rows.filter(r=>{const d=reconciliation[r.delivery_way_id];return !d||hasConflict(r)||hasDuplicate(r.delivery_way_id)||d.route_review_required||(Object.keys(uploadedInventory).length>0?!uploadedInventory[r.delivery_way_id]:d.inventory_row_count===0);}):rows,[rows,reconciliation,reviewOnly,uploadedInventory]);
- function downloadReview(){const header=['System Way ID','Manual Way ID','Registered date','Latest schedule date','CS confirmation date','Merchant','Recipient','Township','System COD MMK','Inventory COD min MMK','Inventory COD max MMK','Variance MMK','Inventory rows','Route mode','Gate','Review reasons'];
+ const [partners,setPartners]=useState<{provider_code:string;display_name:string;provider_type:string}[]>([]);
+ const [partnerFilter,setPartnerFilter]=useState('');
+ const [providerError,setProviderError]=useState(false);
+ useEffect(()=>{let active=true;
+  async function load(){try{
+   const {data,error}=await (supabase as any).rpc('be_data_entry_service_provider_options_v13');
+   if(error||!Array.isArray(data))throw Error();
+   const list=data.filter(p=>['OUTSOURCE','TERMINAL'].includes(p.provider_type));
+   if(active){setPartners(list);setProviderError(!list.length)}
+  }catch{if(active)setProviderError(true)}}
+  void load();return()=>{active=false}
+ },[]);
+ const assigned=(r:Row)=>r.provider_code?.trim().toUpperCase()||'';
+ const providerKeys=Array.from(new Set(rows.map(assigned))).sort();
+ const reviewRows=useMemo(()=>reviewOnly?rows.filter(r=>{const d=reconciliation[r.delivery_way_id];return !d||hasConflict(r)||hasDuplicate(r.delivery_way_id)||d.route_review_required||(Object.keys(uploadedInventory).length>0?!uploadedInventory[r.delivery_way_id]:d.inventory_row_count===0);}):rows,[rows,reconciliation,reviewOnly,uploadedInventory]);
+ const visibleRows=reviewRows.filter(r=>!partnerFilter||(assigned(r)||'UNVERIFIED')===partnerFilter);
+ function downloadReview(){const header=['System Way ID','Manual Way ID','Registered date','Latest schedule date','CS confirmation date','Merchant','Recipient','Township','System COD MMK','Inventory COD min MMK','Inventory COD max MMK','Variance MMK','Inventory rows','Route mode','Gate','CS Provider','Review reasons'];
   const quote=(value:unknown)=>'"'+String(value??'').replace(/"/g,'""')+'"';
-  const data=visibleRows.map(r=>{const d=reconciliation[r.delivery_way_id];const reasons=[hasConflict(r)?'COD_MISMATCH':'',hasDuplicate(r.delivery_way_id)?'DUPLICATE_INVENTORY':'',d?.route_review_required?'ROUTING_REVIEW':'',d&&d.inventory_row_count===0?'NO_REFERENCE_INVENTORY':''].filter(Boolean).join(';');return [r.delivery_way_id,r.manual_way_ids?.join(', '),r.registered_date,r.last_schedule_date,confirmationDate(r.confirmation_at),r.merchant_name,r.recipient_name,d?.township,r.system_cod_amount,inventoryAmount(r.delivery_way_id),uploadedInventory[r.delivery_way_id]?.amount??d?.inventory_cod_max,inventoryAmount(r.delivery_way_id)==null?'':Number(r.system_cod_amount||0)-Number(inventoryAmount(r.delivery_way_id)),d?.inventory_row_count,d?.delivery_route_mode,d?.handoff_station_name,reasons].map(quote).join(',')});
+  const data=visibleRows.map(r=>{const d=reconciliation[r.delivery_way_id];const reasons=[hasConflict(r)?'COD_MISMATCH':'',hasDuplicate(r.delivery_way_id)?'DUPLICATE_INVENTORY':'',d?.route_review_required?'ROUTING_REVIEW':'',d&&d.inventory_row_count===0?'NO_REFERENCE_INVENTORY':''].filter(Boolean).join(';');return [r.delivery_way_id,r.manual_way_ids?.join(', '),r.registered_date,r.last_schedule_date,confirmationDate(r.confirmation_at),r.merchant_name,r.recipient_name,d?.township,r.system_cod_amount,inventoryAmount(r.delivery_way_id),uploadedInventory[r.delivery_way_id]?.amount??d?.inventory_cod_max,inventoryAmount(r.delivery_way_id)==null?'':Number(r.system_cod_amount||0)-Number(inventoryAmount(r.delivery_way_id)),d?.inventory_row_count,d?.delivery_route_mode,d?.handoff_station_name,assigned(r)||'UNVERIFIED',reasons].map(quote).join(',')});
   const csv='\uFEFF'+[header.map(quote).join(','),...data].join('\r\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='thirdparty-reconciliation-review.csv';a.click();URL.revokeObjectURL(url);
  }
  const chosen=useMemo(()=>rows.find(r=>r.delivery_way_id===selected?.delivery_way_id)||selected,[rows,selected]);
- function choose(r:Row){setSelected(r);setOutcome(r.cs_outcome==='UNCONFIRMED'?'DELIVERED':r.cs_outcome);setProvider(r.provider_code||'Royal Express');setReason(r.reason_code||'');setNote(r.notes||'');setEvidence('');setMessage('');setModalError('');}
+ function choose(r:Row){setSelected(r);setOutcome(r.cs_outcome==='UNCONFIRMED'?'DELIVERED':r.cs_outcome);setProvider(assigned(r));setReason(r.reason_code||'');setNote(r.notes||'');setEvidence('');setMessage('');setModalError('');}
  async function save(){if(!chosen)return;
+  if(!provider||!partners.some(p=>p.provider_code===provider)){setModalError('Verify the carrier against the active provider list and handover receipt.');return;}
+  if(assigned(chosen)&&assigned(chosen)!==provider&&!evidence.trim()){setModalError('Attach the corrected handover or statement reference before changing providers.');return;}
   const detail=reconciliation[chosen.delivery_way_id];
   if(outcome==='DELIVERED'&&(reconcileError||!detail||hasConflict(chosen)||hasDuplicate(chosen.delivery_way_id)||detail.route_review_required)){setModalError('Reconciliation unresolved: review inventory COD, duplicates and branch before confirming DELIVERED.');return;} if(!note.trim()||note.trim().length<8){setModalError('Enter at least 8 characters describing how the delivery status was verified.');return;}
   if(outcome!=='DELIVERED'&&!reason){setModalError('Choose a reason for RTO, rejected, postponed or other non-delivered outcomes.');return;}
@@ -81,28 +98,33 @@ export default function ThirdPartyDeliveryConfirmationPage(){
  return <div style={{color:'#e2e8f0',padding:12,maxWidth:1500,margin:'auto'}}>
   <h1 style={{fontSize:23,fontWeight:700}}>Third-party Delivery Confirmation / ပြင်ပပို့ဆောင်မှု အတည်ပြုခြင်း</h1>
   <p style={{color:'#fbbf24'}}>The schedule is not proof of delivery. CS confirmations create dedicated merchant-account Finance reviews, never automatic cash receipts or settled payments.</p>
+  <p style={{margin:'10px 0'}}><a style={{color:'#7dd3fc'}} href="/operations-practice.html" target="_blank" rel="noopener noreferrer">လေ့ကျင့်ရန် · Practice</a>　<a style={{color:'#7dd3fc'}} href="#/provider-custody">Provider custody</a>　<a style={{color:'#7dd3fc'}} href="#/finance?tab=third-party">Finance review</a></p>
   <CustomerServiceDailyActivity />
   <ProviderCustodyForm />
   <RoyalSplitWayPanel />
 
   <div style={{display:'flex',gap:9,flexWrap:'wrap',margin:'14px 0'}}>
    <input aria-label="Search Way ID or merchant" placeholder="Search Way ID or merchant" value={search} onChange={e=>setSearch(e.target.value)} style={{...input,maxWidth:310}}/>
+   <select aria-label="Filter loaded rows by confirmed provider" style={{...input,maxWidth:245}} value={partnerFilter} onChange={e=>setPartnerFilter(e.target.value)}>
+    <option value="">All CS providers • loaded rows</option>
+    {providerKeys.map(k=><option key={k} value={k||'UNVERIFIED'}>{k||'Unverified'} ({rows.filter(r=>assigned(r)===k).length})</option>)}
+   </select>
    <select aria-label="Filter outcome" value={filter} onChange={e=>setFilter(e.target.value)} style={{...input,maxWidth:180}}>{['ALL','UNCONFIRMED',...OUTCOMES].map(x=><option key={x}>{x}</option>)}</select>
    <button type="button" disabled={busy} onClick={()=>void refresh()} style={{padding:'9px 16px',background:'#f5b942',color:'#111',borderRadius:6}}>Search / Refresh</button>
    <label style={{display:'flex',alignItems:'center',gap:6,fontSize:13}}>Compare Excel <input aria-label="Import inventory Excel" type="file" accept=".xlsx,.xls,.csv" onChange={e=>void importInventory(e.target.files?.[0])}/></label>
    <label style={{display:'flex',alignItems:'center',gap:6}}><input type="checkbox" checked={reviewOnly} onChange={e=>setReviewOnly(e.target.checked)}/> Needs review only</label>
    <button type="button" disabled={!rows.length} onClick={downloadReview} style={{padding:'9px 13px',background:'#1f4b67',color:'#fff',border:'1px solid #88a4b9',borderRadius:6}}>Export review CSV</button>
   </div>
-  <p>{total} current third-party Ways matching this filter. Royal Express parcels are included even when no partner schedule has been recorded; an unscheduled parcel is not proof of dispatch, handover, or delivery.</p>
+  <p>{visibleRows.length} shown / {rows.length} loaded / {total} matching the server search. Search by Way ID for records outside this list. Royal Express parcels are included even when no partner schedule has been recorded; an unscheduled parcel is not proof of dispatch, handover, or delivery.</p>
   {uploadNotice&&<p role="status" style={{color:'#fcd58c'}}>{uploadNotice}</p>}
   {reconcileError&&<p role="alert" style={{color:'#fbbf24'}}>{reconcileError}. COD and routing comparison is unavailable; do not finalize disputed Ways.</p>}
   <p style={{color:'#fcd58c'}}>Inventory comparison is read-only and uses existing warehouse reference rows. A blank inventory value is NOT proof that a package is missing; verify the dated Excel source. CS confirmation never posts settlement.</p>
   {message&&<p role="status" style={{padding:12,background:'#17324b',borderRadius:6}}>{message}</p>}
   {total===0&&<p role="status" style={{padding:12,border:'1px solid #486a88',borderRadius:7,margin:'8px 0',color:'#fbbf24'}}>No current third-party Ways qualify under the live go-live cutoff. Royal Express Ways should appear once registered in the current Data Entry parcel master, even without an old schedule. Historical schedules remain excluded.</p>}
   <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',minWidth:940}}>
-   <thead><tr>{['System Way ID','Manual Way ID','Registered date','Latest schedule','Township / branch review','Merchant account','Recipient','System status','CS status / date','System COD','Inventory COD (reference)','Variance / flags','Finance review','Action'].map(x=><th key={x} style={{textAlign:'left',padding:10,background:'#193a55'}}>{x}</th>)}</tr></thead>
+   <thead><tr>{['System Way ID','CS provider','Manual Way ID','Registered date','Latest schedule','Township / branch review','Merchant account','Recipient','System status','CS status / date','System COD','Inventory COD (reference)','Variance / flags','Finance review','Action'].map(x=><th key={x} style={{textAlign:'left',padding:10,background:'#193a55'}}>{x}</th>)}</tr></thead>
    <tbody>{visibleRows.map(r=><tr key={r.delivery_way_id} style={{borderBottom:'1px solid #36506a'}}>
-    <td style={{padding:9,minWidth:140}}>{r.delivery_way_id}</td>
+    <td style={{padding:9,minWidth:140}}>{r.delivery_way_id}</td><td>{assigned(r)||"Unverified"}</td>
     <td style={{padding:9,minWidth:140}}>{r.manual_way_ids?.join(", ") || "—"}</td>
     <td style={{whiteSpace:'nowrap'}}>{r.registered_date||'—'}</td><td>{r.last_schedule_date||'No schedule recorded'}</td><td style={{minWidth:155}}>{reconciliation[r.delivery_way_id]?.township||'—'}<div style={{fontSize:12,color:'#fcd58c'}}>{reconciliation[r.delivery_way_id]?.delivery_route_mode||'Unverified routing'} {reconciliation[r.delivery_way_id]?.route_review_required?'⚠ Review branch':''}</div></td>
     <td style={{color:r.merchant_prefix_conflict?'#ffb36b':undefined}}>{r.merchant_name||'Unresolved'} ({r.merchant_code||'—'}){r.merchant_prefix_conflict?' ⚠':''}</td>
@@ -123,7 +145,11 @@ export default function ThirdPartyDeliveryConfirmationPage(){
    <p style={{fontWeight:600,marginBottom:7}}>Choose a confirmation action:</p>
    <div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:16}}>{[{code:'DELIVERED',title:'Delivered / ပို့ပြီး'},{code:'RTO',title:'RTO / ပြန်ပို့'},{code:'REFUSED',title:'Rejected / လက်မခံ'},{code:'FAILED',title:'Failed / မအောင်မြင်'},{code:'POSTPONED',title:'Postponed / ရွှေ့ဆိုင်း'}].map(a=><button type="button" key={a.code} onClick={()=>{setOutcome(a.code);setModalError('');setReason(a.code==='REFUSED'?'RECIPIENT_REFUSED':'');}} style={{padding:'10px 13px',borderRadius:7,border:outcome===a.code?'2px solid #f5b942':'1px solid #6988a0',background:outcome===a.code?'#f5b942':'#1c3c54',color:outcome===a.code?'#142334':'#f8fafc',fontWeight:600}}>{a.title}</button>)}</div>
    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:12}}>
-    <label>Third-party provider<input style={input} value={provider} onChange={e=>setProvider(e.target.value)} required/></label>
+    <label>Verified provider • လွှဲပြောင်းပြေစာနှင့် စစ်ပါ<select style={input} value={provider} onChange={e=>setProvider(e.target.value)} required>
+     <option value="">Select from handover evidence</option>
+     {provider&&!partners.some(p=>p.provider_code===provider)&&<option value={provider} disabled>{provider} • verify active code</option>}
+     {partners.map(p=><option value={p.provider_code} key={p.provider_code}>{p.display_name}</option>)}
+    </select>{providerError&&<span role="alert">Active list unavailable. Refresh before confirming.</span>}</label>
     <label>Delivery outcome<select style={input} value={outcome} onChange={e=>{setOutcome(e.target.value);setReason('');setModalError('');}}>{OUTCOMES.map(v=><option key={v} value={v}>{v}</option>)}</select></label>
     <label>Failure / RTO / postponement reason<select style={input} value={reason} onChange={e=>setReason(e.target.value)}><option value="">Select reason</option>{REASONS.filter(Boolean).map(v=><option key={v}>{v}</option>)}</select></label>
     <label>Evidence reference (optional)<input style={input} value={evidence} onChange={e=>setEvidence(e.target.value)} placeholder="Provider POD, call log or case reference"/></label>

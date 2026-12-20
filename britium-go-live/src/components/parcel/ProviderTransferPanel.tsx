@@ -85,6 +85,16 @@ export default function ProviderTransferPanel({ onDraftCreated }: { onDraftCreat
     }
     return result;
   }, [rows]);
+  const [partner,setPartner]=useState("");
+  const [waySearch,setWaySearch]=useState("");
+  const [queue,setQueue]=useState("all");
+  const [limit,setLimit]=useState(30);
+  const transfers=rows.filter(r=>r.service_provider_code!=="BRITIUM");
+  const partners=Array.from(new Set(transfers.map(r=>r.service_provider_code||"UNSET"))).sort();
+  const matches=transfers.filter(r=>(!partner||(r.service_provider_code||"UNSET")===partner)
+    && [r.delivery_way_id,r.canonical_delivery_way_id].some(id=>id?.toUpperCase().includes(waySearch.trim().toUpperCase())));
+  const ready=matches.filter(r=>readyGates.has(r.provider_planning_gate)).length;
+  const filtered=matches.filter(r=>queue==="all"||readyGates.has(r.provider_planning_gate)===(queue==="ready"));
   const group = groups.get(groupKey);
   const ids = selected.filter(id => group?.ids.includes(id));
   const hasUnavailableSelection = ids.length !== selected.length;
@@ -244,6 +254,32 @@ export default function ProviderTransferPanel({ onDraftCreated }: { onDraftCreat
         {" · "}Mixed trips {flags.mixed_trip_enabled ? "enabled" : "disabled"}
       </span>}
     </div>
+    {!previewError && rows.length>0 && <section className="mb-4 space-y-3 rounded-lg border border-slate-600 p-3">
+      <h3 className="font-bold">Transfer register · လွှဲပြောင်းရန် စာရင်း</h3>
+      <div className="flex flex-wrap gap-3">
+      <label>Provider<select className={field} value={partner} onChange={e=>{setPartner(e.target.value);setLimit(30)}}>
+        <option value="">All partners & branches</option>{partners.map(p=><option key={p} value={p}>{providerLabel(p)} ({transfers.filter(r=>(r.service_provider_code||"UNSET")===p).length})</option>)}</select></label>
+      <label>Way ID<input className={field} value={waySearch} onChange={e=>{setWaySearch(e.target.value);setLimit(30)}} /></label>
+      <label>Queue<select className={field} value={queue} onChange={e=>{setQueue(e.target.value);setLimit(30)}}><option value="all">All ({matches.length})</option><option value="ready">Ready ({ready})</option><option value="other">Other stages ({matches.length-ready})</option></select></label>
+      </div>
+      <p>Loaded rows only · Select a verified group to prepare a draft. Review all selected Ways before creating it.</p>
+      <div className="overflow-auto max-h-96"><table className="w-full text-left text-sm"><thead><tr><th>Way ID</th><th>Provider</th><th>Branch / site</th><th>Next step</th></tr></thead>
+      <tbody>{filtered.slice(0,limit).map((r,i)=>{
+        const id=r.canonical_delivery_way_id||r.delivery_way_id;
+        const k=JSON.stringify([r.service_provider_code,r.handover_origin_branch,r.handover_location_code]);
+        return <tr key={id+":"+i} className="border-t border-slate-600"><td className="p-2">{id}</td><td>{providerLabel(r.service_provider_code||"UNSET")}</td><td>{r.handover_origin_branch} · {r.handover_location_name||r.handoff_station_name||"—"}</td>
+        <td>{flags?.draft_enabled && readyGates.has(r.provider_planning_gate) && groups.get(k)?.ids.includes(id)
+        ? <button type="button" disabled={busy} className={button} onClick={()=>{
+          if(groupKey!==k&&selected.length&&!window.confirm("Switch provider group and clear the draft selection?"))return;
+          setSelected(groupKey===k?Array.from(new Set([...selected,id])):[id]);
+          if(groupKey!==k){setVehicle("");setDriver("");setGroupKey(k)}
+          document.getElementById("be-provider-draft")?.scrollIntoView({block:"center"});
+        }}>{groupKey===k&&ids.includes(id)?"Selected":"Add to draft"}</button>
+        :(r.provider_planning_gate||"Check provider").replaceAll("_"," ")}</td></tr>
+      })}</tbody></table></div>
+      {!filtered.length && <p>No matching transfers in this queue.</p>}
+      {filtered.length>limit&&<button type="button" className={button} onClick={()=>setLimit(n=>n+50)}>Show more</button>}
+      </section>}
     {setupError && <p role="alert" className="mb-2 text-sm text-amber-300">{setupError}</p>}
     {previewError && <p role="alert" className="mb-2 text-sm text-amber-300">{previewError}</p>}
     {message && <p role="status" className="mb-2 text-sm text-cyan-200">{message}</p>}
@@ -300,7 +336,7 @@ export default function ProviderTransferPanel({ onDraftCreated }: { onDraftCreat
       ဂိတ်ချ sites to check · {[...new Set(unmatchedGates.map(row => row.handoff_station_name))].join(", ")}
     </p>}
 
-    {flags?.draft_enabled && !previewError && <form onSubmit={createDraft} className="grid gap-3 rounded border border-slate-700 p-3 sm:grid-cols-2">
+    {flags?.draft_enabled && !previewError && <form id="be-provider-draft" onSubmit={createDraft} className="grid gap-3 rounded border border-slate-700 p-3 sm:grid-cols-2">
       <h3 className="font-semibold sm:col-span-2">Create a transfer Wayplan draft</h3>
       <label className="sm:col-span-2">Verified transfer group<select className={field} value={groupKey} required
         onChange={e => { setGroupKey(e.target.value); setSelected([]); }}>
