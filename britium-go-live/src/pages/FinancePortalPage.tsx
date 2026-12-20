@@ -168,9 +168,9 @@ export default function FinancePortalPage(){
       ["field","Clear team settlement","Signatures · Wayplan · authorization",ClipboardCheck,"#fbbf24"],
       ["cod","Review COD differences","Expected vs collected · exceptions",AlertTriangle,"#a78bfa"],
       ["reports","Download daily report","Date range · worker · PDF / Excel",FileBarChart2,"#67e8f9"]
-     ] as const).map(([tab,title,subtitle,QuickIcon,color])=><button key={tab} type="button" onClick={()=>setTab(tab)} className="group flex items-center gap-3 rounded-xl border border-white/10 bg-white/[.04] px-3 py-3 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-white/25 hover:bg-white/[.08] focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400">
+     ] as const).map(([tab,title,subtitle,QuickIcon,color])=><button key={tab} type="button" onClick={()=>setTab(tab)} className="group flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-3 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-sky-300 hover:bg-sky-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400">
       <span className="rounded-lg p-2.5" style={{backgroundColor:color+"1c",color}}><QuickIcon size={19}/></span>
-      <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-white">{tr(title)}</span><span className="mt-1 block text-[11px] text-slate-400">{tr(subtitle)}</span></span>
+      <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-slate-900" style={{color:"#0f172a"}}>{tr(title)}</span><span className="mt-1 block text-[11px] text-slate-600" style={{color:"#475569"}}>{tr(subtitle)}</span></span>
       <ArrowUpRight size={15} className="shrink-0 text-slate-500 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"/>
      </button>)}
     </div>}
