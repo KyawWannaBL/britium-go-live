@@ -32,6 +32,114 @@ const rtoStatus: Record<RtoRow["fee_status"], string> = {
 const money=(n:unknown)=>Number(n||0).toLocaleString("en-US")+" MMK";
 const field="rounded-xl border border-slate-700 bg-slate-950 p-3 text-white";
 const button="rounded-xl border border-sky-700 px-4 py-2 font-bold disabled:opacity-40";
+type ReportCell = string | number;
+type SettlementReport = {
+  title:string;
+  scope:string;
+  headings:string[];
+  lines:ReportCell[][];
+  totals:ReportCell[];
+  firstAmount:number;
+  summary:[string,ReportCell][];
+};
+
+function settlementReport(source:Row[], scope:string, name:(id:string)=>string, settled:(r:Row)=>boolean,
+  summary:[string,ReportCell][], history=false):SettlementReport {
+  if (!source.length) throw new Error("No matching records.");
+  const amounts = history ? ["amount"] : ["customer_total_collection","cod_reported","cod_received","net_system_delivery_charge","merchant_final_settlement_amount"];
+  const headings = history
+    ? ["Payment date","Batch","Code","Merchant","Method","Reference","Status","Amount"]
+    : ["Report date","Way ID","Code","Merchant","Delivery status","Settlement","Collection","COD reported","COD received","Britium fee","Net payable"];
+  const firstAmount = headings.length - amounts.length;
+  const sums = amounts.map(()=>0), counts = amounts.map(()=>0);
+  const lines = source.map(r=>{
+    const labels = history
+      ? [r.payment_date,r.batch_number,r.merchant_id,name(r.merchant_id),r.payment_method,r.payment_reference,r.status]
+      : [r.report_date,r.delivery_way_id,r.merchant_id,name(r.merchant_id),r.status,settled(r)?"Settled":r.settlement_state||"Unsettled"];
+    const values = amounts.map((key,i)=>{
+      const raw = r[key];
+      if(raw==null || String(raw).trim()==="") return "—";
+      const value=Number(raw), cents=Math.round(value*100);
+      if(!Number.isSafeInteger(cents)||Math.abs(value*100-cents)>0.001||!Number.isSafeInteger(sums[i]+cents))
+        throw new Error("Check "+key+" for "+(r.delivery_way_id||r.batch_number));
+      sums[i]+=cents;
+      counts[i]++;
+      return cents/100;
+    });
+    return [...labels.map(v=>String(v??"—")),...values];
+  });
+  const totals:ReportCell[]=["Grand total",...Array(firstAmount-1).fill(""),...sums.map((sum,i)=>counts[i]?sum/100:"—")];
+  const title=history?"Merchant payment history":"Merchant settlement";
+  return {title,scope,headings,firstAmount,lines,totals,summary:[
+    ["Scope",scope],["Records",lines.length],...summary,
+    ["Generated (Myanmar time)",new Date().toLocaleString("en-GB",{timeZone:"Asia/Yangon"})],
+    ["Amounts","MMK · Totals include recorded amounts only. A dash indicates missing data."],
+    ["Reference",history?"Verify payments against bank records.":"Parcel amounts exclude batch-level adjustments. This report does not authorize payment."]
+  ]};
+}
+
+async function saveSettlementExcel(report:SettlementReport) {
+  const XLSX=await import("xlsx");
+  const book=XLSX.utils.book_new();
+  // SheetJS stores string cells as text, including Way IDs and formula-like names.
+  const sheet=XLSX.utils.aoa_to_sheet([report.headings,...report.lines,report.totals]);
+  sheet["!cols"]=report.headings.map((h,i)=>({wch:i===3?34:i===1?25:Math.max(18,h.length+4)}));
+  sheet["!autofilter"]={ref:XLSX.utils.encode_range({s:{r:0,c:0},e:{r:report.lines.length,c:report.headings.length-1}})};
+  const info=XLSX.utils.aoa_to_sheet([["Britium Express",report.title],...report.summary]);
+  info["!cols"]=[{wch:32},{wch:105}];
+  XLSX.utils.book_append_sheet(book,sheet,"Report");
+  XLSX.utils.book_append_sheet(book,info,"Summary");
+  XLSX.writeFile(book,(report.title+"-"+report.scope).replace(/[^a-z0-9]+/gi,"-")+".xlsx",{compression:true});
+}
+
+function printSettlement(report:SettlementReport,pdf:boolean) {
+  const pop=window.open("","_blank");
+  if(!pop) throw new Error("Allow pop-ups for Britium Express to print or save a PDF.");
+  const doc=pop.document;
+  doc.title="Britium Express - "+report.title+" - "+report.scope;
+  const style=doc.createElement("style");
+  style.textContent=`
+    @page { size:A4 landscape; margin:10mm }
+    body{color:#132c46;font:12px Arial,"Myanmar Text","Noto Sans Myanmar",sans-serif}
+    h1{font-size:19px;border-bottom:2px solid #de921b;padding-bottom:8px}
+    p{margin:4px 0}table{width:100%;border-collapse:collapse;font-size:9px;margin-top:12px}
+    th,td{border:1px solid #bcc8d3;padding:5px 3px;text-align:left;overflow-wrap:anywhere}
+    thead{display:table-header-group}th,tbody tr:last-child{background:#e6eff7;font-weight:bold}
+    tr{break-inside:avoid}td.num{text-align:right;font-variant-numeric:tabular-nums}
+    button{padding:10px;background:#12416c;color:white} @media print{button{display:none}body{margin:0}}
+  `;
+  doc.head.append(style);
+  function add(tag:string,value:ReportCell){
+    const el=doc.createElement(tag);
+    el.textContent=String(value);
+    doc.body.append(el);
+    return el;
+  }
+  add("button",pdf?"Choose Save as PDF in the print dialog · Open dialog again":"Print again").onclick=()=>pop.print();
+  add("h1","Britium Express · "+report.title);
+  for(const [key,value] of report.summary) add("p",key+" · "+value);
+  const table=doc.createElement("table");
+  const header=table.createTHead().insertRow();
+  for(const label of report.headings){
+    const th=doc.createElement("th");
+    th.textContent=label;
+    header.append(th);
+  }
+  const body=table.createTBody();
+  const format=new Intl.NumberFormat("en-US",{maximumFractionDigits:2});
+  for(const line of [...report.lines,report.totals]){
+    const tr=body.insertRow();
+    line.forEach((value,i)=>{
+      const cell=tr.insertCell();
+      if(i>=report.firstAmount) cell.className="num";
+      cell.textContent=typeof value==="number"?format.format(value):value;
+    });
+  }
+  doc.body.append(table);
+  pop.focus();
+  void doc.fonts.ready.then(()=>{if(!pop.closed) pop.print();});
+}
+
 export default function MerchantSettlementPage(){
  const [data,setData]=useState<Row>({rows:[],batches:[],payments:[],wallet:{}});
  const [canonicalMerchantNames,setCanonicalMerchantNames]=useState<Record<string,string>>({});
@@ -260,6 +368,47 @@ export default function MerchantSettlementPage(){
    const csv=[headers.map(cell).join(","),...report.map((r:Row)=>headers.map(h=>cell(r[h])).join(","))].join("\r\n");
    const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="merchant-settlement.csv";a.click();URL.revokeObjectURL(url);
  }
+ const [reportScope,setReportScope]=useState("filtered");
+ const [exporting,setExporting]=useState(false);
+ function reportButtons(scope:string,source:Row[],label:string){
+   const disabled=loading||busy||exporting||!source.length;
+   async function run(format:"Excel"|"Print"|"PDF"){
+     setExporting(true);
+     try {
+       const details:[string,ReportCell][]=[["Merchant",merchant?merchantLabel(merchant):"All merchants"]];
+       if(scope!=="payments"){
+         details.push(["Settlement / calculation dates",(from||"Start")+" to "+(to||"Latest")],["Search",search||"All"]);
+         if(scope==="filtered"||scope==="selected") details.push(["Unsettled filter",statusFilter]);
+         if(scope==="selected"){
+           if(chosen.length!==selected.length||!Number.isFinite(manualAdjustment)||
+             (adjustment.type!=="NONE"&&(Number(adjustment.amount)<=0||Math.round(manualAdjustment*100)/100!==manualAdjustment)))
+             throw new Error("Check selected parcels and the draft adjustment amount.");
+           details.push(["Draft adjustment (signed)",manualAdjustment]);
+           if(currentRtoPreview&&!currentRtoPreview.error){
+             details.push(["Draft RTO deduction",draftReturnFee],["Draft payout (MMK)",Math.round((payoutBeforeRto-draftReturnFee)*100)/100]);
+           }else details.push(["Draft payout","Unavailable until return fees are verified"]);
+         }
+       }
+       const report=settlementReport(source,label,merchantName,isSettled,details,scope==="payments");
+       if(format==="Excel") await saveSettlementExcel(report);
+       else printSettlement(report,format==="PDF");
+     }catch(e:any){setError(e.message||"Report generation failed.");}
+     finally{setExporting(false);}
+   }
+   return <div className="flex flex-wrap items-center gap-2 text-xs">
+     {(["Print","Excel","PDF"] as const).map(format=><button type="button" key={format}
+       className={button+" bg-sky-950 text-white"} disabled={disabled}
+       title={format==="PDF"?"Choose Save as PDF in the print dialog":format+" · "+label}
+       onClick={()=>void run(format)}>{format==="Print"?"Print Report":format==="Excel"?"Export Excel":"Save as PDF"}</button>)}
+   </div>;
+ }
+ const scopes=[
+   {id:"filtered",label:"Filtered unsettled",source:visibleRows},
+   {id:"selected",label:"Selected parcels",source:chosen},
+   {id:"settled",label:"Settled parcels",source:merchantSettledRows},
+   {id:"both",label:"Settled and unsettled",source:rows}
+ ];
+ const reportChoice=scopes.find(item=>item.id===reportScope) || scopes[0];
  function actions(b:Row){
    const privileged=["FINANCE_ADMIN","FINANCE_MANAGER","ADMIN","SUPERADMIN"].includes(role);
    const map:Record<string,[string,string,boolean]>={
@@ -280,6 +429,13 @@ export default function MerchantSettlementPage(){
     <button className={button} onClick={()=>setDrawer("history")}>Settled History</button>
    </div>
   </header>
+  {activeTab==="parcels"&&<div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-700 bg-[#0a192f] px-4 py-2 text-xs">
+    <label>Parcel report <select aria-label="Parcel report scope" className="rounded-lg bg-white p-2 text-slate-900" value={reportScope} onChange={e=>setReportScope(e.target.value)}>
+      {scopes.map(s=><option key={s.id} value={s.id}>{s.label} ({s.source.length})</option>)}
+    </select></label>
+    {reportButtons(reportChoice.id,reportChoice.source,reportChoice.label)}
+    <span className="text-slate-300">For PDF, choose Save as PDF in the print dialog.</span>
+  </div>}
   {error&&<p role="alert" className="mx-3 mt-2 rounded-lg border border-rose-700 bg-rose-950 px-3 py-2 text-sm text-rose-200">{error}</p>}
   {message&&<p role="status" className="mx-3 mt-2 rounded-lg border border-emerald-700 bg-emerald-950 px-3 py-2 text-sm text-emerald-200">{message}</p>}
   {loading&&<p role="status" className="px-4 py-2 text-sm">Loading live settlement records…</p>}
@@ -317,7 +473,7 @@ export default function MerchantSettlementPage(){
       {activeTab==="history"&&<>
         <button type="button" data-action="export-payment-history" className={primaryStageButton} disabled={loading||!payments.length} onClick={exportPayments}>Export payments CSV</button>
         <button type="button" className={secondaryStageButton} disabled={busy||loading} onClick={()=>void load()}>Refresh history</button>
-        <button type="button" className={secondaryStageButton} onClick={()=>window.print()}>Print history</button>
+        {reportButtons("payments",payments,"Payment history")}
       </>}
     </div>
   </div>
@@ -327,7 +483,7 @@ export default function MerchantSettlementPage(){
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
      <label className="flex min-w-[240px] items-center gap-2 rounded-xl border-2 border-amber-400/70 bg-[#06101e] px-3 py-2 text-xs">
       <span className="shrink-0 rounded bg-amber-400 px-1.5 py-1 font-black text-[#06101e]">STEP 1</span>
-      <select aria-label="Merchant filter" className="min-w-0 flex-1 bg-transparent text-sm font-bold text-white" value={merchant} onChange={e=>{setMerchant(e.target.value);setSelected([]);setTransfers(current=>current.map(transfer=>({...transfer,allocations:{}})));setStatusFilter("ALL_UNSETTLED");}}><option value="">Choose merchant</option>{merchants.map(m=><option key={m} value={m} className="bg-[#0a192f]">{merchantLabel(m)}</option>)}</select>
+      <select aria-label="Merchant filter" className="min-w-0 flex-1 bg-transparent text-sm font-bold text-white" value={merchant} onChange={e=>{setMerchant(e.target.value);setSelected([]);setTransfers(current=>current.map(transfer=>({...transfer,allocations:{}})));setStatusFilter("ALL_UNSETTLED");}}><option value="">All merchants</option>{merchants.map(m=><option key={m} value={m} className="bg-[#0a192f]">{merchantLabel(m)}</option>)}</select>
      </label>
      <div className="hidden max-w-[40vw] gap-1 overflow-x-auto xl:flex">{merchants.slice(0,12).map(m=><button key={m} className={"shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-bold "+(merchant===m?"bg-amber-400 text-[#06101e]":"bg-[#112240] text-slate-300")} onClick={()=>{setMerchant(m);setSelected([]);setStatusFilter("ALL_UNSETTLED");}} title={merchantLabel(m)}><span className="block max-w-44 truncate">{merchantName(m)}</span><span className="block text-[10px] font-medium opacity-75">{m}</span></button>)}</div>
     </div>
@@ -440,7 +596,7 @@ export default function MerchantSettlementPage(){
      {merchantRtoRows.filter(row=>!rtoRows.some(rto=>rto.delivery_way_id===String(row.delivery_way_id).trim().toUpperCase())).map((row:Row)=><div key={row.parcel_id} className="rounded-xl border border-slate-700 p-3"><strong className="text-rose-300">{row.delivery_way_id}</strong><p className="mt-1 text-slate-300">{row.status} · Review the recorded return date and service type.</p></div>)}
      {currentRtoPreview&&!currentRtoPreview.error&&!rtoRows.length&&!merchantRtoRows.length&&<p>No RTO items found for this merchant.</p>}
    </>}
-   {drawer==="history"&&<><h3 className="font-bold text-amber-400">Settled ways · {merchant?merchantLabel(merchant):"All merchants"}</h3><button className={button} disabled={loading||!merchantSettledRows.length} onClick={()=>exportRows(merchantSettledRows)}>Export settled CSV ({merchantSettledRows.length})</button>{merchantSettledRows.map((r:Row)=><div key={r.parcel_id} className="flex justify-between gap-3 border-b border-slate-700 py-2"><span>{r.delivery_way_id}</span><strong>{money(r.merchant_final_settlement_amount)}</strong></div>)}{!merchantSettledRows.length&&<p>No settled parcel rows returned in this snapshot.</p>}<h3 className="pt-4 font-bold text-amber-400">Confirmed payment records</h3>{payments.slice(0,100).map((p:Row)=><div key={p.id} className="rounded-lg border border-slate-700 p-3"><p className="font-semibold">{p.batch_number} · {money(p.amount)}</p><p className="text-xs text-slate-400">{p.payment_method} · {p.payment_group_reference||p.payment_reference}</p><SettlementReceiptLink url={p.evidence_url||""}/></div>)}</>}
+   {drawer==="history"&&<><h3 className="font-bold text-amber-400">Settled ways · {merchant?merchantLabel(merchant):"All merchants"}</h3><button className={button} disabled={loading||!merchantSettledRows.length} onClick={()=>exportRows(merchantSettledRows)}>Export settled CSV ({merchantSettledRows.length})</button>{reportButtons("settled",merchantSettledRows,"Settled parcels")}{merchantSettledRows.map((r:Row)=><div key={r.parcel_id} className="flex justify-between gap-3 border-b border-slate-700 py-2"><span>{r.delivery_way_id}</span><strong>{money(r.merchant_final_settlement_amount)}</strong></div>)}{!merchantSettledRows.length&&<p>No settled parcel rows returned in this snapshot.</p>}<h3 className="pt-4 font-bold text-amber-400">Confirmed payment records</h3>{payments.slice(0,100).map((p:Row)=><div key={p.id} className="rounded-lg border border-slate-700 p-3"><p className="font-semibold">{p.batch_number} · {money(p.amount)}</p><p className="text-xs text-slate-400">{p.payment_method} · {p.payment_group_reference||p.payment_reference}</p><SettlementReceiptLink url={p.evidence_url||""}/></div>)}</>}
    {drawer==="adjustments"&&<><p>Use the Adjustments tab to submit and review requests with the existing approval functions.</p><button className={button} onClick={()=>{setDrawer(null);setActiveTab("adjustments");}}>Open adjustment workflow</button></>}
   </div></aside></div>}
  </main>;
