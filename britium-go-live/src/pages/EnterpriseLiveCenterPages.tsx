@@ -1,4 +1,5 @@
 // @ts-nocheck
+import {completeReport} from "@/lib/completeReport";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import CodSettlementReview from "@/components/finance/CodSettlementReview";
 import {paymentAllocationLabel} from '@/lib/paymentAllocations';
@@ -56,8 +57,8 @@ function codQueueExportReport(rows:any[],filters:any,title="Way-Level COD Settle
   title,fileStem:"Britium_Way_Level_COD_Settlement",
   generatedAt:new Date(),
   filters:{
-   "Service date from":filters?.from||"All",
-   "Service date to":filters?.to||"All",
+   "Settlement or pending delivery date from":filters?.from||"All",
+   "Settlement or pending delivery date to":filters?.to||"All",
    "Settlement status":filters?.status||"All",
    "Payment type":filters?.payment||"All",
    "Rider / Driver / Helper":filters?.worker||"All",
@@ -66,7 +67,7 @@ function codQueueExportReport(rows:any[],filters:any,title="Way-Level COD Settle
    "Duration":filters?.duration||"All",
    "Search":filters?.query||"All",
   },
-  note:"Read-only filtered report of currently loaded, authorized ways; not necessarily the entire Finance ledger. Expected collection is amount due, not proof of receipt. 'Not recorded' requires Finance evidence reconciliation. Exporting does not approve or settle any way.",
+  note:"Read-only filtered report of all authorized Ways matching these filters. Expected collection is amount due, not proof of receipt. 'Not recorded' requires Finance evidence reconciliation. Exporting does not approve or settle any way.",
   columns:[
    {key:"duration",label:"Settlement duration"},
    {key:"status",label:"Settlement status"},
@@ -255,9 +256,13 @@ function SearchBar({ query, setQuery, placeholder }: any) {
   );
 }
 
-function LiveTable({ rows, activeRow, setActiveRow, columns, emptyText }: any) {
+function LiveTable({ rows, activeRow, setActiveRow, columns, emptyText, paginate=false }: any) {
+  const [page,setPage]=useState(0);
+  useEffect(()=>setPage(0),[rows]);
+  const display=paginate?rows.slice(page*100,page*100+100):rows;
   return (
     <div data-finance-table-scroll="true" tabIndex={0} aria-label="Scrollable finance table" style={{ width:"100%",maxWidth:"100%", overflowX: "auto", overflowY:"auto",maxHeight:"65vh",scrollbarWidth:"thin",border: `1px solid ${C.border}`, borderRadius: 14 }}>
+      {paginate&&<div><button disabled={!page} onClick={()=>setPage(page-1)}>← Previous</button> · Page {page+1} of {Math.max(1,Math.ceil(rows.length/100))} · <button disabled={(page+1)*100>=rows.length} onClick={()=>setPage(page+1)}>Next →</button></div>}
       <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1200 }}>
         <thead>
           <tr style={{ background: C.gold, color: C.bg, textTransform: "uppercase", fontSize: 11 }}>
@@ -267,7 +272,7 @@ function LiveTable({ rows, activeRow, setActiveRow, columns, emptyText }: any) {
           </tr>
         </thead>
         <tbody>
-          {rows.length ? rows.map((r: any, i: number) => (
+          {rows.length ? display.map((r: any, i: number) => (
             <tr
               key={`${r.delivery_way_id || r.code || r.rule_id || i}-${i}`}
               onClick={() => setActiveRow(r)}
@@ -296,7 +301,7 @@ function LiveTable({ rows, activeRow, setActiveRow, columns, emptyText }: any) {
   );
 }
 
-function useRows(loader: () => Promise<any>, rowSelector: (data: any) => any[]) {
+function useRows(loader: () => Promise<any>, rowSelector: (data: any) => any[], reloadKey = '') {
   const [data, setData] = useState<any>({});
   const [rows, setRows] = useState<any[]>([]);
   const [activeRow, setActiveRow] = useState<any>(null);
@@ -305,28 +310,33 @@ function useRows(loader: () => Promise<any>, rowSelector: (data: any) => any[]) 
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
+  const serial=useRef(0);
   async function load() {
+    const token=++serial.current;
+    if(reloadKey){setRows([]);setData({});setActiveRow(null);}
     setLoading(true);
     setError("");
     setMessage("");
     try {
       const out = await loader();
+      if(token!==serial.current)return;
       if (out?.ok === false) throw new Error(out?.error || "Load failed.");
       const nextRows = rowSelector(out);
       setData(out || {});
       setRows(nextRows);
       if (!activeRow && nextRows.length) setActiveRow(nextRows[0]);
     } catch (err: any) {
-      console.error(err);
+      if(token!==serial.current)return;
       setError(err?.message || "Could not load data.");
     } finally {
-      setLoading(false);
+      if(token===serial.current)setLoading(false);
     }
   }
 
   useEffect(() => {
     void load();
-  }, []);
+    return ()=>{serial.current++;};
+  }, [reloadKey]);
 
   return { data, rows, setRows, activeRow, setActiveRow, query, setQuery, loading, error, message, setMessage, setError, load };
 }
@@ -416,12 +426,32 @@ export function WarehouseLifecycleLivePage() {
   );
 }
 
+async function codReport(filters:any) {
+  return completeReport(supabase,"be_report_cod_page_v2",{p_from:filters.from||null,p_to:filters.to||null},r=>r.id);
+}
+function codSums(rows:any[]) {
+  const s={total_expected:0,total_collected:0,pending_settlement:0,settled:0,delivered_cod_count:rows.length};
+  for(const r of rows){
+    s.total_expected+=Number(r.cod_expected||0);
+    s.total_collected+=Number(r.cod_collected||0);
+    if(r.settlement_status==='SETTLED')s.settled+=Number(r.cod_collected||0);
+    if(r.settlement_status==='PENDING_SETTLEMENT')s.pending_settlement+=Number(r.cod_collected||0);
+  }
+  return s;
+}
+
 export function FinancePortalLivePage({section="overview"}:{section?:"overview"|"wayplans"|"cod"}) {
   const {role:financeRole}=useAuth();
   const canReviewCod=["finance","accountant","superadmin","super_admin"].includes(String(financeRole||"").toLowerCase());
   const [collectionRefresh,setCollectionRefresh]=useState(0);
+  const [codFilters,setCodFilters]=useState({});
+  const dateKey=[codFilters.from,codFilters.to].join('|');
   const state = useRows(
     async () => {
+      if(section==="cod"){
+        const result=await codReport(codFilters);
+        return {ok:true,cod_rows:result.rows,finance_summary:codSums(result.rows),settlement_queue:result.total,live_wayplans:[]};
+      }
       // These sections must fail independently: a heavy COD request should never hide today's drops.
       // Each workflow tab loads only the source needed for that workflow.
       // Field signatures use their own RPC below and must not wait for a heavy COD query.
@@ -444,8 +474,8 @@ export function FinancePortalLivePage({section="overview"}:{section?:"overview"|
       let codFallback: any = null;
       if (!center) {
         try {
-          const { data, error } = await supabase.rpc("be_finance_wayplan_cod_center", { p_limit: 300 });
-          if (!error && data?.ok !== false && Array.isArray(data?.rows)) codFallback = data;
+          const data=await codReport({});
+          codFallback={...data,count:data.total,summary:codSums(data.rows)};
         } catch (_) { /* Keep the original error if every source fails. */ }
       }
       if (!center && !live && !codFallback) {
@@ -466,10 +496,10 @@ export function FinancePortalLivePage({section="overview"}:{section?:"overview"|
         partial_error: !center ? (codFallback ? "Finance overview temporarily unavailable; COD queue loaded independently." : "COD queue unavailable; please refresh.") : !live ? "Live wayplan totals temporarily unavailable." : "",
       };
     },
-    (d) => Array.isArray(d?.cod_rows) ? d.cod_rows : []
+    (d) => Array.isArray(d?.cod_rows) ? d.cod_rows : [], section+dateKey
   );
 
-  const [codFilters,setCodFilters]=useState({});
+
   const filteredCod=useMemo(()=>filterCodRows(state.rows,codFilters),[state.rows,codFilters]);
   const [reportError,setReportError]=useState("");
   const report=useMemo(()=>codQueueExportReport(filteredCod,codFilters),[filteredCod,codFilters]);
@@ -658,17 +688,18 @@ export function FinancePortalLivePage({section="overview"}:{section?:"overview"|
         {section==="cod"&&<Card>
           <div data-cod-report-actions="true" style={{display:"flex",flexDirection:"column",alignItems:"flex-start",width:"100%",maxWidth:"100%",minWidth:0,gap:10,marginBottom:12}}>
            <h2 style={{ marginTop: 0 }}>Way-Level COD Settlement Queue</h2>
+           <p>{filteredCod.length} Ways · Expected {money(codSums(filteredCod).total_expected)} · Collected {money(codSums(filteredCod).total_collected)} · Settled {money(codSums(filteredCod).settled)}</p>
            <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center",width:"100%",maxWidth:"100%"}}>
              <button type="button" disabled={!filteredCod.length||state.loading} onClick={()=>void downloadCodExcel()} style={{padding:"10px 14px",border:0,borderRadius:9,background:"#f6b84b",color:"#071729",fontWeight:900,opacity:!filteredCod.length?0.5:1}}>Export filtered Excel (.xlsx)</button>
              <button type="button" disabled={!filteredCod.length||state.loading} onClick={printCodPdf} style={{padding:"10px 14px",border:0,borderRadius:9,background:"#38bdf8",color:"#071729",fontWeight:900,opacity:!filteredCod.length?0.5:1}}>PDF / Print report</button>
            </div>
           </div>
           {reportError&&<p role="alert" style={{color:"#fb7185",fontSize:12}}>{reportError}</p>}
-          <p style={{color:C.sub,fontSize:12}}>Exports include {filteredCod.length} filtered ways currently loaded on this page. PDF opens a printable document; choose Save as PDF.</p>
+          <p style={{color:C.sub,fontSize:12}}>Exports include {filteredCod.length} matching Ways across all pages. PDF opens a printable document; choose Save as PDF.</p>
           <CodQueueFilters value={codFilters} onChange={setCodFilters} statuses={[...new Set(state.rows.map(r=>r.settlement_status).filter(Boolean))] as string[]} count={filteredCod.length} total={state.rows.length}/>
           <p style={{ color: C.sub }}>Expected collection is the amount due. Historical rows marked “Not recorded” require collection reconciliation before Finance can settle them.</p>
           <LiveTable
-            rows={filteredCod}
+            paginate rows={filteredCod}
             activeRow={state.activeRow}
             setActiveRow={state.setActiveRow}
             columns={[
@@ -701,16 +732,16 @@ export function CodSettlementLivePage() {
   const {role:financeRole}=useAuth();
   const canReviewCod=["finance","accountant","superadmin","super_admin"].includes(String(financeRole||"").toLowerCase());
   const [collectionRefresh,setCollectionRefresh]=useState(0);
+  const [codFilters,setCodFilters]=useState({});
+  const dateKey=[codFilters.from,codFilters.to].join('|');
   const state = useRows(
     async () => {
-      const { data, error } = await supabase.rpc("be_finance_wayplan_cod_center", { p_limit: 5000 });
-      if (error) throw error;
-      return data;
+      return codReport(codFilters);
     },
-    (d) => Array.isArray(d?.rows) ? d.rows : []
+    (d) => d.rows, dateKey
   );
 
-  const [codFilters,setCodFilters]=useState({});
+
   const filtered=useMemo(()=>filterCodRows(state.rows,{...codFilters,query:state.query}),[state.rows,codFilters,state.query]);
   const [reportError,setReportError]=useState("");
   const report=useMemo(()=>codQueueExportReport(filtered,{...codFilters,query:state.query},"COD Settlement Center — Way-Level Report"),[filtered,codFilters,state.query]);
@@ -718,7 +749,7 @@ export function CodSettlementLivePage() {
   function printCodPdf(){try{setReportError("");printFinancePdf(report);}catch(e:any){setReportError(e?.message||"PDF preview unavailable.");}}
 
 
-  const s = state.data?.summary || {};
+  const s = codSums(filtered);
 
   return (
     <main style={{ minHeight: "100vh", background: C.bg, color: C.text, padding: 20 }}>
@@ -744,7 +775,7 @@ export function CodSettlementLivePage() {
           <div data-cod-report-actions="true" style={{display:"flex",alignItems:"flex-start",gap:8,flexWrap:"wrap",marginBottom:12,maxWidth:"100%",minWidth:0}}>
             <button type="button" disabled={!filtered.length||state.loading} onClick={()=>void downloadCodExcel()} style={{padding:"10px 14px",borderRadius:9,background:"#f6b84b",color:"#061524",fontWeight:900}}>Export filtered Excel (.xlsx)</button>
             <button type="button" disabled={!filtered.length||state.loading} onClick={printCodPdf} style={{padding:"10px 14px",borderRadius:9,background:"#38bdf8",color:"#061524",fontWeight:900}}>PDF / Print report</button>
-            <span style={{fontSize:12,color:C.sub}}>{filtered.length} loaded filtered ways</span>
+            <span style={{fontSize:12,color:C.sub}}>{filtered.length} matching Ways</span>
           </div>
           {reportError&&<p role="alert" style={{color:C.red}}>{reportError}</p>}
           <CodQueueFilters value={{...codFilters,query:state.query}} onChange={next=>{setCodFilters(next);state.setQuery(next.query||"");}} statuses={[...new Set(state.rows.map(r=>r.settlement_status).filter(Boolean))] as string[]} count={filtered.length} total={state.rows.length}/><Link to="/rider-settlement" style={{color:C.gold}}>Open Financial Settlement signatures</Link></Card>

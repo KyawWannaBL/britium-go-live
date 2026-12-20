@@ -110,8 +110,8 @@ export default function MerchantSettlementPage(){
  async function reviewPost(){const ok=await mutate(()=>rpc("be_finance_post_payment_adjustment_review_v1",{p_adjustment_id:review.id,p_action:review.action,p_note:review.note}),"Review recorded; funds have not been transferred.");if(ok){setReview({id:"",action:"APPROVE",note:""});await loadRequests();}}
  useEffect(()=>{void loadRequests();},[]);
  useEffect(()=>{setLoading(true);setSelected([]);setData({rows:[],payments:[],batches:[],wallet:{}});
-  const timer=setTimeout(()=>void load(),250);
-  return()=>{clearTimeout(timer);sequence.current++;};
+  void load();
+  return()=>{sequence.current++;};
  },[from,to]);
  useEffect(() => {
    if (!merchant) return;

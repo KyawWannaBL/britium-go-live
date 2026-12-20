@@ -20,7 +20,7 @@ export function codDuration(row:any,now=Date.now()):string {
 export function filterCodRows(rows:any[],filters:CodFilters,now=Date.now()):any[] {
  if(filters.from&&filters.to&&filters.from>filters.to)return [];
  return rows.filter(row=>{
-  const metadata=row.metadata||{},date=codServiceDate(row),age=elapsed(row,now);
+  const metadata=row.metadata||{},stamp=Date.parse((row.settlement_status==='SETTLED'?row.settled_at:row.delivered_at)||''),date=Number.isFinite(stamp)?new Date(stamp+23400000).toISOString().slice(0,10):'',age=elapsed(row,now);
   if(filters.from&&(!date||date<filters.from)||filters.to&&(!date||date>filters.to))return false;
   if(filters.status&&row.settlement_status!==filters.status)return false;
   const lines=metadata.payment_allocations??metadata.reported_payment_allocations;
