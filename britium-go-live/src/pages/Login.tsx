@@ -6,7 +6,7 @@ function StaffGateway({onGoogle}:{onGoogle:(credential:string,nonce:string,field
  const [field,setField]=useState(false)
  const [status,setStatus]=useState("Google sign-in is not enabled. Use your UAT password.")
  const clientId=String(import.meta.env.VITE_UAT_GOOGLE_CLIENT_ID||'').trim()
- const ready=location.origin===trainingOrigin&&clientId.endsWith('.apps.googleusercontent.com')
+ const ready=[trainingOrigin,"https://uat.britiumexpress.com"].includes(location.origin)&&clientId.endsWith('.apps.googleusercontent.com')
  const callback=React.useRef(onGoogle)
  callback.current=onGoogle
  useEffect(()=>{
@@ -357,8 +357,14 @@ export default function Login() {
     return true;
   }
 
-  async function handleLogin(e: React.FormEvent) {
+  async function handleLogin(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    // Browser autofill may update the visible controls without firing React change events.
+    const submitted = new FormData(e.currentTarget);
+    const email = String(submitted.get("uatEmail") ?? "").trim().toLowerCase();
+    const password = String(submitted.get("uatPassword") ?? "");
+    setEmail(email);
+    setPassword(password);
     clearMessages();
 
     if (!SUPABASE_CONFIGURED) {
@@ -834,7 +840,7 @@ export default function Login() {
                     <Input
                       type="email"
                       required
-                      value={email}
+                      name="uatEmail" value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       autoComplete="username"
                       className="h-14 rounded-[18px] border-[#164568] bg-[#061a2c] pl-12 text-white placeholder:text-[#5f8199] focus-visible:ring-[#f6b84b]"
@@ -852,7 +858,7 @@ export default function Login() {
                     <Input
                       type={showPassword ? "text" : "password"}
                       required
-                      value={password}
+                      name="uatPassword" value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       autoComplete="current-password"
                       className="h-14 rounded-[18px] border-[#164568] bg-[#061a2c] pl-12 pr-12 text-white placeholder:text-[#5f8199] focus-visible:ring-[#f6b84b]"
@@ -1014,7 +1020,7 @@ export default function Login() {
                     <Input
                       type="email"
                       required
-                      value={email}
+                      name="uatEmail" value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       className="bg-black/40 border-white/10 text-white h-12 rounded-xl pl-12"
                       placeholder={t("Corporate Email", "အီးမေးလ်")}
@@ -1029,7 +1035,7 @@ export default function Login() {
                     <Input
                       type="password"
                       required
-                      value={password}
+                      name="uatPassword" value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       className="bg-black/40 border-white/10 text-white h-12 rounded-xl pl-12"
                       placeholder={t("Password", "စကားဝှက်")}
