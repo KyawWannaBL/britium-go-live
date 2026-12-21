@@ -115,6 +115,7 @@ const NAYPYITAW_BRANCH_SERVICE_AREA = keySet([
 // catalog is still loading. Other configured Britium outreach tariffs continue
 // to be recognized by the exact-tariff branch below.
 const YANGON_BRITIUM_OUTREACH_SERVICE_AREA = keySet([
+  "Hmawbi", "Hmaw Bi", "မှော်ဘီ",
   "Yangon", "Rangoon", "ရန်ကုန်",
   "Mingaladon", "မင်္ဂလာဒုံ",
   "Hlaing Tharyar", "Hlaing Thayar", "Hlaing Thaya", "Hlaingtharya (East)", "Hlaingtharya (West)",
