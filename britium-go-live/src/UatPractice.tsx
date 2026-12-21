@@ -8,12 +8,60 @@ export default function UatPractice({role}:{role:string}){
  if(import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/,'')!=='https://hgijdyfwmvskchsruknp.supabase.co')return null
  return <><TeamShift mobile={role==='mobile-training'}/>{role!=='mobile-training'&&<LegacyPractice role={role}/>}</>
 }
-type Job={way:string;desk:string;pos:number;title:string;guide:string;source:string;editable:boolean;fields:string[][]}
+type Job={needsPeer?:boolean;way:string;desk:string;pos:number;title:string;guide:string;source:string;editable:boolean;fields:string[][]}
 type Score={person:string;desk:string;tasks:number;first_pass:number;completed:number;errors:number}
-type EventRow={stamp:string;actor:string;way:string;desk:string;feedback:string;ok:boolean}
+type EventRow={event_id:string;stamp:string;actor:string;way:string;desk:string;feedback:string;ok:boolean}
 type Board={manager:boolean;role:string;round:number;branch:string;jobs:Job[];history:EventRow[];scores:Score[];message:string}
 const views=['Work queue','Handover log','Competency']
+function report(b:Board,view:number,rows:Job[]){
+ const title=['Queue','Handovers','Competency'][view]
+ const data=view===0?[['Way ID','Desk','Next action','Reference','Access'],...rows.map(j=>[j.way,j.desk,j.title||'Closed',j.source||'',j.needsPeer?'Peer required':j.editable?'Assigned':'Read only'])]:
+ view===1?[['Myanmar time','Staff ID','Way','Desk','Outcome','Correction'],...b.history.map(e=>[new Date(e.stamp).toLocaleString('en-GB',{timeZone:'Asia/Yangon'}),e.actor,e.way,e.desk,e.ok?'Accepted':'Retry',e.feedback])]:
+ [['Staff','Skill','Attempted','Completed','Corrections','First pass %','Completion %'],...b.scores.map(s=>[s.person,s.desk,s.tasks,s.completed,s.errors,Math.round(s.first_pass*100/s.tasks),Math.round(s.completed*100/s.tasks)])]
+ return {title,data}
+}
+async function downloadReport(b:Board,view:number,rows:Job[],mobile:boolean){
+ const XLSX=await import('xlsx')
+ let history=b.history.slice()
+ if(view===1){
+  while(history.length && history.length%101===0){
+   const before=history[history.length-1].event_id
+   if(!before)throw Error('Refresh before exporting')
+   const {data,error}=await (mobile?getRiderSupabase():supabase).rpc('be_uat_shift21',{p:{branch:b.branch,action:'older',before}})
+   if(error)throw error
+   if(data.branch!==b.branch||data.manager!==b.manager)throw Error('Access changed')
+   if(!data.history.length)break
+   if(data.history[0].event_id===before)throw Error('Refresh before exporting')
+   history.push(...data.history)
+  }
+ }
+ const {title,data}=report({...b,history},view,rows)
+ const book=XLSX.utils.book_new()
+ const sheet=XLSX.utils.aoa_to_sheet([['BRITIUM UAT',b.branch,title,view===0?'Shift '+b.round:'All shifts'],...data])
+ sheet['!cols']=data[0].map((_,i)=>({wch:Math.min(70,Math.max(16,...data.slice(0,500).map(row=>String(row[i]).length+3)))}))
+ XLSX.utils.book_append_sheet(book,sheet,title)
+ XLSX.writeFile(book,'UAT-'+b.branch+'-'+title+'.xlsx')
+}
+function printReport(b:Board,view:number,rows:Job[]){
+ const {title,data}=report(b,view,rows)
+ const win=window.open('','_blank')
+ if(!win)throw Error('Allow popups for printing')
+ const d=win.document
+ d.title='UAT '+b.branch+' '+title
+ const css=d.createElement('style')
+ css.textContent='@page{size:A4 landscape;margin:12mm}body{font:12px/1.6 Arial,"Myanmar Text",sans-serif;color:#15304b}table{border-collapse:collapse;width:100%}td,th{border:1px solid #bbcbd9;padding:6px;text-align:left;overflow-wrap:anywhere}tr{break-inside:avoid}'
+ d.head.append(css)
+ const h=d.createElement('h2')
+ h.textContent='Britium Express · UAT only / '+b.branch+' / '+title+' / '+(view===0?'Filtered shift '+b.round:view===1?'Latest 101 actions · Myanmar time':'All shifts')
+ d.body.append(h)
+ const table=d.createElement('table')
+ d.body.append(table)
+ const head=table.createTHead(),body=table.createTBody()
+ data.forEach((row,i)=>{const tr=(i?body:head).insertRow();row.forEach(v=>{const cell=d.createElement(i?'td':'th');cell.textContent=String(v);tr.append(cell)})})
+ win.focus();win.print()
+}
 function TeamShift({mobile}:{mobile:boolean}){
+ const [exporting,setExporting]=useState(false)
  const dlg=useRef<HTMLDialogElement>(null)
  const [open,show]=useState(false),[board,set]=useState<Board>(),[view,tab]=useState(0)
  const [filter,choose]=useState('Mine'),[search,find]=useState(''),[way,pick]=useState('')
@@ -30,8 +78,8 @@ function TeamShift({mobile}:{mobile:boolean}){
    if(token!==serial.current)return
    if(error)throw error
    set(data as Board);warn('')
-   if(write){note(data.message||'New shift opened');if(data.message?.startsWith('Saved'))pick('')}
-  }catch(e:any){if(token===serial.current){warn(e.message||'Refresh your UAT session');if(!write)set(undefined)}}
+   if(!write&&['superadmin','super-admin'].includes(data.role)&&!board)choose('All');if(write){note(data.message||'New shift opened');if(data.message?.startsWith('Saved')||payload.action==='next')pick('')}
+  }catch(e:any){if(token===serial.current){warn(e.message||'Refresh your UAT session');if(!write||/sign-in|permission/i.test(e.message||''))set(undefined)}}
   finally{if(write){sending.current=false;lock(false)}}
  }
  useEffect(()=>{
@@ -71,8 +119,12 @@ function TeamShift({mobile}:{mobile:boolean}){
  <div className="bar">{views.map((v,i)=><button key={v} aria-pressed={view===i} onClick={()=>tab(i)}>{v}</button>)}
  {canSwitch&&<select aria-label="Training branch" disabled={busy} value={board?.branch} onChange={e=>{set(undefined);note('');choose('All');void load({},e.target.value)}}>{['YGN','ISN','MDY'].map(b=><option key={b}>{b}</option>)}</select>}
  <button disabled={busy} onClick={()=>void load()}>Refresh</button>
+ {board&&<>
+ <button disabled={busy||exporting} onClick={async()=>{setExporting(true);try{await downloadReport(board,view,rows,mobile)}catch(e:any){warn(e.message)}finally{setExporting(false)}}}>{exporting?'Preparing…':view===1?'Excel · All actions':'Excel'}</button>
+ <button disabled={busy} onClick={()=>{try{printReport(board,view,rows)}catch(e:any){warn(e.message)}}}>Print / Save PDF</button>
+ {canSwitch&&done<jobs.length&&<button disabled={busy} onClick={()=>{if(window.confirm('Archive unfinished '+board.branch+' shift '+board.round+' and start fresh? Scores and history are retained.')){pick('');find('');choose('All');void load({action:'restart',round:board.round})}}}>Archive & restart</button>}</>}
  {board?.manager&&done===jobs.length&&<button disabled={busy} onClick={()=>void load({action:'next',round:board.round})}>Open next shift</button>}</div>
- {error&&<div className="bar" role="alert">{error} · Sign in with your training account and refresh.</div>}
+ {error&&<div className="bar" role="alert">{error}</div>}
  {!board&&!error&&<p className="bar">Loading branch work…</p>}
  {board&&view===0&&<>
  <div className="bar"><b>{mine.length} assigned to my role　·　{done}/{jobs.length} closed</b>
@@ -86,12 +138,13 @@ function TeamShift({mobile}:{mobile:boolean}){
  {current.source&&<div className="evidence">{current.source}</div>}<p>{current.guide}</p>
  {current.editable?<form key={current.way+':'+current.pos} autoComplete="off" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);void load({action:'submit',way:current.way,pos:current.pos,values:[f.get('0'),f.get('1')]})}}>
  {current.fields.map(([label,opts],i)=><label key={i}>{label}{opts?<select required name={String(i)} defaultValue=""><option value="">ရွေးပါ</option>{opts.split(',').map(o=><option key={o}>{o}</option>)}</select>:<input required maxLength={60} name={String(i)}/>}</label>)}
- <button disabled={busy}>{busy?'Saving…':current.title+' →'}</button></form>:<p>Read only · {current.desk}</p>}</>}</div></div></>}
- {board&&view===1&&<div className="card">Latest 100 actions · Myanmar time · {board.manager?'Branch':'My actions'}<table><thead><tr>{['Time','Staff ID','Way','Desk','Outcome','Correction'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{board.history.map((e,i)=><tr key={i}><td>{new Date(e.stamp).toLocaleString('en-GB',{timeZone:'Asia/Yangon'})}</td><td>{e.actor}</td><td>{e.way}</td><td>{e.desk}</td><td>{e.ok?'Accepted':'Retry'}</td><td>{e.feedback}</td></tr>)}</tbody></table></div>}
+ <button disabled={busy}>{busy?'Saving…':current.title+' →'}</button></form>:<p>{current.needsPeer?'Another reviewer must approve your draft. မိမိပြုစုထားသော စာရင်းကို အခြားသူတစ်ဦးက စစ်ဆေးရပါမည်။':'Read only · '+current.desk}</p>}</>}</div></div></>}
+ {board&&view===1&&<div className="card">Latest 101 actions · Myanmar time · {board.manager?'Branch':'My actions'}<table><thead><tr>{['Time','Staff ID','Way','Desk','Outcome','Correction'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{board.history.map((e,i)=><tr key={i}><td>{new Date(e.stamp).toLocaleString('en-GB',{timeZone:'Asia/Yangon'})}</td><td>{e.actor}</td><td>{e.way}</td><td>{e.desk}</td><td>{e.ok?'Accepted':'Retry'}</td><td>{e.feedback}</td></tr>)}</tbody></table></div>}
  {board&&view===2&&<div className="card"><h2>{board.manager?'Branch':'My'} competency · All shifts</h2>
  <p>ပထမအကြိမ် မှန်ကန်မှုနှင့် ပြင်ဆင်ရသည့် အကြိမ်များကို သီးခြားဖော်ပြထားသည်။</p>
+ <p>Excel ဖြင့် စာရင်းထုတ်ရန် သို့မဟုတ် Print ကိုနှိပ်ပြီး PDF အဖြစ် သိမ်းရန်။</p>
  First-pass rate = tasks correct on first submission ÷ tasks attempted. Incomplete attempts remain visible.
- <table><thead><tr>{['Staff','Skill','Attempted','Completed','Corrections','First pass','Coaching'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{board.scores.map((s,i)=><tr key={i}><td>{s.person}</td><td>{s.desk}</td><td>{s.tasks}</td><td>{s.completed}</td><td>{s.errors}</td><td>{Math.round(s.first_pass*100/s.tasks)}%</td><td>{s.completed<s.tasks?'Finish open work':s.errors?'Repeat with a supervisor':'No corrections'}</td></tr>)}</tbody></table>
+ <table><thead><tr>{['Staff','Skill','Attempted','Completed','Corrections','First pass','Completion','Coaching'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{board.scores.map((s,i)=><tr key={i}><td>{s.person}</td><td>{s.desk}</td><td>{s.tasks}</td><td>{s.completed}</td><td>{s.errors}</td><td>{Math.round(s.first_pass*100/s.tasks)}%</td><td>{Math.round(s.completed*100/s.tasks)}%</td><td>{s.completed<s.tasks?'Finish open work':s.errors?'Repeat with a supervisor':'No corrections'}</td></tr>)}</tbody></table>
  {!board.scores.length&&<p>No submissions yet.</p>}</div>}
  </dialog></>
 }
