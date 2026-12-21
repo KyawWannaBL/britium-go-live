@@ -400,7 +400,10 @@ export default function Login() {
     } catch (e: any) {
       console.error("Login failed", e);
       await supabase.auth.signOut();
-      setErrorMsg(String(e?.message || "Access Denied: Invalid credentials."));
+      if(e?.code==='invalid_credentials'||/invalid login credentials/i.test(e?.message||'')){
+        setPassword('')
+        setErrorMsg(t("Check your full UAT email and latest training password. If your password was reset, clear autofill and use the newest temporary password. Select Forgot password for help.","UAT အီးမေးလ်နှင့် နောက်ဆုံးစကားဝှက်ကို စစ်ပါ။ စကားဝှက်ဟောင်းကို ဖျက်၍ အသစ်ကို ရိုက်ပါ။ အကူအညီအတွက် Forgot password ကိုနှိပ်ပါ။"))
+      }else setErrorMsg(String(e?.message || "Access Denied: Invalid credentials."));
     } finally {
       setLoading(false);
     }
@@ -572,6 +575,23 @@ export default function Login() {
   if(view==='login'&&loc.pathname==='/'&&import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/,'')==='https://hgijdyfwmvskchsruknp.supabase.co'){
     return <>{errorMsg&&<div role="alert" style={{padding:16,background:'#fff2cd',color:'#532'}}>{errorMsg}</div>}{loading&&<p>Checking your account…</p>}<StaffGateway onGoogle={googleLogin}/></>
   }
+  if(view==="forgot" && import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/,'')==="https://hgijdyfwmvskchsruknp.supabase.co"){
+    return <main style={{background:'#071e32',color:'#eff8ff',minHeight:'100dvh',padding:'80px 6vw'}}>
+      <section style={{maxWidth:680,margin:'auto',lineHeight:1.9}}>
+        <b style={{color:'#ffd480'}}>BRITIUM EXPRESS · UAT</b>
+        <h1 style={{fontSize:28,fontWeight:700,margin:'16px 0'}}>Training account recovery</h1>
+        <p>Use your complete training email and the latest UAT password. A reset replaces earlier passwords. Clear any saved password from the sign-in field before entering the new one.</p>
+        <p style={{margin:'16px 0'}}>နောက်ဆုံးရရှိထားသော ယာယီစကားဝှက်ကို သုံးပါ။ စကားဝှက်ဟောင်း အလိုအလျောက် ဖြည့်ထားပါက ဖျက်ပြီး ပြန်ရိုက်ပါ။</p>
+        <div style={{background:'#113752',borderRadius:12,padding:20}}>
+          <b>Need another temporary password?</b>
+          <p>UAT email resets are unavailable. Ask another authorized UAT administrator to open Account Management, find your exact training email and choose Reset password → Set temporary password. Use a private channel. Never share your authenticator code.</p>
+          <p>အခြား UAT စီမံသူထံ ယာယီစကားဝှက် အသစ်တောင်းပါ။ ဝင်ပြီးနောက် အတည်ပြုကုဒ် တောင်းလျှင် ကိုယ်တိုင်ဖြည့်ပါ။ ထို့နောက် ကိုယ်ပိုင်စကားဝှက်အသစ် သတ်မှတ်ပါ။</p>
+        </div>
+        <button type="button" style={{marginTop:22,padding:'12px 20px',background:'#ffc357',color:'#10263c',borderRadius:10,fontWeight:700}} onClick={()=>{setPassword('');clearMessages();setView('login')}}>Return to sign in</button>
+        <a href="#/" style={{display:'block',marginTop:20,color:'#84e6dc'}} onClick={()=>setView('login')}>Staff training centre</a>
+      </section>
+    </main>
+  }
   if (view === "login") {
     const portalButtonLabel =
       portalType === "merchant"
@@ -625,7 +645,7 @@ export default function Login() {
 
                   <p className="mt-2 max-w-[680px] text-[16px] leading-7 text-[#abd1e8]">
                     {t(
-                      "Go-live command center for pickup, wayplan, rider verification, data entry, document print, finance and settlement.",
+                      "Training only. Use your registered UAT email and latest training password.",
                       "Pickup၊ Wayplan၊ Rider Verification၊ Data Entry၊ Document Print၊ Finance နှင့် Settlement တို့အတွက် Go-live Command Center။",
                     )}
                   </p>
@@ -703,7 +723,7 @@ export default function Login() {
                   </button>
 
                   <span className="rounded-full border border-[#735f22] bg-[#10293a] px-4 py-2 text-[13px] font-black text-[#ffb82e]">
-                    GO-LIVE
+                    UAT
                   </span>
                 </div>
               </div>
@@ -801,11 +821,11 @@ export default function Login() {
                 </div>
               )}
 
-              <a href="#/" className="block mt-4 text-cyan-300">← Staff training centre</a>
+              <a href="#/" className="block mt-4 text-cyan-300">← Staff training centre · Google sign-in status</a>
               <form onSubmit={handleLogin} className="mt-6 space-y-5">
                 <div className="space-y-2">
                   <FieldLabel
-                    text={t("Email or Staff ID", "Email သို့မဟုတ် Staff ID")}
+                    text={t("UAT email", "လေ့ကျင့်ရေး အီးမေးလ်")}
                   />
 
                   <div className="relative">
