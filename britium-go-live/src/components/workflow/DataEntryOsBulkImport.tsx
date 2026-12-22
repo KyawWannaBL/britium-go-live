@@ -27,7 +27,7 @@ import {
   type RegistrationColumn as ColumnKey,
 } from "@/lib/dataEntryRegistrationSpreadsheet";
 import { defaultAmountEntryType } from "@/lib/defaultAmountEntryType";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -113,12 +113,15 @@ export const BULK_UPLOAD_PICKUP_ID = "__BULK_UPLOAD__";
 export const MAX_BULK_UPLOAD_ROWS = MAX_REGISTRATION_UPLOAD_ROWS;
 export const SAFE_TRANSACTION_ROWS = 200;
 
+export type OsBulkTemplateDownloadHandle = { downloadTemplate: () => Promise<void> };
+
 type Props = {
   pickups: OsBulkPickup[];
   selectedPickupId: string;
   sequenceFloorByPickup?: Record<string, number>;
   busy?: boolean;
   open: boolean;
+  templateDownloadRef?: Ref<OsBulkTemplateDownloadHandle>;
   tariffs?: DataEntryProviderTariffOption[];
   setOpen: (open: boolean) => void;
   onPickupChange: (pickupId: string) => void;
@@ -943,7 +946,7 @@ function authorizedCount(pickup: OsBulkPickup) {
   return Math.max(Number(pickup.expected_parcels || 0), Number(pickup.verified_parcels || 0));
 }
 
-export default function DataEntryOsBulkImport({ pickups, selectedPickupId, sequenceFloorByPickup = {}, busy = false, open, setOpen, tariffs, onPickupChange, onApply, lookupRecipient, loadMerchants }: Props) {
+export default function DataEntryOsBulkImport({ pickups, selectedPickupId, sequenceFloorByPickup = {}, busy = false, open, setOpen, templateDownloadRef, tariffs, onPickupChange, onApply, lookupRecipient, loadMerchants }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const converterInputRef = useRef<HTMLInputElement | null>(null);
   const [filename, setFilename] = useState("");
@@ -951,6 +954,9 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
   const [missingHeaders, setMissingHeaders] = useState<string[]>([]);
   const [missingBulkRoutingHeaders, setMissingBulkRoutingHeaders] = useState<string[]>([]);
   const [fileBusy, setFileBusy] = useState(false);
+  const [templateBusy, setTemplateBusy] = useState(false);
+  const [templateMessage, setTemplateMessage] = useState("");
+  const templateRequestRef = useRef(false);
   const [message, setMessage] = useState("");
   const [scope, setScope] = useState<"ALL_OS" | "DEDICATED_OS">("DEDICATED_OS");
   const [merchantFilter, setMerchantFilter] = useState("");
@@ -1148,8 +1154,12 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
     }
   }
 
-  async function downloadXlsxTemplate() {
+  async function downloadXlsxTemplate(templatePickups: OsBulkPickup[] = eligiblePickups) {
+    if (fileBusy || templateRequestRef.current) return;
+    templateRequestRef.current = true;
     setFileBusy(true);
+    setTemplateBusy(true);
+    setTemplateMessage("Preparing the Excel template with approved master data…");
     setMessage("");
     try {
       const [directory,handoffOptions,streets,weightTariffs] = await Promise.all([
@@ -1157,8 +1167,8 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
       ]);
       const allocatedWays: Array<{pickupId:string;sequence:number;wayId:string}>=[];
       let allocationsAvailable=true;
-      for(let offset=0;offset<eligiblePickups.length&&allocationsAvailable;offset+=40){
-        const ids=eligiblePickups.slice(offset,offset+40).map(pickup=>pickup.pickup_id);
+      for(let offset=0;offset<templatePickups.length&&allocationsAvailable;offset+=40){
+        const ids=templatePickups.slice(offset,offset+40).map(pickup=>pickup.pickup_id);
         for(let start=0;;start+=1000){
           const {data,error}=await (supabase as any).from("be_pickup_parcel_verifications")
             .select("pickup_id,parcel_sequence,delivery_way_id")
@@ -1171,7 +1181,7 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
       }
       const bytes = await registrationXlsx([], {
         allocatedWays,
-        pickups:eligiblePickups.map(pickup=>({
+        pickups:templatePickups.map(pickup=>({
           id:pickup.pickup_id,date:registrationPickupDate(pickup.pickup_date,pickup.created_at),
           code:pickup.merchant_code||pickup.merchant_id,name:pickup.merchant_name,floor:sequenceFloorByPickup[pickup.pickup_id]||pickup.registered_parcels||0,
           consolidated:isConsolidatedBulkPickup(pickup),
@@ -1179,18 +1189,26 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
         merchants:directory,defaultPickupDate,handoffOptions,streets,tariffs,weightTariffs,
       });
       downloadBlob("Britium_Registration_Template_v14.xlsx", new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
-      if (!handoffOptions || !streets.length || !allocationsAvailable || !weightTariffs.length) setMessage([
+      setTemplateMessage(["Excel template prepared. Check your browser downloads.",
         !weightTariffs.length?"Operational weight tariffs were unavailable for the workbook preview. Use Calculate in the portal.":"",
         !allocationsAvailable?"Saved Waybill IDs could not be loaded. The portal will confirm IDs on upload.":"",
         !handoffOptions?"Optional handoff dropdowns are unavailable.":"",
         !streets.length?"The street master is unavailable. Type the street name in the template.":"",
       ].filter(Boolean).join(" "));
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "The Excel template could not be created.");
+      setTemplateMessage(error instanceof Error ? error.message : "The Excel template could not be created. Try again.");
     } finally {
+      templateRequestRef.current = false;
+      setTemplateBusy(false);
       setFileBusy(false);
     }
   }
+
+  // The toolbar shortcut generates a cross-merchant workbook from all authorized pickups
+  // already available to this operator, without changing the current upload filters or draft.
+  useImperativeHandle(templateDownloadRef, () => ({
+    downloadTemplate: () => downloadXlsxTemplate(pickups.filter(pickup => Boolean(registrationPickupId(pickup.pickup_id)))),
+  }));
 
   async function applyRows() {
     if (!targetReady) {
@@ -1309,12 +1327,14 @@ export default function DataEntryOsBulkImport({ pickups, selectedPickupId, seque
                     <label className="rounded-lg border border-[#2b6388] px-2 py-1 text-[10px] text-cyan-50">Batch pickup date
                       <input type="date" className="ml-2 rounded text-black bg-white" value={defaultPickupDate} onChange={event=>setDefaultPickupDate(event.target.value)}/>
                     </label>
-                    <button type="button" onClick={() => void downloadXlsxTemplate()} disabled={fileBusy} className="rounded-lg border border-[#3aa7de]/40 bg-[#12314a] px-3 py-2 text-[10px] font-black text-[#8fd3ff]"><Download size={13} className="mr-1 inline"/>XLSX TEMPLATE</button>
+                    <button type="button" data-bulk-excel-template="true" onClick={() => void downloadXlsxTemplate()} disabled={fileBusy} className="inline-flex items-center gap-2 rounded-lg border border-cyan-300/60 bg-cyan-400 px-4 py-2 text-[11px] font-black text-[#04111d] disabled:opacity-50">{templateBusy ? <Loader2 size={14} className="animate-spin"/> : <Download size={14}/>} {templateBusy ? "Preparing Excel…" : "Download Excel Template (.xlsx)"}</button>
                     <button type="button" onClick={() => void downloadRegistrationMasterData()} disabled={fileBusy} className="rounded-lg border border-[#3aa7de]/40 bg-[#12314a] px-3 py-2 text-[10px] font-black text-[#8fd3ff] disabled:opacity-50"><Download size={13} className="mr-1 inline"/>DOWNLOAD MASTER DATA</button>
                     <button type="button" onClick={downloadCsvTemplate} className="rounded-lg border border-[#3aa7de]/40 bg-[#12314a] px-3 py-2 text-[10px] font-black text-[#8fd3ff]"><Download size={13} className="mr-1 inline"/>CSV TEMPLATE</button>
                     <button type="button" disabled={fileBusy} onClick={() => inputRef.current?.click()} className="rounded-lg bg-[#f6b84b] px-3 py-2 text-[10px] font-black text-[#071521] disabled:opacity-50"><Upload size={13} className="mr-1 inline"/>CHOOSE EXCEL FILE</button><input ref={inputRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={(event) => void parseFile(event.target.files?.[0])}/>
                   </div>
                 </div>
+
+                {templateMessage ? <div role="status" aria-live="polite" className="mt-3 rounded-lg border border-cyan-300/30 bg-[#061524] px-3 py-2 text-xs font-semibold text-cyan-100">{templateMessage}</div> : null}
 
                 {filename ? <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">{[
                   ["File", filename], ["Rows", rows.length], ["Complete", completeCount], ["Partial", partialCount], ["Selected", selectedRows.length],
