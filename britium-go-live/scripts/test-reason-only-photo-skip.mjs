@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { parseRegistrationPhones, joinRegistrationPhones } from '../src/lib/dataEntryRecipientHistory.ts';
+import { isConsolidatedBulkPickup, consolidatedMerchantInput, originalMerchantReference } from '../src/lib/consolidatedBulkV115.ts';
 import path from 'node:path';
 import ts from 'typescript';
 
@@ -16,7 +18,11 @@ function production(name,env){return Function(...Object.keys(env),extract(name)+
 const text=v=>String(v??'').trim();
 const row={pickup_id:'P1020-TEST-001',parcel_sequence:1,photoTemporaryWaiver:true,photoTemporaryWaiverReason:'None',photoReviewed:true,proof_ref:'',proof_url:'',calculation:{},recipient_name:'A',recipient_phone:'09123456789',delivery_address:'Address',photoBypassReason:''};
 let calls=[],patches=[];
-const env={photoRequired:true,rows:[row],selectedPickup:{pickup_id:row.pickup_id},tariffOptions:[],receiverQuoteMismatch:()=>null,updateRow:(i,p)=>patches.push(p),routeForRow:()=>({providerCode:'BRITIUM'}),handoffStationReady:()=>true,supabase:{rpc:async(name,args)=>{calls.push({name,args});return {data:{ok:true,persisted:true}};}},payload:r=>({pickup_id:r.pickup_id,parcel_sequence:r.parcel_sequence}),requestId:()=> 'test',envelope:v=>({ok:v.ok,data:{}}),envelopeMessage:()=>'',text,setPickups:()=>{}};
+const routeForRow=()=>({providerCode:'BRITIUM'});
+const automaticDeliveryCharge=production('automaticDeliveryCharge',{routeForRow,isExact:production('isExact',{})});
+const rowWithAutomaticCharge=production('rowWithAutomaticCharge',{automaticDeliveryCharge});
+const prepareDraftAddress=production('prepareDraftAddress',{});
+const env={photoRequired:true,rows:[row],selectedPickup:{pickup_id:row.pickup_id},tariffOptions:[],receiverQuoteMismatch:()=>null,parseRegistrationPhones,isConsolidatedBulkPickup,consolidatedMerchantInput,rowWithAutomaticCharge,refreshDailyGrid:()=>{},updateRow:(i,p)=>patches.push(p),routeForRow,handoffStationReady:()=>true,supabase:{rpc:async(name,args)=>{calls.push({name,args});return {data:{ok:true,persisted:true}};}},payload:r=>({pickup_id:r.pickup_id,parcel_sequence:r.parcel_sequence}),requestId:()=> 'test',envelope:v=>({ok:v.ok,data:{}}),envelopeMessage:()=>'',text,setPickups:()=>{}};
 assert.equal(await production('saveRow',env)(0),true,'An audited skip must save without a stored photo reference');
 assert.equal(calls[0]?.name,'be_data_entry_financial_v2_save','Skipped-photo save reaches server validation');
 calls=[];patches=[];
@@ -33,7 +39,7 @@ assert.match(patches.at(-1).message,/No photo upload is required later/);
 calls=[];patches=[];
 await production('togglePhotoWaiver',{rows:[{...row,photoTemporaryWaiverReason:'  '}],updateRow:(i,p)=>patches.push(p),supabase:env.supabase})(0,true);
 assert.equal(calls.length,0,'Whitespace-only reasons never reach the server');
-const proofEnv={text,num:v=>Number(v||0),positiveInt:v=>Math.max(0,parseInt(v)||0),AMOUNT_TYPES:['EXACT_COLLECTION_AMOUNT'],defaultAmountEntryType:()=> 'EXACT_COLLECTION_AMOUNT',canonicalWayId:()=> 'D1020-TEST-001',requestedParcelCount:()=>1};
+const proofEnv={text,originalMerchantReference,isConsolidatedBulkPickup,joinRegistrationPhones,prepareDraftAddress,num:v=>Number(v||0),positiveInt:v=>Math.max(0,parseInt(v)||0),AMOUNT_TYPES:['EXACT_COLLECTION_AMOUNT'],defaultAmountEntryType:()=> 'EXACT_COLLECTION_AMOUNT',canonicalWayId:()=> 'D1020-TEST-001',requestedParcelCount:()=>1};
 const proofRow=production('parcelRowFromProof',proofEnv)({pickup_id:row.pickup_id},{},{raw_payload:{photo_skipped:true,photo_skip_reason:'None'},proof_check_status:'APPROVED'},1);
 assert.equal(proofRow.photoTemporaryWaiver,true,'Permanent reason-only skip survives reopening from database');
 assert.equal(proofRow.photoTemporaryWaiverReason,'None');
