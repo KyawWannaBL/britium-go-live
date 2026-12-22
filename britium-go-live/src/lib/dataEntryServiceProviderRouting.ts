@@ -11,6 +11,7 @@ export type DataEntryProviderCode =
   | "ROYAL EXPRESS"
   | "H.TERMINAL DROP-OFF"
   | "GRS"
+  | "A WERE TAW DELIVERY SERVICE"
   | "";
 
 export type DataEntryRouteRegion =
@@ -23,6 +24,7 @@ export type DataEntryRouteRegion =
 export type DataEntryDeliveryMode =
   | "DOORSTEP_MAP"
   | "ROYAL_EXPRESS"
+  | "THIRD_PARTY_TRANSFER"
   | "HIGHWAY_BUS_STATION"
   | "UNRESOLVED";
 
@@ -59,6 +61,7 @@ export type DataEntryProviderRouting = {
     | "MANDALAY_BRANCH_SERVICE_AREA"
     | "NAYPYITAW_BRANCH_SERVICE_AREA"
     | "EXPLICIT_ROYAL_DAGON"
+    | "AWT_APPROVED_SERVICE_AREA"
     | "EXACT_BRITIUM_ROUTE"
     | "OUTSIDE_CORE_ROYAL_DEFAULT"
     | "OUTSIDE_CORE_ROYAL_WITH_ITEM_PRICE"
@@ -69,6 +72,18 @@ export type DataEntryProviderRouting = {
 };
 
 const PROVIDER_PRIORITY = ["BRITIUM", "NPT BRANCH", "MDY BRANCH", "DK DELIVERY", "ROYAL EXPRESS", "H.TERMINAL DROP-OFF", "GRS"];
+
+// The partner coverage is deliberately limited to the three MD-approved routes.
+function awtLocationKey(value: unknown): string {
+  const key=String(value??"").normalize("NFC").toLowerCase()
+    .replace(/\(\s*(?:royal(?:\s+express)?|အဝယ်တော်)\s*\)/gi,"")
+    .replace(/(?:မြို့နယ်|မြို့|township|city)/gi,"")
+    .replace(/[\s()（）.,၊။_-]+/g,"");
+  if (["မှော်ဘီ","hmawbi"].includes(key)) return "hmawbi";
+  if (["လှည်းကူး","hlegu","hlegoo"].includes(key)) return "hlegu";
+  if (["ထောက်ကြန့်","ထောက်ကြံ့","htaukkyant","htaukkyan","htautkyant","taukkyan","taukkyant"].includes(key)) return "htauk-kyant";
+  return "";
+}
 
 function compactLocationKey(value: unknown): string {
   return convertMyanmarTownshipToEnglish(stripServiceProviderDecoration(value))
@@ -202,6 +217,15 @@ function computeDataEntryServiceProvider(
   const postal = resolvePostalCode(deliveryAddress, cleanTownship, options);
   if (/^unknown$/i.test(raw)) return {township:"Unknown",providerCode:"",routeRegion:"UNRESOLVED",deliveryMode:"UNRESOLVED",mapRequired:false,stationRequired:false,reason:"UNRESOLVED",option:null,postal};
   if (/^(ဂိတ်ချ|H\.TERMINAL DROP-OFF|highway terminal drop-off)$/i.test(raw)) return {township:"ဂိတ်ချ",providerCode:"H.TERMINAL DROP-OFF",routeRegion:"OUTSIDE_CORE",deliveryMode:"HIGHWAY_BUS_STATION",mapRequired:false,stationRequired:true,reason:"OUTSIDE_CORE_HIGHWAY_STATION",option:null,postal};
+
+  const awtKey=awtLocationKey(raw);
+  if (awtKey && String(options.requestedProvider||"").toUpperCase()!=="H.TERMINAL DROP-OFF") {
+    const option=tariffOptions.find(entry=>entry.provider_code.toUpperCase()==="A WERE TAW DELIVERY SERVICE" &&
+      (awtLocationKey(entry.destination_name)===awtKey || awtLocationKey(entry.destination_key)===awtKey));
+    if (option) return {township:option.destination_name,providerCode:"A WERE TAW DELIVERY SERVICE",routeRegion:"YANGON",deliveryMode:"THIRD_PARTY_TRANSFER",mapRequired:false,stationRequired:false,reason:"AWT_APPROVED_SERVICE_AREA",option,postal};
+    // Do not infer a previous provider while the active rate catalog is still loading.
+    return {township:raw,providerCode:"",routeRegion:"UNRESOLVED",deliveryMode:"UNRESOLVED",mapRequired:false,stationRequired:false,reason:"UNRESOLVED",option:null,postal};
+  }
 
   if(!raw && postal.matchLevel==="UNRESOLVED") cleanTownship=explicitAddressArea(deliveryAddress);
   const isAyeyarwadyRegion=/^(ဧရာဝတီတိုင်း(?:ဒေသကြီး)?|(?:Ayeyarwady|Ayeyarwaddy|Irrawaddy) Region)$/i.test(cleanTownship);
@@ -343,6 +367,7 @@ export function providerRoutingMessage(route: DataEntryProviderRouting): string 
     case "MANDALAY_BRANCH_SERVICE_AREA": return "Mandalay service area · Britium Mandalay Branch Office selected automatically.";
     case "NAYPYITAW_BRANCH_SERVICE_AREA": return "Naypyitaw service area · NPT Branch selected automatically.";
     case "NAYPYITAW_EXCEPTION_OUTSIDE_CORE": return "Tatkon / Lewe are outside the NPT Branch area; the item-price routing rule applies.";
+    case "AWT_APPROVED_SERVICE_AREA": return "အဝယ်တော် · Approved Britium 40% / delivery partner 60% route.";
     case "EXPLICIT_ROYAL_DAGON": return "Royal Express explicitly selected for this Dagon township.";
     case "EXACT_BRITIUM_ROUTE": return "Britium service area · Britium Express selected automatically.";
     case "OUTSIDE_CORE_ROYAL_DEFAULT": return "Outside Yangon/Britium outreach, Mandalay, and eligible Naypyitaw · Royal Express selected automatically.";

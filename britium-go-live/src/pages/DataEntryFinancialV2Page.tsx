@@ -949,7 +949,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
   const c = row.calculation || {};
   const deliverySurplus = Math.max(0,Number(c.delivery_difference||0));
   const approvedSurplusForBritium = Math.min(deliverySurplus,Math.max(0,Number(row.merchant_payable_charges||0)));
-  const totalBritiumEntitlement = Number(c.net_system_delivery_charge||0)+approvedSurplusForBritium;
+  const totalBritiumEntitlement = Number(c.britium_share_mmk ?? c.net_system_delivery_charge ?? 0)+approvedSurplusForBritium;
   const revisedFees = revisedFeePolicyApplies();
   const feeElection = /\[COD_FEE_ELECTION:(COLLECT|WAIVE)\]/.exec(text(row.remarks))?.[1] || "UNSELECTED";
   const feeReason = /\[COD_FEE_REASON:([^\]\r\n]*)\]/.exec(text(row.remarks))?.[1] || "";
@@ -1471,6 +1471,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
                 <MoneyBox label="Base Tariff" value={c.base_tariff} />
                 <MoneyBox label="Weight Surcharge" value={c.weight_surcharge} />
                 <MoneyBox label="Britium Entitlement (allocated)" value={totalBritiumEntitlement} highlight />
+                {c.partner_share_mmk!=null&&<MoneyBox label="A Were Taw entitlement (60%)" value={c.partner_share_mmk} />}
                 <MoneyBox label="Delivery Difference" value={c.delivery_difference} />
                 <MoneyBox label="Merchant Settlement" value={c.merchant_final_settlement_amount} highlight />
               </div>
@@ -1488,7 +1489,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
         <div role="alert" className="mx-4 mb-3 rounded-lg border border-amber-400/50 bg-amber-950/40 p-3 text-[11px] font-semibold text-amber-100">
           <b>Missing active Finance tariff — Save is blocked.</b>
           <div className="mt-1">Township: {text(row.township)||"Not selected"} · Customer tier: {text(row.customer_tier)||"Backend-resolved merchant tier"}.</div>
-          <div className="mt-1">The displayed customer delivery charge is not an approved tariff. Ask the tariff administrator to verify this destination in the Royal Express catalog and Finance tariff master. Use Pending / Skip to preserve entry without an incorrect settlement.</div>
+          <div className="mt-1">The displayed customer delivery charge cannot be reconciled to an active Finance tariff. Ask the tariff administrator to verify the selected provider’s catalog and Finance tariff master. Use Pending / Skip to preserve entry without an incorrect settlement.</div>
         </div>
       ):null}
       {row.message ? <div className="mx-4 mb-3 rounded-lg border border-[#3aa7de]/30 bg-[#061524] p-3 text-[11px] text-[#9fd7f6]">{row.message}</div>:null}
