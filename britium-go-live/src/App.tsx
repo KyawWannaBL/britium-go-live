@@ -293,6 +293,7 @@ function AppRoutes() {
             <Route path="/exceptions" element={<ExceptionsPage />} />
             <Route path="/exec-ops" element={<ExecutiveOpsPage />} />
             <Route path="/finance" element={<FinancePortalPage />} />
+            <Route path="/finance/third-party-settlement" element={<FinancePortalPage initialTab="third-party" />} />
             <Route path="/go-live-control" element={<GoLiveControlPanel />} />
             <Route path="/invoice-studio" element={<InvoiceStudioPage />} />
             <Route path="/manifest-print" element={<ManifestPrintStudioPage />} />

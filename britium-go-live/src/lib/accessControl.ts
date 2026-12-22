@@ -19,6 +19,7 @@ const PATH_ROLES: Array<[string, Set<string>]> = [
   ['/finance/merchant-settlement', rule('finance', 'finance-user', 'accountant', 'finance-creator', 'finance-reviewer', 'finance-approver', 'payment-officer', 'finance-admin', 'finance-manager', 'accounts')],
   ['/finance/accounting', rule('finance', 'finance-user', 'accountant', 'management', 'director')],
   ['/finance/accounting-master', rule('finance', 'finance-user', 'accountant', 'management', 'director')],
+  ['/finance/third-party-settlement', rule('finance', 'finance-user', 'accountant', 'finance-manager')],
   ['/finance', rule('finance', 'finance-user', 'accountant')],
   ['/accounts', rule('finance', 'finance-user', 'accountant')],
   ['/invoice-studio', rule('finance', 'finance-user', 'accountant')],

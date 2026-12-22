@@ -136,6 +136,7 @@ const NAV_GROUPS: NavGroup[] = [
     title: "Finance & Accounts",
     links: [
       { name: "Finance Portal", path: "/finance", icon: DollarSign },
+      { name: "Third-party Settlement", path: "/finance/third-party-settlement", icon: Truck },
       { name: "Merchant Settlement", path: "/finance/merchant-settlement", icon: Wallet },
       { name: "Accounting ERP", path: "/finance/accounting", icon: Calculator },
       { name: "Accounting Masters", path: "/finance/accounting-master", icon: Database },
