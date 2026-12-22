@@ -5,7 +5,7 @@ const helper={exports:{}};vm.runInNewContext(ts.transpileModule(fs.readFileSync(
 let groundFails=false;
 const rpc=async(name,args)=>{
  calls.push({name,args});
- if(name==='be_finance_ground_reconciliation_queue_v1')return groundFails?{error:{message:'Queue unavailable'},data:null}:{data:{ok:true,rows:[{sheet_date:'2026-10-20',delivery_way_id:'GROUND-ONLY',reported_final_cod:999999,reported_cash:null,reported_kpay:null,ledger_recorded_cod:null,review_state:'REVIEW_HOLD'}]},error:null};
+ if(name==='be_report_ground_page_v2'){assert.deepEqual({...args},{p_from:'2026-10-20',p_to:'2026-10-22',p_offset:0});return groundFails?{error:{message:'Queue unavailable'},data:null}:{data:{ok:true,total:1,rows:[{source_sheet:'Fixture',source_row:1,sheet_date:'2026-10-20',delivery_way_id:'GROUND-ONLY',reported_final_cod:999999,reported_cash:null,reported_kpay:null,ledger_recorded_cod:null,review_state:'REVIEW_HOLD'}]},error:null};}
  if(name==='be_finance_ground_reported_totals_v1')return {data:{ok:true,days:[],third_party_schedules:[]},error:null};
  assert.equal(name,'be_finance_collection_totals_v215','unknown or mutation RPC is forbidden');
  return {data:{ok:true,rows:[
@@ -13,7 +13,7 @@ const rpc=async(name,args)=>{
   {service_date:null,unknown_count:148,collector_code:'UNKNOWN',collector_name:'Missing evidence',vehicle_code:'UNKNOWN',vehicle_name:'Missing evidence',waybill_count:148,total_collected:null,cash_collected:null,digital_collected:null,unclassified_collected:null,confirmed_total:null,pending_total:null,by_method:{}}
  ]},error:null};
 };
-const module={exports:{}};vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText,{module,exports:module.exports,require:id=>id==='@/integrations/supabase/client'?{supabase:{rpc}}:id==='@/lib/paymentAllocations'?helper.exports:id==='@/lib/financeReportExports'?{exportFinanceExcel:async()=>{},printFinancePdf:()=>{}}:require(id)});
+const module={exports:{}};vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText,{module,exports:module.exports,require:id=>id==='@/integrations/supabase/client'?{supabase:{rpc}}:id==='@/lib/completeReport'?require('../src/lib/completeReport.ts'):id==='@/lib/paymentAllocations'?helper.exports:id==='@/lib/financeReportExports'?{exportFinanceExcel:async()=>{},printFinancePdf:()=>{}}:require(id)});
 const totalsCalls=()=>calls.filter(c=>c.name==='be_finance_collection_totals_v215');
 const text=n=>typeof n==='string'||typeof n==='number'?String(n):(n.children||[]).map(text).join(' ');
 const totalsTable=view=>view.root.findAllByType('table').find(t=>t.findAllByType('th').some(h=>text(h)==='Total (MMK)'));
