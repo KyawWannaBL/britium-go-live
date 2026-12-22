@@ -41,7 +41,7 @@ import { AlertTriangle, Calculator, Download, FileSpreadsheet, Image as ImageIco
 import { supabase } from "@/integrations/supabase/client";
 import DataEntryLocationEditor, { type DataEntryLocationResolution } from "@/components/workflow/DataEntryLocationEditor";
 import { resolveDeliveryLocation, saveDeliveryLocation, validMyanmarCoordinate, type DeliveryLocation } from "@/lib/deliveryLocationService";
-import DataEntryOsBulkImport, { BULK_UPLOAD_PICKUP_ID, SAFE_TRANSACTION_ROWS, type OsBulkPickup, type OsImportApplyPayload, type OsImportRow } from "@/components/workflow/DataEntryOsBulkImport";
+import DataEntryOsBulkImport, { BULK_UPLOAD_PICKUP_ID, SAFE_TRANSACTION_ROWS, type OsBulkPickup, type OsBulkTemplateDownloadHandle, type OsImportApplyPayload, type OsImportRow } from "@/components/workflow/DataEntryOsBulkImport";
 import { consolidatedMerchantInput, consolidatedMerchantOptions, isConsolidatedBulkPickup, originalMerchantReference } from "@/lib/consolidatedBulkV115";
 import {
   DATA_ENTRY_HANDOFF_STATIONS,
@@ -1793,6 +1793,7 @@ export default function DataEntryFinancialV2Page() {
   const [message,setMessage]=useState("");
   const [fullRegistration,setFullRegistration]=useState(false);
   const [excelUploadOpen,setExcelUploadOpen]=useState(false);
+  const templateDownloadRef=useRef<OsBulkTemplateDownloadHandle>(null);
   const [handoffOptions,setHandoffOptions]=useState<RegistrationHandoffOptions>();
   const [handoffError,setHandoffError]=useState("");
   const [streets,setStreets]=useState<RegistrationStreet[]>([]);
@@ -1811,6 +1812,10 @@ export default function DataEntryFinancialV2Page() {
     setDataEntryTab("ENTRY");
     setToolDrawer(null);
     setExcelUploadOpen(true);
+  }
+  function downloadBulkExcelTemplate(){
+    openExcelUpload();
+    void templateDownloadRef.current?.downloadTemplate();
   }
   const [waybillBusy,setWaybillBusy]=useState(false);
   const [waybillMessage,setWaybillMessage]=useState("");
@@ -4380,6 +4385,7 @@ export default function DataEntryFinancialV2Page() {
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             <button type="button" onClick={openExcelUpload} className="inline-flex items-center gap-2 rounded-lg bg-[#fbbf24] px-4 py-2.5 text-[11px] font-black text-[#06101e]"><Upload size={14}/>Upload Excel</button>
+            <button type="button" data-bulk-template-shortcut="true" onClick={downloadBulkExcelTemplate} className="inline-flex items-center gap-2 rounded-lg border border-cyan-300/60 bg-cyan-400 px-3 py-2.5 text-[11px] font-black text-[#04111d] hover:bg-cyan-300"><Download size={14}/>Download Bulk Excel Template</button>
             <span className="hidden max-w-52 truncate rounded-lg bg-[#06101e] px-2 py-2 text-[10px] font-bold text-amber-300 lg:block">{selectedPickupId||"No pickup selected"} · {rows.filter(r=>r.saved).length}/{rows.length}</span>
             <button type="button" className="rounded-lg border border-slate-600 bg-[#112240] px-2.5 py-2 text-[11px] font-bold text-amber-300" onClick={()=>setToolDrawer("CONTRACT")}>Contract &amp; Qty</button>
             <button type="button" className="rounded-lg border border-slate-600 bg-[#112240] px-2.5 py-2 text-[11px] font-bold text-sky-300" onClick={()=>setToolDrawer("BATCH")}>Batch &amp; Excel</button>
@@ -4627,6 +4633,7 @@ export default function DataEntryFinancialV2Page() {
             <div><div className="text-[17px] font-black uppercase tracking-[0.12em] text-[#f6d74b]">FULL REGISTRATION</div><div className="mt-1 text-[13px] font-black">{selectedPickupId} · {rows.length} PARCELS</div><div className="mt-1 text-[12px] font-bold text-white">စာရင်းသွင်းမျက်နှာပြင်အပြည့်</div></div>
             <div className="flex flex-wrap gap-5">
               <button type="button" onClick={openExcelUpload} className="inline-flex items-center gap-2 rounded-lg bg-[#fbbf24] px-4 py-2.5 text-[11px] font-black text-[#06101e]"><Upload size={14}/>Upload Excel</button>
+            <button type="button" data-bulk-template-shortcut="true" onClick={downloadBulkExcelTemplate} className="inline-flex items-center gap-2 rounded-lg border border-cyan-300/60 bg-cyan-400 px-3 py-2.5 text-[11px] font-black text-[#04111d] hover:bg-cyan-300"><Download size={14}/>Download Bulk Excel Template</button>
               <button type="button" data-address-action onClick={()=>void calculateAll()} disabled={bulkCalculating || bulkSaving} className="inline-flex items-center gap-2 rounded-full border border-cyan-200 bg-cyan-400 px-5 py-2.5 text-[11px] font-black text-[#04111d] shadow disabled:opacity-50">{bulkCalculating?<Loader2 size={14} className="animate-spin"/>:<Calculator size={14}/>}CALCULATE ALL</button>
               <button type="button" data-address-action onClick={()=>void saveAll()} disabled={bulkSaving || bulkCalculating} className="inline-flex items-center gap-2 rounded-full border border-pink-200 bg-pink-400 px-6 py-2.5 text-[11px] font-black text-[#24101a] shadow disabled:opacity-50">{bulkSaving?<Loader2 size={14} className="animate-spin"/>:<Save size={14}/>}SAVE ALL</button>
               <button type="button" onClick={()=>setFullRegistration(false)} className="inline-flex items-center gap-2 rounded-full border border-orange-200 bg-red-500 px-6 py-2.5 text-[11px] font-black text-white shadow"><X size={14}/>CLOSE</button>
@@ -4642,6 +4649,7 @@ export default function DataEntryFinancialV2Page() {
         sequenceFloorByPickup={sequenceFloorByPickup}
         tariffs={tariffOptions}
         open={excelUploadOpen}
+        templateDownloadRef={templateDownloadRef}
         setOpen={setExcelUploadOpen}
         busy={loadingRows||bulkCalculating||bulkSaving||waybillBusy||addingRegistration}
         onPickupChange={setSelectedPickupId}
