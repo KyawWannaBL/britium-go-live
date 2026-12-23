@@ -1,6 +1,8 @@
 import { supabase } from "@/integrations/supabase/client";
 
 const PUBLIC_PATHS = new Set(["/login", "/signup", "/forgot-password"]);
+const UAT_ORIGIN = "https://uat.britiumexpress.com";
+const UAT_AUTH_RETURN = "/uat-enterprise-return";
 
 function hashPath() {
   const raw = window.location.hash.replace(/^#/, "") || window.location.pathname || "/";
@@ -9,7 +11,10 @@ function hashPath() {
 }
 
 function isPublic(path: string) {
-  return PUBLIC_PATHS.has(path) || path.startsWith("/reset-password");
+  // This isolated UAT callback establishes its own verified Supabase session.
+  // An unauthenticated callback does not grant a role or access to business routes.
+  return PUBLIC_PATHS.has(path) || path.startsWith("/reset-password") ||
+    (path === UAT_AUTH_RETURN && window.location.origin === UAT_ORIGIN);
 }
 
 function hasLocalSession() {
@@ -17,7 +22,7 @@ function hasLocalSession() {
 }
 
 function redirectToLogin(path: string) {
-  if (isPublic(path)) return;
+  if (isPublic(path) || hashPath() !== path) return;
   window.location.hash = `/login?next=${encodeURIComponent(path)}`;
 }
 
