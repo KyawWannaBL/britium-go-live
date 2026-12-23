@@ -138,3 +138,41 @@ test('cancelled approval does not post; already posted journals have no approval
  assert.equal(ui.button('Approve & Post journal'),undefined);
  }finally{ui.close();}
 });
+
+
+test('historical finance source register loads all pages, separates companies, and never posts', async () => {
+  const base={period:'2026-01-01',company:'EXPRESS',record_kind:'DISBURSEMENT',amount_mmk:10,source_ref:'Synthetic test only',description:'Synthetic disbursement',review_status:'SOURCE_REVIEW_REQUIRED'};
+  const records=Array.from({length:250},(_,i)=>({...base,source_key:'test-'+String(i).padStart(3,'0')}));
+  records.push({...base,source_key:'test-250',company:'LOGISTICS',amount_mmk:99});
+  const ranges=[]; const calls=[];
+  const from=(table)=>{
+    assert.equal(table,'be_historical_finance_reference_v1');
+    return {select:(columns)=>{assert.match(columns,/source_key/);return {order:(key,opts)=>{assert.equal(key,'source_key');assert.equal(opts.ascending,true);return {range:async(start,end)=>{ranges.push([start,end]);return {data:records.slice(start,end+1),error:null}}}}}}};
+  };
+  const rpc=async(name)=>{
+    calls.push(name);
+    if(name==='be_current_role')return {data:'finance',error:null};
+    if(name==='be_accounting_manual_journal_snapshot_v1'||name==='be_accounting_master_search_v1')return {data:{ok:true,rows:[]},error:null};
+    throw new Error('Unexpected write or RPC '+name);
+  };
+  const module={exports:{}};
+  vm.runInNewContext(compiled,{module,exports:module.exports,require:id=>id==='@/integrations/supabase/client'?{supabase:{rpc,from}}:id==='@/contexts/AuthContext'?{useAuth:()=>({profile:{role:'finance'},user:{id:'synthetic-user'}})}:id==='lucide-react'?new Proxy({}, {get:(_,name)=>name}):require(id)});
+  let view;
+  await act(async()=>{view=TestRenderer.create(React.createElement(module.exports.default))});
+  try {
+    const tab=view.root.findAllByType('button').find(b=>b.children.includes('Historical Expenses & MD Funding'));
+    assert.ok(tab);
+    await act(async()=>tab.props.onClick());
+    const text=()=>JSON.stringify(view.toJSON());
+    assert.deepEqual(ranges,[[0,249],[250,499]]);
+    assert.ok(view.root.findAllByProps({role:"status"}).some(node=>node.children.join("").includes("251 imported")));
+    assert.match(text(),/2,500.00/);
+    assert.match(text(),/99.00/);
+    assert.match(text(),/not posted to the ledger/i);
+    const company=view.root.findAllByType('select')[0];
+    await act(async()=>company.props.onChange({target:{value:'LOGISTICS'}}));
+    assert.equal(view.root.findAllByType('tbody')[0].findAllByType('tr').length,1);
+    assert.match(text(),/Britium Logistics/);
+    assert.ok(!calls.some(name=>name.includes('post_v1')||name.includes('save_v1')));
+  }finally{await act(async()=>view.unmount())}
+});

@@ -1,0 +1,5190 @@
+{
+  "format": 1,
+  "reviewedDate": "2026-12-23",
+  "source": "Production Supabase migration version ledger; inventory reconciled against GitHub main 4236745294d7c06d00ab0a6b6c2938b4a83ec5d4 plus historical source migration on PR 411. Version identifiers and Git blob digests only; no SQL or source records exported.",
+  "production": [
+    "20260410000000",
+    "20260410000001",
+    "20260410000002",
+    "20260410000003",
+    "20260410000004",
+    "20260410000005",
+    "20260410000100",
+    "20260412000000",
+    "20260412000001",
+    "20260413010000",
+    "20260413013000",
+    "20260413170000",
+    "20260417000001",
+    "20260417000002",
+    "20260417000004",
+    "20260417000005",
+    "20260418235900",
+    "20260419010000",
+    "20260419010100",
+    "20260419010200",
+    "20260419062900",
+    "20260419063000",
+    "20260421194912",
+    "20260422040000",
+    "20260721093501",
+    "20260721094237",
+    "20260721111600",
+    "20260721111643",
+    "20260721113950",
+    "20260721120837",
+    "20260722150000",
+    "20260722153000",
+    "20260722154500",
+    "20260722160000",
+    "20260722163000",
+    "20260722164500",
+    "20260722170000",
+    "20260722171500",
+    "20260723100000",
+    "20260814111218",
+    "20260814123706",
+    "20260816051004",
+    "20260816054416",
+    "20260822175907",
+    "20260822184235",
+    "20260822185314",
+    "20260822185414",
+    "20260822185440",
+    "20260822185457",
+    "20260822185521",
+    "20260822185802",
+    "20260822185949",
+    "20260823120220",
+    "20260825094723",
+    "20260825154701",
+    "20260825182244",
+    "20260825193657",
+    "20260826034653",
+    "20260826042244",
+    "20260826052756",
+    "20260826110342",
+    "20260826120658",
+    "20260826180555",
+    "20260827070905",
+    "20260827085653",
+    "20260827090837",
+    "20260827090901",
+    "20260827091645",
+    "20260827091755",
+    "20260827091958",
+    "20260827092114",
+    "20260827094437",
+    "20260827103442",
+    "20260827104127",
+    "20260827105032",
+    "20260827105525",
+    "20260827105824",
+    "20260827114523",
+    "20260828005846",
+    "20260828012127",
+    "20260828025616",
+    "20260828025643",
+    "20260828212603",
+    "20260830090000",
+    "20260830094500",
+    "20260831002000",
+    "20260831033000",
+    "20260831041500",
+    "20260831123000",
+    "20260831132441",
+    "20260901045602",
+    "20260901045931",
+    "20260901085558",
+    "20260901111735",
+    "20260901111755",
+    "20260901111809",
+    "20260901145841",
+    "20260901145928",
+    "20260901145946",
+    "20260901150112",
+    "20260901152007",
+    "20260901152853",
+    "20260901154057",
+    "20260901154335",
+    "20260901154938",
+    "20260901155017",
+    "20260901155320",
+    "20260901174136",
+    "20260901192437",
+    "20260901192455",
+    "20260901193041",
+    "20260902220115",
+    "20260903031402",
+    "20260903104123",
+    "20260903133112",
+    "20260903133253",
+    "20260903164558",
+    "20260903172827",
+    "20260903204858",
+    "20260903212257",
+    "20260903225708",
+    "20260905005758",
+    "20260905025023",
+    "20260905044910",
+    "20260906200807",
+    "20260906213642",
+    "20260909201045",
+    "20260910214431",
+    "20260910234557",
+    "20260911000203",
+    "20260911000340",
+    "20260911002116",
+    "20260911003444",
+    "20260911004825",
+    "20260911010636",
+    "20260911011001",
+    "20260911011419",
+    "20260911031254",
+    "20260911084038",
+    "20260911090041",
+    "20260911091058",
+    "20260911111604",
+    "20260911113725",
+    "20260911135119",
+    "20260911163753",
+    "20260911163945",
+    "20260911184250",
+    "20260911205410",
+    "20260911234633",
+    "20260912005153",
+    "20260912011201",
+    "20260912012611",
+    "20260912193743",
+    "20260912193757",
+    "20260912193854",
+    "20260912202220",
+    "20260912210619",
+    "20260912222023",
+    "20260913081713",
+    "20260913105114",
+    "20260913124919",
+    "20260913134300",
+    "20260914012156",
+    "20260914022752",
+    "20260914022937",
+    "20260914025857",
+    "20260914040607",
+    "20260914195543",
+    "20260914195752",
+    "20260914212234",
+    "20260915024605",
+    "20260915043015",
+    "20260915152719",
+    "20260915174544",
+    "20260915174618",
+    "20260915174653",
+    "20260915174707",
+    "20260916112338",
+    "20260916112746",
+    "20260916132803",
+    "20260916144413",
+    "20260916144452",
+    "20260916144511",
+    "20260916200053",
+    "20260916212921",
+    "20260916222140",
+    "20260917014837",
+    "20260917190227",
+    "20260918174737",
+    "20260918185139",
+    "20260918193057",
+    "20260919081431",
+    "20260919152131",
+    "20260919163523",
+    "20260919171017",
+    "20260919172736",
+    "20260919174813",
+    "20260919180216",
+    "20260919183137",
+    "20260919185021",
+    "20260919190149",
+    "20260919202006",
+    "20260919202847",
+    "20260919205451",
+    "20260919210535",
+    "20260919211545",
+    "20260919224306",
+    "20260919230316",
+    "20260919233805",
+    "20260919233926",
+    "20260920000038",
+    "20260920003526",
+    "20260920003539",
+    "20260920075405",
+    "20260920110635",
+    "20260920165215",
+    "20260920174544",
+    "20260920184835",
+    "20260920191102",
+    "20260920191240",
+    "20260920191951",
+    "20260920192524",
+    "20260920194052",
+    "20260920194701",
+    "20260920194948",
+    "20260921192544",
+    "20260921193113",
+    "20260921195322",
+    "20260921201636",
+    "20260922172148",
+    "20260922172408",
+    "20260922180832",
+    "20260922212157",
+    "20260923002017",
+    "20260923002719",
+    "20260923003103",
+    "20260923003825",
+    "20260923005216",
+    "20260923010245",
+    "20260923015400",
+    "20260923022332",
+    "20260923025928",
+    "20260923031854",
+    "20260923124127",
+    "20260923164747",
+    "20260923183551",
+    "20260924004657",
+    "20260924052019",
+    "20260924190214",
+    "20260924193855",
+    "20260924195910",
+    "20260924200148",
+    "20260924213703",
+    "20260925174511",
+    "20260925183604",
+    "20260925183616",
+    "20260925183623",
+    "20260925183628",
+    "20260925183632",
+    "20260925183636",
+    "20260925183641",
+    "20260925183648",
+    "20260925183652",
+    "20260925183656",
+    "20260925183700",
+    "20260925183906",
+    "20260925183910",
+    "20260925183914",
+    "20260925183918",
+    "20260925183922",
+    "20260925185944",
+    "20260925194041",
+    "20260925204805",
+    "20260925204841",
+    "20260925204909",
+    "20260925205230",
+    "20260925205305",
+    "20260925210810",
+    "20260925210905",
+    "20260925211153",
+    "20260925212716",
+    "20260926025656",
+    "20260926030307",
+    "20260926035755",
+    "20260926035821",
+    "20260926054252",
+    "20260926165833",
+    "20260926203619",
+    "20260926203805",
+    "20260926204710",
+    "20260926211100",
+    "20260927142704",
+    "20260927144512",
+    "20260927144557",
+    "20260927153333",
+    "20260927153946",
+    "20260927155512",
+    "20260927161156",
+    "20260927164111",
+    "20260927170645",
+    "20260927173001",
+    "20260927174300",
+    "20260927204556",
+    "20260927213538",
+    "20260927214332",
+    "20260927215321",
+    "20260927222127",
+    "20260927222326",
+    "20260927222455",
+    "20260927222524",
+    "20260927223645",
+    "20260927224255",
+    "20260927224523",
+    "20260927225558",
+    "20260927225632",
+    "20260927234319",
+    "20260927234432",
+    "20260928062944",
+    "20260928065056",
+    "20260928065321",
+    "20260929180801",
+    "20260929182514",
+    "20260929183810",
+    "20260929193937",
+    "20260929193957",
+    "20260929194009",
+    "20260929194034",
+    "20260929194101",
+    "20260929195952",
+    "20260929205235",
+    "20260930051110",
+    "20260930051924",
+    "20260930052037",
+    "20260930052118",
+    "20260930054451",
+    "20260930054510",
+    "20260930054537",
+    "20260930060151",
+    "20260930060215",
+    "20261005194524",
+    "20261005195753",
+    "20261005195925",
+    "20261005201752",
+    "20261005203711",
+    "20261007082151",
+    "20261007090836",
+    "20261007091936",
+    "20261007145706",
+    "20261007150813",
+    "20261007153359",
+    "20261011233803",
+    "20261012173216",
+    "20261013005603",
+    "20261014140043",
+    "20261014142333",
+    "20261014143104",
+    "20261014143138",
+    "20261014143212",
+    "20261014194409",
+    "20261014194832",
+    "20261014195253",
+    "20261014195550",
+    "20261014195921",
+    "20261014200924",
+    "20261014202001",
+    "20261014224148",
+    "20261014224221",
+    "20261014230037",
+    "20261014232651",
+    "20261018063105",
+    "20261018063109",
+    "20261018063113",
+    "20261018063312",
+    "20261018063420",
+    "20261018064020",
+    "20261018065514",
+    "20261018065614",
+    "20261018070532",
+    "20261018070824",
+    "20261018104622",
+    "20261018135050",
+    "20261018135359",
+    "20261018135902",
+    "20261019030548",
+    "20261019041421",
+    "20261019042259",
+    "20261019145350",
+    "20261019160940",
+    "20261019171015",
+    "20261019171631",
+    "20261019171650",
+    "20261019171658",
+    "20261019171802",
+    "20261019171843",
+    "20261020102950",
+    "20261020103004",
+    "20261020182912",
+    "20261022091717",
+    "20261022194038",
+    "20261022194111",
+    "20261022194643",
+    "20261022195058",
+    "20261022215253",
+    "20261023005229",
+    "20261023012548",
+    "20261023014628",
+    "20261023021448",
+    "20261023043151",
+    "20261023043316",
+    "20261023043905",
+    "20261023043914",
+    "20261023052437",
+    "20261023071541",
+    "20261024084125",
+    "20261024092131",
+    "20261024092858",
+    "20261024092930",
+    "20261024110815",
+    "20261024140536",
+    "20261024145702",
+    "20261024224727",
+    "20261024225042",
+    "20261024225144",
+    "20261024225257",
+    "20261024230435",
+    "20261029125049",
+    "20261029183836",
+    "20261029191139",
+    "20261029193220",
+    "20261029200306",
+    "20261029204556",
+    "20261029204608",
+    "20261029205319",
+    "20261029205340",
+    "20261029205410",
+    "20261029213537",
+    "20261029213548",
+    "20261029213614",
+    "20261029214027",
+    "20261031080729",
+    "20261031081216",
+    "20261031081401",
+    "20261031081631",
+    "20261031082046",
+    "20261031091649",
+    "20261031095042",
+    "20261031101019",
+    "20261031111537",
+    "20261031111904",
+    "20261102130947",
+    "20261102140145",
+    "20261102195403",
+    "20261102200656",
+    "20261103122418",
+    "20261103141150",
+    "20261103173657",
+    "20261103174626",
+    "20261103182222",
+    "20261103182309",
+    "20261103184253",
+    "20261103184727",
+    "20261103184837",
+    "20261103184942",
+    "20261103191345",
+    "20261103192215",
+    "20261103192448",
+    "20261103193402",
+    "20261103193426",
+    "20261103194059",
+    "20261103200047",
+    "20261103201743",
+    "20261103203603",
+    "20261103203741",
+    "20261103205504",
+    "20261103221411",
+    "20261103223139",
+    "20261103224412",
+    "20261103225111",
+    "20261104085645",
+    "20261104090646",
+    "20261104202701",
+    "20261105035642",
+    "20261105150924",
+    "20261105154233",
+    "20261105155322",
+    "20261105155337",
+    "20261105193528",
+    "20261106103355",
+    "20261106121839",
+    "20261106121922",
+    "20261106122057",
+    "20261106122343",
+    "20261106122629",
+    "20261106124912",
+    "20261106191447",
+    "20261106195850",
+    "20261107180752",
+    "20261110235649",
+    "20261111053420",
+    "20261111080818",
+    "20261111080917",
+    "20261114205835",
+    "20261115191114",
+    "20261116064100",
+    "20261116154736",
+    "20261120131428",
+    "20261121211816",
+    "20261122011306",
+    "20261122012138",
+    "20261122013758",
+    "20261122182209",
+    "20261122191347",
+    "20261122193854",
+    "20261122204039",
+    "20261124204452",
+    "20261124205317",
+    "20261124213201",
+    "20261124215229",
+    "20261124215954",
+    "20261125141333",
+    "20261125142822",
+    "20261125143347",
+    "20261125143649",
+    "20261125175500",
+    "20261125181537",
+    "20261125182101",
+    "20261125183117",
+    "20261125184839",
+    "20261125184851",
+    "20261126170044",
+    "20261126170406",
+    "20261126203015",
+    "20261126212528",
+    "20261126212535",
+    "20261126230512",
+    "20261126230520",
+    "20261127031013",
+    "20261127134848",
+    "20261127223040",
+    "20261127224605",
+    "20261128103925",
+    "20261128141940",
+    "20261128144736",
+    "20261128172715",
+    "20261128173139",
+    "20261128200922",
+    "20261129200041",
+    "20261130082308",
+    "20261130093901",
+    "20261130095912",
+    "20261130120734",
+    "20261130122830",
+    "20261130124903",
+    "20261130130831",
+    "20261130194922",
+    "20261130202104",
+    "20261130202910",
+    "20261130203727",
+    "20261130212602",
+    "20261201050000",
+    "20261201124608",
+    "20261201132901",
+    "20261205011705",
+    "20261205011948",
+    "20261205015523",
+    "20261205024139",
+    "20261205025909",
+    "20261205032810",
+    "20261205032950",
+    "20261205033056",
+    "20261205034213",
+    "20261205042659",
+    "20261205045816",
+    "20261205131722",
+    "20261208150812",
+    "20261208151850",
+    "20261209063803",
+    "20261209223635",
+    "20261210205226",
+    "20261210205821",
+    "20261211072230",
+    "20261212114801",
+    "20261212115050",
+    "20261212125355",
+    "20261212141605",
+    "20261212151838",
+    "20261212165321",
+    "20261212185048",
+    "20261212185359",
+    "20261212185644",
+    "20261212223230",
+    "20261213095415",
+    "20261215105435",
+    "20261215110154",
+    "20261215110430",
+    "20261215111708",
+    "20261215111928",
+    "20261215180306",
+    "20261215180341",
+    "20261215181943",
+    "20261215183643",
+    "20261215185417",
+    "20261215201835",
+    "20261215233323",
+    "20261215234943",
+    "20261216040216",
+    "20261216053812",
+    "20261216065549",
+    "20261216144401",
+    "20261216145756",
+    "20261216150411",
+    "20261216151344",
+    "20261216151922",
+    "20261216152130",
+    "20261216152659",
+    "20261216162414",
+    "20261216163931",
+    "20261216175844",
+    "20261216184013",
+    "20261216185705",
+    "20261216191848",
+    "20261216192309",
+    "20261216192429",
+    "20261216192444",
+    "20261216215346",
+    "20261216215558",
+    "20261216220456",
+    "20261216224832",
+    "20261216231344",
+    "20261217005318",
+    "20261217012028",
+    "20261217082016",
+    "20261217084652",
+    "20261217091907",
+    "20261217094740",
+    "20261217133620",
+    "20261217135549",
+    "20261217180752",
+    "20261217182413",
+    "20261217182421",
+    "20261217182719",
+    "20261217184138",
+    "20261217184724",
+    "20261217184806",
+    "20261217185147",
+    "20261217185810",
+    "20261217191650",
+    "20261217191710",
+    "20261217193609",
+    "20261217203510",
+    "20261220100045",
+    "20261220134932",
+    "20261220145203",
+    "20261222121807",
+    "20261223140109",
+    "20261223141937",
+    "20261223144112",
+    "20261223144454",
+    "20261223150445",
+    "20261223152631",
+    "20261223153224"
+  ],
+  "root": [
+    {
+      "filename": "20260410000000_create_users_and_auth_tables.sql",
+      "blob": "bf1488dd2bd82d3c585b9da0e29685533fc354ad"
+    },
+    {
+      "filename": "20260410000001_add_branch_office_enum.sql",
+      "blob": "899702dac9714abe9b6c1ba9ae0072713929f26f"
+    },
+    {
+      "filename": "20260410000002_create_core_tables.sql",
+      "blob": "46098a348a447e3efbe258e43b251832509df09b"
+    },
+    {
+      "filename": "20260410000003_add_branch_office_role.sql",
+      "blob": "205603fc7958315686d0a5038152e73f99484e5a"
+    },
+    {
+      "filename": "20260410000004_setup_auth_system.sql",
+      "blob": "8f958edfb8b339d0aa0d351311df71980ddc990d"
+    },
+    {
+      "filename": "20260410000005_setup_super_admin.sql",
+      "blob": "b548e7f327084be68ddb18906706a66076306692"
+    },
+    {
+      "filename": "20260410000100_warehouse_storage_outbound_manifests.sql",
+      "blob": "2884861db8da31d95916d15514feed5a7d847a2d"
+    },
+    {
+      "filename": "20260412000000_emergency_restore.sql",
+      "blob": "2b64303cbb05729d5405b22e798a79983921154d"
+    },
+    {
+      "filename": "20260412000001_full_schema_sync.sql",
+      "blob": "fed4ec599f2b67c9c9ee920a19eb9fc0d4dc1d8a"
+    },
+    {
+      "filename": "20260413010000_rbac_foundation.sql",
+      "blob": "f87dea993b1eaa3723cdf87046b03cebbd3922d6"
+    },
+    {
+      "filename": "20260413013000_production_delivery_tables.sql",
+      "blob": "5c3ca432c079cebc77ec90374d6a7b0597b24638"
+    },
+    {
+      "filename": "20260413170000_wallet_and_enterprise_foundation.sql",
+      "blob": "9c25f4390282f971b9989b59f8000c812f40b1f1"
+    },
+    {
+      "filename": "20260417000001_seed_portal_data.sql",
+      "blob": "dd5d7cd8e84b35eb4c700e5ca99bcf951423842a"
+    },
+    {
+      "filename": "20260417000002_seed_shipments_final.sql",
+      "blob": "9a3b2f8afa2f0092c56058728270474f224c0c58"
+    },
+    {
+      "filename": "20260417000004_get_user_profiles.sql",
+      "blob": "fed2e6bc138ff63d489b6aaaef7c12a37e16f4ce"
+    },
+    {
+      "filename": "20260417000005_check_user_profiles.sql",
+      "blob": "69e9a3f8c8b173cdd7f5dcfe24bc55f930356eca"
+    },
+    {
+      "filename": "20260418235900_master_data_and_qr_workflow.sql",
+      "blob": "db0441727fb47d142f95ad99d89c7bba61b86f52"
+    },
+    {
+      "filename": "20260419010000_batch_a_ops_runtime.sql",
+      "blob": "fb4e4371b10db4af9a1bf99f2245383c68da5613"
+    },
+    {
+      "filename": "20260419010100_batch_b_customer_merchant_finance.sql",
+      "blob": "b0b8a743ce9d73e74edf43bc01c7f5eb434f865b"
+    },
+    {
+      "filename": "20260419010200_batch_c_hr_marketing_branch_analytics_settings.sql",
+      "blob": "e8569e6ef63638297f12647ce01a5ab9621934cd"
+    },
+    {
+      "filename": "20260419062900_add_missing_roles.sql",
+      "blob": "dde3420d53678abd31f63aeb7706f9318060ded6"
+    },
+    {
+      "filename": "20260419063000_restore_md_and_sai_super_admins.sql",
+      "blob": "d06e393f3438163a15adf5f99c489a9c0bda83e2"
+    },
+    {
+      "filename": "20260421194912_portal_compatibility_objects.sql",
+      "blob": "d5336a942c9a9eef7f881c038936978f1e56b3cf"
+    },
+    {
+      "filename": "20260422040000_pickup_delivery_enterprise.sql",
+      "blob": "74b7263616d486edefeb425f63831e60f9cdd9ef"
+    },
+    {
+      "filename": "20260721093501_remote_schema.sql",
+      "blob": "795b5af563f24a2fd613b7f23c1f1b188e4f34b3"
+    },
+    {
+      "filename": "20260721094237_runtime_snapshot_repair.sql",
+      "blob": "729d7ab1635d5e56f4f82107a004ae4821aee5ca"
+    },
+    {
+      "filename": "20260721111600_restore_deliveryway_views.sql",
+      "blob": "9b2a9ea7503c85b8cd6bbc995a53cd7b32372601"
+    },
+    {
+      "filename": "20260721111643_cod_deliveryway_display.sql",
+      "blob": "253a45fdd978ba979948704639313957ba464cb6"
+    },
+    {
+      "filename": "20260721113950_cod_deliveryway_display.sql",
+      "blob": "253a45fdd978ba979948704639313957ba464cb6"
+    },
+    {
+      "filename": "20260721120837_restore_deliveryway_views.sql",
+      "blob": "9b2a9ea7503c85b8cd6bbc995a53cd7b32372601"
+    },
+    {
+      "filename": "20260722150000_rider_warehouse_handoff.sql",
+      "blob": "bfc890b012cb7cc07900e4739ca438b420122d62"
+    },
+    {
+      "filename": "20260722153000_rider_proof_storage.sql",
+      "blob": "725d5197c55ad669b3ea1ef32984806082766cab"
+    },
+    {
+      "filename": "20260722154500_rider_assigned_tasks_rpc.sql",
+      "blob": "337a9ea4784beeed05d8adb8245e7351e6a707d8"
+    },
+    {
+      "filename": "20260722160000_secure_master_data_crud.sql",
+      "blob": "dfad1b76b0b576b27604880355b70fad35fdcc13"
+    },
+    {
+      "filename": "20260722163000_secure_operational_master_rls.sql",
+      "blob": "7d2610246e647a557f05f3caefe01bd2413322c4"
+    },
+    {
+      "filename": "20260722164500_secure_workflow_reminders.sql",
+      "blob": "dbd0495223788a98150d7bccb8753212a482c63b"
+    },
+    {
+      "filename": "20260722170000_secure_rider_pickup_review.sql",
+      "blob": "0f4f3b3a799c101d7691dc19a97f4090cb0aaf2e"
+    },
+    {
+      "filename": "20260722171500_extend_rider_task_feed.sql",
+      "blob": "e5a3327ad75d03b5d8c35620574cdf5a89e3909d"
+    },
+    {
+      "filename": "20260723100000_secure_tariff_settings.sql",
+      "blob": "425f1a5e4be846101c2f7bcb64fb1696bc550479"
+    },
+    {
+      "filename": "20260814111218_remote_history_restored_placeholder.sql",
+      "blob": "c87c9f78d1037d79cc0033fd049d309681eebd7e"
+    },
+    {
+      "filename": "20260814123706_remote_history_restored_placeholder.sql",
+      "blob": "8d09bb62744e74e130ad57d2d0349011059f0ea9"
+    },
+    {
+      "filename": "20260816051004_remote_history_restored_placeholder.sql",
+      "blob": "c3bf12c26d02e8849fdf8ffef3bed1d6e26ac96c"
+    },
+    {
+      "filename": "20260816054416_remote_history_restored_placeholder.sql",
+      "blob": "9e347519868f619962699952b476d8cd6ba7a8d0"
+    },
+    {
+      "filename": "20260822175907_remote_history_restored_placeholder.sql",
+      "blob": "0b29b8fc4a68a8a262e70eb66bda30e2cc7bd16d"
+    },
+    {
+      "filename": "20260822184235_remote_history_restored_placeholder.sql",
+      "blob": "60ab4a7139efaa2ab878aa30825ac6e152808a96"
+    },
+    {
+      "filename": "20260822185314_remote_history_restored_placeholder.sql",
+      "blob": "f3d5080f9fa978655b1e09043129cf9f33b0529a"
+    },
+    {
+      "filename": "20260822185414_remote_history_restored_placeholder.sql",
+      "blob": "e598e978886408d9c4e8acf3bb3569c83932916b"
+    },
+    {
+      "filename": "20260822185440_remote_history_restored_placeholder.sql",
+      "blob": "b001f8e79ccd56e7dd864ee644bcade92d785730"
+    },
+    {
+      "filename": "20260822185457_remote_history_restored_placeholder.sql",
+      "blob": "6b7f682f3fb6df72be96461864890dc5adf7bcd0"
+    },
+    {
+      "filename": "20260822185521_remote_history_restored_placeholder.sql",
+      "blob": "ea1898db625c27f52d7e230db03305f0485a904e"
+    },
+    {
+      "filename": "20260822185802_remote_history_restored_placeholder.sql",
+      "blob": "ce46a71592e0b8c6f56575b0dcbb5780625aa5d8"
+    },
+    {
+      "filename": "20260822185949_remote_history_restored_placeholder.sql",
+      "blob": "1deb9f8efb6c0f52893a70892581a6a8df00e1f2"
+    },
+    {
+      "filename": "20260823120220_merchant_portal_security_v1.sql",
+      "blob": "dcaefb5f1b4c96ba4c87190d5e10695b567f4610"
+    },
+    {
+      "filename": "20260825094723_preserve_rider_pickup_progression_states.sql",
+      "blob": "2af77e08823eff2c296b277269f548ff28568a36"
+    },
+    {
+      "filename": "20260825154701_wire_data_entry_photo_review_to_rider_verifications.sql",
+      "blob": "fbb9de4aa44f474ebd9e83daa2f8422b95e529fe"
+    },
+    {
+      "filename": "20260825182244_warehouse_emergency_dispatch_v1.sql",
+      "blob": "cb2bc79ef3c1e2026f327faa8d1100abe362fd01"
+    },
+    {
+      "filename": "20260825193657_rider_delivery_workflow_v1.sql",
+      "blob": "15a6e1be914cd714f39f6fe6ed62a4f10584b033"
+    },
+    {
+      "filename": "20260826034653_rider_as_helper_assignment_v1.sql",
+      "blob": "62489515298ef9ed9c41f5b61240fedd0f0c7d97"
+    },
+    {
+      "filename": "20260826042244_lock_down_wayplan_assignment_legacy_20260826.sql",
+      "blob": "93635e945d2cf4f944932a42ab8f7fe304677fab"
+    },
+    {
+      "filename": "20260826052756_data_entry_township_tariff_catalog_v1.sql",
+      "blob": "69bb3a390b5e27ad22df4c5a2e066fb9098d0a3b"
+    },
+    {
+      "filename": "20260826110342_approved_customer_service_merchant_access_sync.sql",
+      "blob": "5149b3baf57e3e26637b4941a40e7d866bdf42f8"
+    },
+    {
+      "filename": "20260826120658_rider_delivery_health_probe_v1.sql",
+      "blob": "1047154557ede1c31bfe435244ee5b57685f66dc"
+    },
+    {
+      "filename": "20260826180555_bulk_upload_backend_v1.sql",
+      "blob": "623655ad4e6ea730e6b288512e1384359eb99d79"
+    },
+    {
+      "filename": "20260827070905_fix_declared_delivery_settlement_v61_8_2.sql",
+      "blob": "2f646eb2766429d380c800ec07b81f31c65673af"
+    },
+    {
+      "filename": "20260827085653_archive_superseded_data_entry_uploads_v1.sql",
+      "blob": "3cdd65bd445acb1097aa60abe76a92723525b476"
+    },
+    {
+      "filename": "20260827090837_archive_superseded_delivery_waybills_v1.sql",
+      "blob": "839dcb7fc1ead54b676147bce0d941737b91e051"
+    },
+    {
+      "filename": "20260827090901_align_data_entry_register_rows_bulk_v1.sql",
+      "blob": "fb2615102f893f3315a659d1fcec20c7b8e2dc19"
+    },
+    {
+      "filename": "20260827091645_skip_isolated_waybills_finance_sync_v1.sql",
+      "blob": "db69fc20c637057e72e7624b23ba5268a4bd9ff1"
+    },
+    {
+      "filename": "20260827091755_align_bulk_register_conflict_constraints_v1.sql",
+      "blob": "c6edf97c3e33c8b5ddecc5ac0f620831c51198d6"
+    },
+    {
+      "filename": "20260827091958_align_waybill_finance_sync_invoice_schema_v1.sql",
+      "blob": "eaa207348a8bb34bc8d69704aa824c7ce68429dc"
+    },
+    {
+      "filename": "20260827092114_align_data_entry_register_rows_fee_alias_v1.sql",
+      "blob": "c78ed5792618d341ac1bca1d6088f60854f77bba"
+    },
+    {
+      "filename": "20260827094437_isolate_legacy_operational_screen_sources_v1.sql",
+      "blob": "ead80eb0241532ef367c13007df53b9e84960d02"
+    },
+    {
+      "filename": "20260827103442_scope_workforce_wallet_to_active_data_entry_batch.sql",
+      "blob": "07304f94d1b9b8182e2c0eaa313957c3a6905d08"
+    },
+    {
+      "filename": "20260827104127_scope_enterprise_control_tower_to_active_data_entry_batch.sql",
+      "blob": "dfe9f82dc55c8b2b564c97702cc9497eb8135296"
+    },
+    {
+      "filename": "20260827105032_warehouse_wayplan_bulkload_operational_source.sql",
+      "blob": "b23e0898e331229b3187d1410faf5a7ef1df4836"
+    },
+    {
+      "filename": "20260827105525_scope_waybill_warehouse_dispatch_to_inventory_bulkload.sql",
+      "blob": "db07a01f67993cda5acfde1245ed1c35551aff34"
+    },
+    {
+      "filename": "20260827105824_complete_bulkload_display_without_fabricating_scans.sql",
+      "blob": "8bc92a905fb8cf2c868047825572bc4eca87d978"
+    },
+    {
+      "filename": "20260827114523_warehouse_emergency_controls_v2.sql",
+      "blob": "8dc8f686359c02833eb1fa48fdb20a727cccb6c0"
+    },
+    {
+      "filename": "20260828005846_approved_wayplan_workbook_reconciliation_v2.sql",
+      "blob": "654805575c7674cd73238d05c8bb2594ed4445d9"
+    },
+    {
+      "filename": "20260828012127_fleet_master_reconciliation_v1.sql",
+      "blob": "2f3d07cd3d24412ff40ccdb14672876c75eb2706"
+    },
+    {
+      "filename": "20260828025616_approved_wayplan_membership_sync_v1.sql",
+      "blob": "092bc2b04126100878530888e6b1b30602dce213"
+    },
+    {
+      "filename": "20260828025643_approved_wayplan_membership_sync_v1.sql",
+      "blob": "7725f69fc3425763570c374e410c5300c9f8c2b0"
+    },
+    {
+      "filename": "20260828212603_approved_wayplan_active_set_isolation_v1.sql",
+      "blob": "5a2f53c9bba120c73d0a4074a43f8af4d00d9cbf"
+    },
+    {
+      "filename": "20260830090000_delivery_location_workflow_v10.sql",
+      "blob": "39903acdaa37650031fedd2079c7e884bcf6e456"
+    },
+    {
+      "filename": "20260830094500_primary_field_verification_guard_v10_1.sql",
+      "blob": "2f2e9879e4670e5bd7e246c764e8570d6abfc3b1"
+    },
+    {
+      "filename": "20260831002000_postal_location_automation_v11.sql",
+      "blob": "29d2bf530250516815240029fdbac45af6416adf"
+    },
+    {
+      "filename": "20260831033000_postal_validated_location_v12.sql",
+      "blob": "6e7d056a4d95d6a8915649b378920e95fab70543"
+    },
+    {
+      "filename": "20260831041500_south_okkalapa_ward3_location_correction_v12_1.sql",
+      "blob": "e17cc4c5ab706f140803db37b0cf62dc03f9931b"
+    },
+    {
+      "filename": "20260831123000_data_entry_waybill_sync_v12_2.sql",
+      "blob": "067e768b615b8dad252030d6754af4b4c7f2e090"
+    },
+    {
+      "filename": "20260831132441_south_okkalapa_location_guard_v12_4.sql",
+      "blob": "990844d113da03f7fdbd8d0f6686c32b3e7f3f4c"
+    },
+    {
+      "filename": "20260901045602_waybill_data_entry_live_township_v12_5.sql",
+      "blob": "a38c4504801531b01c69500e0acd599932545f0d"
+    },
+    {
+      "filename": "20260901045931_waybill_township_master_mm_v12_5_1.sql",
+      "blob": "a9b9137da052e420afe53283fea771295d32d66e"
+    },
+    {
+      "filename": "20260901085558_fix_receiver_paid_cod_system_delivery_v12_9.sql",
+      "blob": "2050d991875f2cdbdbbf234494b7941b22ff2b61"
+    },
+    {
+      "filename": "20260901111735_rider_delivery_action_bridge_v12_10a.sql",
+      "blob": "8ccdc5b0d84bd6b6f768c1c55a598a6982fd25c4"
+    },
+    {
+      "filename": "20260901111755_rider_delivery_mobile_feed_v12_10b.sql",
+      "blob": "1a9458be35cb2bfa55d5b325506a1644d10101ca"
+    },
+    {
+      "filename": "20260901111809_rider_delivery_health_v12_10c.sql",
+      "blob": "2fb4d534797eae229d48dba50c509726ef168d91"
+    },
+    {
+      "filename": "20260901145841_dispatch_wayplan_integrity_guard_v12_11.sql",
+      "blob": "53399b05e1209b9023534527da72a293ab53f01e"
+    },
+    {
+      "filename": "20260901145928_dispatch_queue_auth_and_helper_optional_v12_11.sql",
+      "blob": "ba3ac8d30125b53e9e134c2ee1b66c22b8e02c0a"
+    },
+    {
+      "filename": "20260901145946_legacy_dispatch_bypass_close_v12_11.sql",
+      "blob": "8bfc3005b6f3171b968203e58c790900c90f0bef"
+    },
+    {
+      "filename": "20260901150112_rider_delivery_health_semantics_v12_11.sql",
+      "blob": "4df94a171e1a151e3095d5a9622b8f028e928f14"
+    },
+    {
+      "filename": "20260901152007_warehouse_dispatch_gate_sync_v12_12.sql",
+      "blob": "dfa3b328fb46e0df36beba835e42624d315acdc0"
+    },
+    {
+      "filename": "20260901152853_warehouse_legacy_scan_security_bridge_v12_13.sql",
+      "blob": "d21586aa9af42e7e8839f08bd6eb7a2e8adf9069"
+    },
+    {
+      "filename": "20260901154057_rider_delivery_proof_ownership_v12_13.sql",
+      "blob": "30badac1164a13f0bf3f775edbffd3de3ec325bf"
+    },
+    {
+      "filename": "20260901154335_rider_publish_snapshot_sync_v12_14.sql",
+      "blob": "cf91f19a831c3e98ce1559c4f2a46b0e7f426799"
+    },
+    {
+      "filename": "20260901154938_rider_delivery_proof_binding_v12_15.sql",
+      "blob": "9a70514668ca03ab828ed61748c1b3a6d95632d0"
+    },
+    {
+      "filename": "20260901155017_rider_delivery_started_at_binding_v12_15_1.sql",
+      "blob": "8ce2b725508c08c1b0a7c94fb13db80ec92e6e8f"
+    },
+    {
+      "filename": "20260901155320_rider_proof_permission_and_warehouse_display_reconcile_v12_16_1.sql",
+      "blob": "d242aea4f93748cc5c8cbd48d8fb8f3e7966d5b2"
+    },
+    {
+      "filename": "20260901174136_finance_data_entry_confirmation_v4.sql",
+      "blob": "335aa77e9f324c929d3ba602e4ad928b00007a94"
+    },
+    {
+      "filename": "20260901192437_production_public_surface_lockdown_v1.sql",
+      "blob": "52c0a0ead831c1af0846361025bcdaa109682740"
+    },
+    {
+      "filename": "20260901192455_finance_canonical_projection_v4_1.sql",
+      "blob": "abf8c29c4bb6f132c79cbbc3d30b2477371d8aa8"
+    },
+    {
+      "filename": "20260901193041_authenticated_legacy_rpc_lockdown_v2.sql",
+      "blob": "98250191a43ad0cfe235c0650fb2293d47a93aac"
+    },
+    {
+      "filename": "20260902220115_data_entry_extra_registration_bulk_actions.sql",
+      "blob": "45ac8cbe85e26abe8b09689ca4c0d9f9dcedabaf"
+    },
+    {
+      "filename": "20260903031402_data_entry_os_softcopy_bulk_import_v15.sql",
+      "blob": "1a99cc778bdd7870d4a79122e4879691ab09408a"
+    },
+    {
+      "filename": "20260903104123_data_entry_runtime_state_v16.sql",
+      "blob": "41bea071f0f9d554db62370a2d4bf376d8f86193"
+    },
+    {
+      "filename": "20260903133112_data_entry_service_provider_routing_v17.sql",
+      "blob": "90ec8cdf6e7df68e8c1443b0944eaccbe7a5e3e7"
+    },
+    {
+      "filename": "20260903133253_data_entry_google_location_contract_v18.sql",
+      "blob": "e8d96d653855fc791af0425380af882e0be0081f"
+    },
+    {
+      "filename": "20260903164558_data_entry_delivery_routing_wayplan_regions_v19.sql",
+      "blob": "189997e8f73c5b25b21542577a6b696f211954c5"
+    },
+    {
+      "filename": "20260903172827_rls_login_access_contract_v20.sql",
+      "blob": "d0f4300b1e764a44434f12ffc5ff7d44ed6ee1b9"
+    },
+    {
+      "filename": "20260903204858_fix_declared_delivery_and_gsk_share_v21.sql",
+      "blob": "0777cb80313d8ff359ecd264acf979ef62cb33ba"
+    },
+    {
+      "filename": "20260903212257_continuous_data_entry_bulk_batches_v22.sql",
+      "blob": "df4dc45b66de52f69f43b927aa5125223e70b284"
+    },
+    {
+      "filename": "20260903225708_location_review_roundtrip_v23.sql",
+      "blob": "654278b32fe691a85156c82c30765afc2aa59b6c"
+    },
+    {
+      "filename": "20260905005758_isolate_wayplan_test_data_v25.sql",
+      "blob": "f466e5a68e4b5d9341bd30a7c6e76dd357bb5280"
+    },
+    {
+      "filename": "20260905025023_initial_service_provider_geography_v26.sql",
+      "blob": "16f97c7dc84aca33d9324824c5eda5a5b6bbadab"
+    },
+    {
+      "filename": "20260905044910_royal_partner_commission_v27.sql",
+      "blob": "ca2efd7c356a7db1906ce6bad8932b63c14402e4"
+    },
+    {
+      "filename": "20260906200807_location_alias_learning_v28.sql",
+      "blob": "9ab04177999051225ca4351cd45c06e11a11507b"
+    },
+    {
+      "filename": "20260906213642_location_review_permission_identity_v29.sql",
+      "blob": "e576d74e3a8842aea17f6fef01e2250f64827906"
+    },
+    {
+      "filename": "20260909201045_consolidated_bulk_routing.sql",
+      "blob": "5ce0850fec994fdd2218dcc12e64bf6c6325b2b3"
+    },
+    {
+      "filename": "20260910214431_allow_financial_v22_batch_save_operation.sql",
+      "blob": "8cfeacded1057e9d788293354164f080912074b0"
+    },
+    {
+      "filename": "20260910234557_apply_user_confirmed_bulk_merchant_directory.sql",
+      "blob": "25babcc37ffd8329bde94a2e247cbf369870d67d"
+    },
+    {
+      "filename": "20260911000203_align_approved_standard_tariffs_and_exact_destination_keys.sql",
+      "blob": "4b9bf38b9de26a71a19372da0a2d261da14b1f5c"
+    },
+    {
+      "filename": "20260911000340_recognize_hlaing_thar_yar_east_west_approved_rate.sql",
+      "blob": "d510040e058015480da527fd1aa9442b635f3050"
+    },
+    {
+      "filename": "20260911002116_cover_data_entry_tariff_spelling_and_township_suffixes.sql",
+      "blob": "fe70c82a8063193133c3bbc518ffd94607967981"
+    },
+    {
+      "filename": "20260911003444_support_unknown_destinations_and_manual_terminal_charges.sql",
+      "blob": "b4aeb7bf8886c4593b687e45e1962993d8cacfe3"
+    },
+    {
+      "filename": "20260911004825_prepaid_collection_and_pending_clarification_drafts.sql",
+      "blob": "006d256d957b2bf4076a45e3ae2a363fbf12f711"
+    },
+    {
+      "filename": "20260911010636_optimize_approved_tariff_alias_lookup.sql",
+      "blob": "a7a4e0cc32c617577bad8e044358af04531fde80"
+    },
+    {
+      "filename": "20260911011001_reconcile_existing_lewe_catalog_tariff.sql",
+      "blob": "51660cc6cbcc43b82943e444e2938e03b3eca5c8"
+    },
+    {
+      "filename": "20260911011419_add_two_user_approved_15000_royal_destinations.sql",
+      "blob": "272151500aa59d4191aeaac7275e8da9a8e49051"
+    },
+    {
+      "filename": "20260911031254_delivery_address_edit_history.sql",
+      "blob": "360368b4f6bc958f864ed3ea5735cd35512bc753"
+    },
+    {
+      "filename": "20260911084038_generate_completed_waybills_with_pending_drafts.sql",
+      "blob": "86a99bdac216a1bcdc76a5e50d00abeacd9f9e1d"
+    },
+    {
+      "filename": "20260911090041_honor_audited_os_evidence_in_completed_waybills.sql",
+      "blob": "7a61e51c1c16aecac24b8a65af5d8f9d42da3413"
+    },
+    {
+      "filename": "20260911091058_use_expected_quantity_for_audited_os_pickups.sql",
+      "blob": "f8f75d9f7b16f89da158aa68845013f80d35e968"
+    },
+    {
+      "filename": "20260911111604_superadmin_waybill_pdf_authorization.sql",
+      "blob": "4910ef5c94a24f5cceda4b3b530d5085daa97747"
+    },
+    {
+      "filename": "20260911113725_single_use_waybill_reprint_approval.sql",
+      "blob": "76b003cbc7ab87498ed56dd34fc48afb45d0c01c"
+    },
+    {
+      "filename": "20260911135119_waybill_print_release_sequence_uniqueness.sql",
+      "blob": "3b826c417efeb82738a632fa3918f033448253d8"
+    },
+    {
+      "filename": "20260911163753_inventory_waybill_scan_alias_resolution.sql",
+      "blob": "eb47f7250ecf48d3bca7dabfd0dfa9aadeb741c8"
+    },
+    {
+      "filename": "20260911163945_retain_canonical_scan_ids_for_duplicate_inventory_references.sql",
+      "blob": "689430ac18482f21f323f6800f1727f1db7f945b"
+    },
+    {
+      "filename": "20260911184250_warehouse_inventory_scan_lookup.sql",
+      "blob": "259ca95cfb23bfb4144ecafeebb33b398c24e521"
+    },
+    {
+      "filename": "20260911205410_restore_imported_wayplan_ready_queue.sql",
+      "blob": "bea859921629e51603e89b1770846a1cbab98b27"
+    },
+    {
+      "filename": "20260911234633_atomic_multi_van_planning.sql",
+      "blob": "908200b16d62539073002ef12b664c7734fad859"
+    },
+    {
+      "filename": "20260912005153_multi_van_exception_per_batch.sql",
+      "blob": "600d92790b576cc6b3d31b9a1efab8e8a5646539"
+    },
+    {
+      "filename": "20260912011201_yangon_hq_route_and_warehouse_lifo.sql",
+      "blob": "909aa3976dc9d6ae74d287177f4d72b810a4d052"
+    },
+    {
+      "filename": "20260912012611_pragmatic_yangon_van_capacity.sql",
+      "blob": "0b6215c02ba4c175f0e85cab1121fde46dbcdd10"
+    },
+    {
+      "filename": "20260912193743_full_operational_wayplan_route_versions.sql",
+      "blob": "3949c753395c73e8b27952cf3e6be6f04f5b072b"
+    },
+    {
+      "filename": "20260912193757_full_operational_wayplan_hardening.sql",
+      "blob": "bc70f89e6f11d6df9bdc6ee0dcffc70eaceed74e"
+    },
+    {
+      "filename": "20260912193854_full_operational_wayplan_rider_compatibility.sql",
+      "blob": "3282113a15a0ac8ccd955fd9c5c9517980c53a2a"
+    },
+    {
+      "filename": "20260912202220_warehouse_source_waybill_display.sql",
+      "blob": "c56678949b7a4bacc580e54614731a380e3a4c21"
+    },
+    {
+      "filename": "20260912210619_warehouse_manual_return_reason_v1.sql",
+      "blob": "7108f6670c357851f7264343868a991911dd2bea"
+    },
+    {
+      "filename": "20260912222023_wayplan_editable_route_emergency_crew_v1.sql",
+      "blob": "b17bf5405ebfe2f59bfd721fdb71291def4af2cd"
+    },
+    {
+      "filename": "20260913081713_wayplan_pin_edit_and_rider_next_stop_v1.sql",
+      "blob": "3ee08ae59e00e60b4444466ffd0d11a3c986d5a3"
+    },
+    {
+      "filename": "20260913105114_auto_geo_review_quality_v30.sql",
+      "blob": "7e94aae409aee28dbf39ff0d33a2c35089f87ff6"
+    },
+    {
+      "filename": "20260913124919_britium_yangon_township_aliases_v31.sql",
+      "blob": "7758e60b18386111243ca551b571e41fc777c81c"
+    },
+    {
+      "filename": "20260913134300_yangon_master_multi_van_save_v32.sql",
+      "blob": "1a9fcf24851acef9b6cf3ca732bc0344c9a72d4b"
+    },
+    {
+      "filename": "20260914012156_remove_duplicate_operational_indexes_20260914.sql",
+      "blob": "7868d1799bf5a6943b4daecc3c06984a5c5766ad"
+    },
+    {
+      "filename": "20260914022752_restore_original_merchant_wayids_v33.sql",
+      "blob": "966a2d80fe4cc3a43eaf1bee962b3415c5b1f541"
+    },
+    {
+      "filename": "20260914022937_complete_original_wayid_location_reconciliation_v33.sql",
+      "blob": "62cf6c1a9378272463606597c9e12c44aee92fcf"
+    },
+    {
+      "filename": "20260914025857_superadmin_bulkload_waybill_bypass_v34.sql",
+      "blob": "8b7dfda1464dc6eb790ccf30b5ec0c1a788fce3d"
+    },
+    {
+      "filename": "20260914040607_customer_service_pickup_request_authority_v35.sql",
+      "blob": "de45dd58d2a6a018317263ce4cc3e643f1518e13"
+    },
+    {
+      "filename": "20260914195543_role_channel_rls_and_cs_lifecycle_v36.sql",
+      "blob": "894ee542393a21c346d1b960e8a491ae355b4e83"
+    },
+    {
+      "filename": "20260914195752_cs_live_status_projection_v36_1.sql",
+      "blob": "0ef8fec3a25e679179f4078943c736e5cd5cfba8"
+    },
+    {
+      "filename": "20260914212234_yangon_dynamic_zoning_v37_royal_outscope.sql",
+      "blob": "04fcdc62be376cc3959f3e69e543b22f2c768633"
+    },
+    {
+      "filename": "20260915024605_wayplan_capacity_contract_v38.sql",
+      "blob": "c99da827eb76ce6eb7a7e8ada8d8298e2e1b82ba"
+    },
+    {
+      "filename": "20260915043015_relax_selected_waybill_readiness_v39.sql",
+      "blob": "620abb18bd0a861c4c71574bdac1f0c1b1fb1fbe"
+    },
+    {
+      "filename": "20260915152719_restore_data_entry_registration_rpc_contract_v41.sql",
+      "blob": "2c402c017d711f926a7a23b343026e4fbcb9ee14"
+    },
+    {
+      "filename": "20260915174544_customer_service_parcel_voice_v41.sql",
+      "blob": "876bd028ff3d3cd4e598e10013e25381c4e9e2e1"
+    },
+    {
+      "filename": "20260915174618_customer_service_parcel_voice_v41_routing.sql",
+      "blob": "d1daf4a7b76d16daa7608fb774c064af61760d6e"
+    },
+    {
+      "filename": "20260915174653_customer_service_parcel_voice_v41_transitions.sql",
+      "blob": "ecc60fd52ca628fa311cf3f834824ec28199e590"
+    },
+    {
+      "filename": "20260915174707_customer_service_parcel_voice_v41_history.sql",
+      "blob": "12d092e84caaaf75719bb78130b8ddc3328f6e73"
+    },
+    {
+      "filename": "20260916112338_customer_service_parcel_voice_v41_branch_resolution_hotfix.sql",
+      "blob": "2afb0bc89a218728104d3b2ef66631901e8ba762"
+    },
+    {
+      "filename": "20260916112746_customer_service_parcel_voice_v41_branch_resolution_hotfix.sql",
+      "blob": "d80f8a9824c2397c5a9221724352bcfbadfbcd01"
+    },
+    {
+      "filename": "20260916132803_wayplan_merchant_wayid_sync_v42.sql",
+      "blob": "c93dd40509bff8f9172a74fadc39894c50454a9a"
+    },
+    {
+      "filename": "20260916144413_wayplan_fleet_multitrip_v43_part1.sql",
+      "blob": "eef39dbf350ce250ee0d5f168f5ec3de993cb9ac"
+    },
+    {
+      "filename": "20260916144452_wayplan_fleet_multitrip_v43_part2.sql",
+      "blob": "e67357deee5ee2883c98616df978e4a904789925"
+    },
+    {
+      "filename": "20260916144511_wayplan_fleet_multitrip_v43_part3.sql",
+      "blob": "1995baa90aab46a790aca13af1191b7db750dda6"
+    },
+    {
+      "filename": "20260916200053_wayplan_created_revision_v46.sql",
+      "blob": "780463165c84f86abf0ea3e47dc324baa8d60066"
+    },
+    {
+      "filename": "20260916212921_wayplan_revision_delete_v47.sql",
+      "blob": "26e8011f69973d10b1db47b1096c43d30f212772"
+    },
+    {
+      "filename": "20260916222140_workforce_master_synchronization_v1.sql",
+      "blob": "2afaeaf954a0d6b8ccc7befdbc442f9373d7b566"
+    },
+    {
+      "filename": "20260917014837_workforce_management_foundation_v1.sql",
+      "blob": "f226829748a71040fb2fe7377f6bef9b4cb4ff0d"
+    },
+    {
+      "filename": "20260917190227_rider_v50_geofence_override.sql",
+      "blob": "3bb54e4cebcc81b609e79c24ede8dc5240c734e2"
+    },
+    {
+      "filename": "20260918174737_wayplan_whole_chain_v52.sql",
+      "blob": "cfc8f514d7399a652e0929f191373602a18bb26a"
+    },
+    {
+      "filename": "20260918185139_wayplan_delete_route_v55.sql",
+      "blob": "2bd341f693b126b926edf835b1e3810bc478a9fc"
+    },
+    {
+      "filename": "20260918193057_wayplan_multi_van_generation_v57.sql",
+      "blob": "2f9fdd69d95b9b4b40f6c91c5421b0690c2a1eb1"
+    },
+    {
+      "filename": "20260919081431_wayplan_lifecycle_v61.sql",
+      "blob": "4dc5fb38e69da790338ffd46489c9762e3eae81b"
+    },
+    {
+      "filename": "20260919152131_supervisor_wayplan_fast_v62.sql",
+      "blob": "d48608d81449f83b55ee4842d3c913b5515f3c9b"
+    },
+    {
+      "filename": "20260919163523_dispatch_command_v63.sql",
+      "blob": "c359a58a37ca28ade80deddf1f06ff81a5a1d68c"
+    },
+    {
+      "filename": "20260919171017_continuous_dispatch_scan_v64.sql",
+      "blob": "827d582ff3f9be5a511b00d3fe55d90606b95f8d"
+    },
+    {
+      "filename": "20260919172736_duplicate_way_timestamp_v65a.sql",
+      "blob": "cd205ff500ae179d93285a0a8fbbb3d66153ca60"
+    },
+    {
+      "filename": "20260919174813_dispatch_duplicate_way_v66.sql",
+      "blob": "1c1575f7b278af89991e9a7ea04308ab9b79148e"
+    },
+    {
+      "filename": "20260919180216_wayplan_queue_timeout_v67.sql",
+      "blob": "ea6a410a25f5e376578c04b076725605f6cf5779"
+    },
+    {
+      "filename": "20260919183137_warehouse_filters_roster_v68.sql",
+      "blob": "9613ba3d6d4a035db597ccae49d52df40c79b90f"
+    },
+    {
+      "filename": "20260919185021_optmgr_wayplan_generate_v69.sql",
+      "blob": "fec233925c7393cf328aed72d808d5381041ffbb"
+    },
+    {
+      "filename": "20260919190149_original_way_id_dispatch_v70.sql",
+      "blob": "ffe92f47c281676e29c6cc6403c4e634058a2621"
+    },
+    {
+      "filename": "20260919202006_warehouse_operational_way_scan_v73.sql",
+      "blob": "686eb2749221f05fe2404d197198b4170d3724d7"
+    },
+    {
+      "filename": "20260919202847_delivery_reschedule_calendar_v71.sql",
+      "blob": "84c33b37ca74af14e84abb392cd4d69e2992cc34"
+    },
+    {
+      "filename": "20260919205451_warehouse_dispatch_scan_visibility_v75.sql",
+      "blob": "e5b408d58fcdb83e50363ff5698fe8569fdcde9c"
+    },
+    {
+      "filename": "20260919210535_supervisor_wayplan_timeout_v75.sql",
+      "blob": "840f2515ef93552d95e2c214f67f3f811fccb689"
+    },
+    {
+      "filename": "20260919211545_operations_manager_wayplan_authority_v76.sql",
+      "blob": "178ff0b7316a625a7d1203ddd732e7daa7228f86"
+    },
+    {
+      "filename": "20260919224306_native_superadmin_reprint_only_v76.sql",
+      "blob": "83bd04edcc96f414d3385fca84ae02301ba9404a"
+    },
+    {
+      "filename": "20260919230316_yangon_hard_fence_low_volume_v77.sql",
+      "blob": "2111d9b470a2f5e6969d804d402db72325d5dd3a"
+    },
+    {
+      "filename": "20260919233805_pickup_merchant_master_sync_v78.sql",
+      "blob": "d9758c5855b715f4fce3551bda78be9b8592d3ad"
+    },
+    {
+      "filename": "20260919233926_pickup_merchant_master_sync_v78_1.sql",
+      "blob": "7e68d925cae15620b123be7079931554cd863423"
+    },
+    {
+      "filename": "20260920000038_rider_delivery_verification_v77.sql",
+      "blob": "b2d7a8425298a5bdff9d7b14efea429765e8bf0b"
+    },
+    {
+      "filename": "20260920003526_rider_delivery_route_compat_v77_1.sql",
+      "blob": "42118cbcd2dfb7ddbc4507afe4267d3745916825"
+    },
+    {
+      "filename": "20260920003539_rider_mobile_operational_ids_v77_2.sql",
+      "blob": "b33d82080b1ed39876d2aeaaa9660816176b5119"
+    },
+    {
+      "filename": "20260920075405_data_entry_phone_history_progress_v81.sql",
+      "blob": "46980a33b8bdcafe0cc0d9bdaf97b549cd0ecadb"
+    },
+    {
+      "filename": "20260920110635_wayplan_rider_no_minimum_v84.sql",
+      "blob": "c115563b6cfb47b36d723f5326e40618543bfc6a"
+    },
+    {
+      "filename": "20260920165215_wayplan_optional_helper_cancel_v87.sql",
+      "blob": "27eb780411d401afccb75c42c9478707c556b13e"
+    },
+    {
+      "filename": "20260920174544_rider_delivery_geofence_strict_v86.sql",
+      "blob": "48243155f2e7edb0c91f4cd25549a6b784f799af"
+    },
+    {
+      "filename": "20260920184835_workforce_email_name_alignment_v89.sql",
+      "blob": "8c5f974a5ab06c8b30a208b46a088c1fca0c333a"
+    },
+    {
+      "filename": "20260920191102_rider_app_secure_snapshots_v87.sql",
+      "blob": "d5c3e300c4fb0602261c3822d71dfd5c6af81204"
+    },
+    {
+      "filename": "20260920191240_field_notification_privacy_v88.sql",
+      "blob": "ba92defe5db089a7ce130340c158b2cc9330f9de"
+    },
+    {
+      "filename": "20260920191951_rider_enterprise_integration_v89.sql",
+      "blob": "496878da2ff06830d4dc293f9f5c59a95386c87d"
+    },
+    {
+      "filename": "20260920192524_rider_access_approval_bridge_v90.sql",
+      "blob": "63f2284797fa2a9d150f6c0e2778f93a538e8818"
+    },
+    {
+      "filename": "20260920194052_field_enterprise_sync_v91.sql",
+      "blob": "32a55e243e674404f1810e412426ff08e2a3562c"
+    },
+    {
+      "filename": "20260920194701_department_exception_visibility_v92.sql",
+      "blob": "548812d958193b61498e1228b8df2099ca8e937a"
+    },
+    {
+      "filename": "20260920194948_finance_cod_atomic_sync_v93.sql",
+      "blob": "cdc02e4dd9cd37be6903462ce6e0d5681a6293ab"
+    },
+    {
+      "filename": "20260921192544_field_pickup_request_options_v94.sql",
+      "blob": "1c9aab2d4e74d9841cfe6db6d205bc842268e9bb"
+    },
+    {
+      "filename": "20260921193113_field_pickup_workflow_ux_v95.sql",
+      "blob": "57093f73267ed4f5368df00fb4d4c28708a39182"
+    },
+    {
+      "filename": "20260921195322_data_entry_staff_progress_v96.sql",
+      "blob": "a17fb6d60188d5897b54b505d011d3defd1c2f04"
+    },
+    {
+      "filename": "20260921201636_data_entry_staff_progress_v98.sql",
+      "blob": "bb25bd043c2422e6e30e6559be8b3f75d040105e"
+    },
+    {
+      "filename": "20260922172148_field_pickup_progressed_acceptance_v103.sql",
+      "blob": "ffcf28e104efe811085297231758ffd914567c2e"
+    },
+    {
+      "filename": "20260922172408_field_team_status_trigger_v104.sql",
+      "blob": "1f220627842459585fbc220df4c55a9f29372ab8"
+    },
+    {
+      "filename": "20260922180832_data_entry_temporary_photo_waiver_v54.sql",
+      "blob": "7102396a40a6e64450a7cf12479cf713fbd92f78"
+    },
+    {
+      "filename": "20260922212157_bbb_consolidated_bulk_compat_v114.sql",
+      "blob": "8ba002cdedd0fee739133021a87fd58e317de89b"
+    },
+    {
+      "filename": "20260923002017_decouple_data_entry_save_from_location_review_v117.sql",
+      "blob": "cba638b5153aabe0766c49fb039dd4817a0c3cc9"
+    },
+    {
+      "filename": "20260923002719_waybill_zero_verified_count_v118.sql",
+      "blob": "101add53470e0dbf5936c9a50c54bf4adfa55ea6"
+    },
+    {
+      "filename": "20260923003103_partial_waybill_authorized_count_v119.sql",
+      "blob": "980982d423e512aa545476d7998a5608d8877470"
+    },
+    {
+      "filename": "20260923003825_explicit_highway_station_routing_v120.sql",
+      "blob": "f846c40848648023e2cd807ece4d6f32300f480c"
+    },
+    {
+      "filename": "20260923005216_waybill_studio_pickup_scoped_v121.sql",
+      "blob": "2f84d9c92b5a8b64755bc506e306def0fcdd46b6"
+    },
+    {
+      "filename": "20260923010245_missing_yangon_tariffs_v122.sql",
+      "blob": "15139a136b4aa19caa6e56ccd41ac457d150f0f8"
+    },
+    {
+      "filename": "20260923015400_live_bulk_merchant_resolver_v123.sql",
+      "blob": "96bd538ca1c804efb388987237148e0f5c6c5123"
+    },
+    {
+      "filename": "20260923022332_wayplan_visible_location_pending_v124.sql",
+      "blob": "b1cc3ea5084245a8551bd3849e38fff691b61f50"
+    },
+    {
+      "filename": "20260923025928_wayplan_assignment_smoothing_v125c.sql",
+      "blob": "2e6fd55b227a127b13864abb78f56dd718c68241"
+    },
+    {
+      "filename": "20260923031854_location_pending_wayplan_assignment_v126.sql",
+      "blob": "fd49b4993fc66e09b9a33ff3ee059124179862c0"
+    },
+    {
+      "filename": "20260923124127_mapbox_location_recovery_v130.sql",
+      "blob": "4076bd28ba4cc8fe95450d61565de8c32bd39492"
+    },
+    {
+      "filename": "20260923164747_operational_fk_indexes_v133.sql",
+      "blob": "e13b522289aefa0359b62a389d6716c53e80153a"
+    },
+    {
+      "filename": "20260923183551_deferred_route_supervisor_review_v135.sql",
+      "blob": "bdb21c31b06a5ea4d8f0bb79f0952560a538eae3"
+    },
+    {
+      "filename": "20260924004657_two_step_location_defaults_v136.sql",
+      "blob": "b7bd0c9fba869079e2441c0d4a685530a8b4885d"
+    },
+    {
+      "filename": "20260924052019_data_entry_waybill_readiness_v137.sql",
+      "blob": "0c39e4f52d8f90c5e51823e574843838ee997518"
+    },
+    {
+      "filename": "20260924190214_warehouse_merchant_name_v129.sql",
+      "blob": "6737a85337a5f4e40efda82749867c356643fde6"
+    },
+    {
+      "filename": "20260924193855_rider_waybill_release_v139.sql",
+      "blob": "1f7154929da18bd9018c71941b26042da5da5c33"
+    },
+    {
+      "filename": "20260924195910_field_team_verify_release_v140.sql",
+      "blob": "a0d64780a87f83c7b8fc34c8f72ef3e7dee7313d"
+    },
+    {
+      "filename": "20260924200148_rider_proof_sync_orphan_guard_v141.sql",
+      "blob": "a3e878440ae062371d94b5f1f766d3e6d1158566"
+    },
+    {
+      "filename": "20260924213703_warehouse_merchant_name_v131.sql",
+      "blob": "b58ffe9cda993f3abb459d0f015ff2a19334250a"
+    },
+    {
+      "filename": "20260925174511_fix_warehouse_return_exception_close_v92_schema_drift.sql",
+      "blob": "9e45cfd9033a01fe2253ca92619d7eb956392f65"
+    },
+    {
+      "filename": "20260925183604_enterprise_financial_ledger_foundation_v1.sql",
+      "blob": "3fcb666a903a57fa68b0f5d041524bb809302b8c"
+    },
+    {
+      "filename": "20260925183616_enterprise_finance_source_documents_v1.sql",
+      "blob": "b6cd3025aceb81c9bb46c450da74d2d0bc5a1289"
+    },
+    {
+      "filename": "20260925183623_enterprise_journal_posting_v1.sql",
+      "blob": "a513430a50bdb531b6c69ca20dc232aee676557c"
+    },
+    {
+      "filename": "20260925183628_enterprise_audit_log_compat_v1.sql",
+      "blob": "0fd216548f4307c9ac3dcda5a28932f786200c42"
+    },
+    {
+      "filename": "20260925183632_enterprise_accounting_rls_v1.sql",
+      "blob": "320812340123052c79eafc4441f740ade84b5072"
+    },
+    {
+      "filename": "20260925183636_enterprise_accounting_advisor_fixes_v1.sql",
+      "blob": "145d8712b11b8d2a9381ebfba2bf9df1bad4c596"
+    },
+    {
+      "filename": "20260925183641_enterprise_accounting_controls_v1.sql",
+      "blob": "0127c6319ef1c0f04e2c38a4097de4bf37dcc789"
+    },
+    {
+      "filename": "20260925183648_enterprise_accounting_controls_pgcrypto_fix_v1.sql",
+      "blob": "afcc5f53e914d953e791912488f05c8508891507"
+    },
+    {
+      "filename": "20260925183652_enterprise_posted_journal_immutability_v1.sql",
+      "blob": "d1e45ae106e5391dc064837768ca46f93bb8845b"
+    },
+    {
+      "filename": "20260925183656_enterprise_accounting_sync_infrastructure_v1.sql",
+      "blob": "ce5457a258d5156b87951094580bf9161c1dfc55"
+    },
+    {
+      "filename": "20260925183700_enterprise_delivery_accounting_adapter_v1.sql",
+      "blob": "dbcdaed47f9be9b2e3163dd1d222a4ef8ea7724a"
+    },
+    {
+      "filename": "20260925183906_enterprise_cod_accounting_adapter_v1.sql",
+      "blob": "7e2c2afbe03282e6670906d8691c6663fe470f9b"
+    },
+    {
+      "filename": "20260925183910_enterprise_cod_accounting_adapter_fix_v1.sql",
+      "blob": "82916e2f3dae78b29577eac0576a8b8f766004e3"
+    },
+    {
+      "filename": "20260925183914_enterprise_cod_accounting_adapter_fix_v2.sql",
+      "blob": "a7eb2d947f2b8a5b950b4842c931ade86fe0105d"
+    },
+    {
+      "filename": "20260925183918_enterprise_merchant_settlement_adapter_v1.sql",
+      "blob": "48701d546b5928305b76a6f39662136faf7584d0"
+    },
+    {
+      "filename": "20260925183922_enterprise_internal_accounting_adapters_v1.sql",
+      "blob": "4b412e7a5ac8c649f1f92a78bd5a867ea280ff7e"
+    },
+    {
+      "filename": "20260925185944_rider_parcel_event_idempotency_v133.sql",
+      "blob": "eb90ed2c851722f8d7d55e6c42d9ac52c0fe96e5"
+    },
+    {
+      "filename": "20260925194041_warehouse_return_history_and_canonical_snapshot.sql",
+      "blob": "88ac1e75fb668103ec932ebe6ba1e85eb6bc3006"
+    },
+    {
+      "filename": "20260925204805_canonical_secure_warehouse_scan_lifecycle_snapshot.sql",
+      "blob": "61c660ed54944130bf0f7d865987c0157ca938e3"
+    },
+    {
+      "filename": "20260925204841_fix_warehouse_snapshot_reason_assembly.sql",
+      "blob": "ef9cc7d3117494b823ef69eb814c0e191ae2b10b"
+    },
+    {
+      "filename": "20260925204909_require_physical_return_for_warehouse_priority.sql",
+      "blob": "1a29fc03b26ae47f008877366af1955e40d7f47b"
+    },
+    {
+      "filename": "20260925205230_remove_recursive_legacy_delivery_failure_callback.sql",
+      "blob": "7e52cf2d774ee1c13e1cd0e738374e112d8e9cea"
+    },
+    {
+      "filename": "20260925205305_revoke_public_legacy_driver_status_execute.sql",
+      "blob": "20243a9fb1400a7f5e97bec098e05f6ff0030b7d"
+    },
+    {
+      "filename": "20260925210810_field_team_waybill_gate_v136.sql",
+      "blob": "854fa75c8836929ee12e6aa51d8ed3f8819598fd"
+    },
+    {
+      "filename": "20260925210905_field_team_waybill_gate_financial_v2_v136_1.sql",
+      "blob": "27ba154f733e9a1a0336f6d87c68b4e8bcc8991c"
+    },
+    {
+      "filename": "20260925211153_warehouse_return_use_authoritative_failure_reason.sql",
+      "blob": "99e5fb52b527a2d560d7cf6d8d02f97892c5de7b"
+    },
+    {
+      "filename": "20260925212716_private_field_team_waybill_gate_v136_2.sql",
+      "blob": "2b8620cae9fea3bfc196d57602e0e5386ca66285"
+    },
+    {
+      "filename": "20260926025656_enterprise_accounting_portal_rpc_contract_v1.sql",
+      "blob": "ef36437d0247013e163a99a237125541ec77ce15"
+    },
+    {
+      "filename": "20260926030307_secure_canonical_warehouse_snapshot_read_layer.sql",
+      "blob": "229f0aa08fe2a76023c7d7bf95778d5d57ff7191"
+    },
+    {
+      "filename": "20260926035755_accounting_erp_v2_mobile_authority_audit_reports.sql",
+      "blob": "02341edab52bf0c19d6e7d1309dacb860c64211d"
+    },
+    {
+      "filename": "20260926035821_fix_accounting_periodic_report_cash_alias_v2.sql",
+      "blob": "d0eea74e299411df37fff19a5dd62c66ed980e15"
+    },
+    {
+      "filename": "20260926054252_finance_cod_dispatch_clearance_v1.sql",
+      "blob": "fff0a05c495c56ed7fac3e9a9270439d59647096"
+    },
+    {
+      "filename": "20260926165833_rider_finance_route_state_upsert_v95.sql",
+      "blob": "b9900abb7fb414a14114bda027ee4051b3125800"
+    },
+    {
+      "filename": "20260926203619_warehouse_snapshot_v129_timeout_fix_v132.sql",
+      "blob": "a07dbb376f3102fa955486c4d07d131d748d4c8b"
+    },
+    {
+      "filename": "20260926203805_warehouse_snapshot_set_based_v133.sql",
+      "blob": "78efb974cedb2d92c6f111db863703e6bca398e8"
+    },
+    {
+      "filename": "20260926204710_canonical_delivery_way_registry_seed_and_backfill_v134.sql",
+      "blob": "b3b896774a3880abbd8c9c17108512640c129c35"
+    },
+    {
+      "filename": "20260926211100_restore_bcc_delivery_way_sequence_v135.sql",
+      "blob": "2cf1eeebb12b09826d0584acafe21372e526fbf6"
+    },
+    {
+      "filename": "20260927142704_accounting_management_read_access_v1.sql",
+      "blob": "b07950cf544928189350c193efc1c0161f740124"
+    },
+    {
+      "filename": "20260927144512_location_default_and_delivery_id_contract_v1.sql",
+      "blob": "53bb534ff4edda2c499c629987fff7878636c20f"
+    },
+    {
+      "filename": "20260927144557_location_default_match_levels_v2.sql",
+      "blob": "9a5e682c888b5dff8486903bed2f8d1c9836b4e2"
+    },
+    {
+      "filename": "20260927153333_wayplan_vehicle_driven_crew_v148.sql",
+      "blob": "8c6a761424c1e70d60d81d76c99ea82a0b7f661e"
+    },
+    {
+      "filename": "20260927153946_warehouse_canonical_delivery_way_v149.sql",
+      "blob": "a853de618b6e4640ff041b0352984dc3cc9664a0"
+    },
+    {
+      "filename": "20260927155512_warehouse_wayplan_handoff_archive_v150.sql",
+      "blob": "7935e0914d8efb5e405a29ef692c3347eac2e811"
+    },
+    {
+      "filename": "20260927161156_warehouse_handoff_visibility_v151.sql",
+      "blob": "3e184295a582466d92d051235347a406be9dcb3d"
+    },
+    {
+      "filename": "20260927164111_rider_dispatch_handoff_v153.sql",
+      "blob": "861d2568f57b04162c7fe7c29c35b3a032962839"
+    },
+    {
+      "filename": "20260927170645_rider_mobile_status_projection_v155.sql",
+      "blob": "a172ee89f74c9ce83b815ccacc0345ed1429d179"
+    },
+    {
+      "filename": "20260927173001_wayplan_mobility_availability_v157.sql",
+      "blob": "c59b446c39a3d6510b9f833a537ba4e0700cf49d"
+    },
+    {
+      "filename": "20260927174300_warehouse_rider_delivery_v158.sql",
+      "blob": "628b9c0cb1e4929e005a45a3989d74935b59a9fe"
+    },
+    {
+      "filename": "20260927204556_failed_delivery_no_auto_rto_v164.sql",
+      "blob": "a0a93b52bb99663feb7757c5457a6b144f3d2fbe"
+    },
+    {
+      "filename": "20260927213538_rider_cod_from_data_entry_v165a.sql",
+      "blob": "15f0b2721201acd34e7f32438e6dfe214f55d86d"
+    },
+    {
+      "filename": "20260927214332_warehouse_physical_return_scan_v166.sql",
+      "blob": "2bd8091097d3a0bbba730a2b14afc9889787e883"
+    },
+    {
+      "filename": "20260927215321_warehouse_snapshot_v164_compat.sql",
+      "blob": "d34dc8bba3fab22ba9883343bf2caa25a6c56c3d"
+    },
+    {
+      "filename": "20260927222127_return_scan_retry_lifecycle_v168.sql",
+      "blob": "b3977d6cd69934d80c3afbfbe6ce7cef4488933e"
+    },
+    {
+      "filename": "20260927222326_allow_accepted_township_fallback_in_wayplan_v169.sql",
+      "blob": "e0b2da8d5262d6c5635ce3313e07dd6d2aaa6c36"
+    },
+    {
+      "filename": "20260927222455_warehouse_snapshot_authoritative_scan_state_v170.sql",
+      "blob": "799059dcdee5d9231acc2f067f24eeaa4abe23d6"
+    },
+    {
+      "filename": "20260927222524_warehouse_v164_physical_return_counts_v171.sql",
+      "blob": "9a4866baa47eaab407dda3bfd1cf79c84605179f"
+    },
+    {
+      "filename": "20260927223645_field_daily_delivery_dashboard_v172.sql",
+      "blob": "324670501231f59c559e40fc12d99330116cf410"
+    },
+    {
+      "filename": "20260927224255_accepted_township_fallback_arrival_v173.sql",
+      "blob": "52e7a560acd8291b8e3e5cc5bc9a505bfdb66a54"
+    },
+    {
+      "filename": "20260927224523_warehouse_scan_attempt_labels_v174.sql",
+      "blob": "ca0909bd7ea9150661a54527715fc1610bfd04a5"
+    },
+    {
+      "filename": "20260927225558_delivery_success_authority_v175b.sql",
+      "blob": "bbb60a82a77b6ad24e3337e0064134527dbcc4ed"
+    },
+    {
+      "filename": "20260927225632_warehouse_delivered_precedence_v176.sql",
+      "blob": "801274bd61c53b6ec1ed59f0f6e7d9ea8a532971"
+    },
+    {
+      "filename": "20260927234319_field_financial_settlement_and_master_sync_v177.sql",
+      "blob": "3b15012ed2d3c956184840a07efac7a908916be6"
+    },
+    {
+      "filename": "20260927234432_marketing_merchant_and_supervisor_workforce_master_v178.sql",
+      "blob": "a9226b00016024ad3730c6359cff74515599d614"
+    },
+    {
+      "filename": "20260928062944_superadmin_delivery_tariff_editor_v1.sql",
+      "blob": "62cfb014cbad4f4243e227526b0163b380eac633"
+    },
+    {
+      "filename": "20260928065056_tariff_delete_controls_v1.sql",
+      "blob": "3dde0c2fd13f3df44b6e618892007acdfcd9147d"
+    },
+    {
+      "filename": "20260928065321_marketing_merchant_delete_v1.sql",
+      "blob": "dce8f31f94ca17c14272754b66896d7d3087b8a0"
+    },
+    {
+      "filename": "20260929180801_field_team_confirm_delivery_v146.sql",
+      "blob": "d5be345ec332d023ea9876b48796169faed2e418"
+    },
+    {
+      "filename": "20260929182514_rider_dropoff_pin_v147.sql",
+      "blob": "f4922af0a9d063c3d233eb422800c03617115cb2"
+    },
+    {
+      "filename": "20260929183810_rider_route_partial_coordinates_v174.sql",
+      "blob": "1af18e25cee7ebc297af65a1b1967fa9a167bca0"
+    },
+    {
+      "filename": "20260929193937_v177_probe.sql",
+      "blob": "9e13a3eff4a7379fc61761756cb4e63065b2ea15"
+    },
+    {
+      "filename": "20260929193957_flexible_wayplan_stop_order_v177.sql",
+      "blob": "0933a16f700a5acaa4f316ac009d9d0ac1e10927"
+    },
+    {
+      "filename": "20260929194009_flexible_wayplan_stop_order_legacy_v177.sql",
+      "blob": "104a1f8ab49a2165ecca447fdcd6f0c4f841b55a"
+    },
+    {
+      "filename": "20260929194034_flexible_wayplan_stop_order_legacy_v177b.sql",
+      "blob": "317704f072dc93f0f1f85ffa9774d5c69b9c8555"
+    },
+    {
+      "filename": "20260929194101_flexible_wayplan_stop_order_audit_v177.sql",
+      "blob": "810d0b83631e243b7bf799726089de92a2a2f43e"
+    },
+    {
+      "filename": "20260929195952_allow_assigned_helper_dropoff_pin_v178.sql",
+      "blob": "2c9faf1bc48115269c604d6c09e1d33c1e78f3b1"
+    },
+    {
+      "filename": "20260929205235_one_tap_geofence_auto_correct_v179.sql",
+      "blob": "3ee6e43c3d09ca97b6ad5946546b7bed4f72cd90"
+    },
+    {
+      "filename": "20260930051110_cod_pickup_service_policy_20260930_v1.sql",
+      "blob": "937a50e7e9a13a4773bf1c14e81c55ae48989274"
+    },
+    {
+      "filename": "20260930051924_cod_finance_predispatch_alignment_20260930_v2.sql",
+      "blob": "b7e9063505841832c28128f84d96b8b9262d6260"
+    },
+    {
+      "filename": "20260930052037_cod_legacy_predispatch_policy_cleanup_20260930_v3.sql",
+      "blob": "4cd4fa71463f03c8e66c1e47892f9e5f2d19ccde"
+    },
+    {
+      "filename": "20260930052118_cod_policy_trigger_rpc_hardening_20260930_v4.sql",
+      "blob": "c3af9893d14159122cc1dc9ce9e2a7972c2b3ad9"
+    },
+    {
+      "filename": "20260930054451_commission_wallet_unification_20260930_v1.sql",
+      "blob": "a3ac101f5306fa021679a67f79c75bf2ce35745e"
+    },
+    {
+      "filename": "20260930054510_commission_wallet_sync_source_fix_20260930_v2.sql",
+      "blob": "1b551661373f128b6b31c34e01a94b77850e5072"
+    },
+    {
+      "filename": "20260930054537_marketing_monthly_commission_uuid_fix_20260930_v3.sql",
+      "blob": "1529b1d08572c222a21a01f305849e21a57b2bc5"
+    },
+    {
+      "filename": "20260930060151_marketing_support_assignment_and_wallet_security_20260930_v4.sql",
+      "blob": "c42630d8d6ced02ffa350c0222bf0fc0f8d5193d"
+    },
+    {
+      "filename": "20260930060215_marketing_support_assignment_snapshot_20260930_v5.sql",
+      "blob": "766760152da29a787091b27434ae9acb44ae48ac"
+    },
+    {
+      "filename": "20261005194524_guard_ready_status_on_duplicate_receive.sql",
+      "blob": "684b777e11b6eb8b6c34437eeab994627e527c90"
+    },
+    {
+      "filename": "20261005195753_optimize_warehouse_waybill_lookup_paths.sql",
+      "blob": "453bf0c779b19c7a19371827ef21d4f148576860"
+    },
+    {
+      "filename": "20261005195925_guard_terminal_parcel_status_coherence.sql",
+      "blob": "8e45871dc960856db35d854230b71f38614bce53"
+    },
+    {
+      "filename": "20261005201752_allow_accepted_township_default_in_wayplan_queue.sql",
+      "blob": "9661e30208210f87476114f9b74baaefabe0715a"
+    },
+    {
+      "filename": "20261005203711_fix_rider_delivery_rpc_signature_after_dispatch_scan.sql",
+      "blob": "dac436cf16b213403b1184b03cb533cc289a7312"
+    },
+    {
+      "filename": "20261007082151_rto_after_three_failed_attempts.sql",
+      "blob": "188188738988666c617d60d942a6cb9cff5eba15"
+    },
+    {
+      "filename": "20261007090836_merchant_settlement_live_v200.sql",
+      "blob": "3b4a253e4cc3e1bb10bde72288eeef390242b2d6"
+    },
+    {
+      "filename": "20261007091936_share_cs_history_across_operations.sql",
+      "blob": "fa80e054d25316b7e1e95c0b4ab9367e842f95d1"
+    },
+    {
+      "filename": "20261007145706_merchant_settlement_receipt_upload.sql",
+      "blob": "4adc6bff80228f9c99985b6269b1a2937be3fe66"
+    },
+    {
+      "filename": "20261007150813_all_finance_receipt_upload.sql",
+      "blob": "490e7366dea9cafb7fc2ed427535b09179637473"
+    },
+    {
+      "filename": "20261007153359_finance_october_posting_period.sql",
+      "blob": "6b3aec772d0d2f34e0901fc37d33cf07ca3be3c0"
+    },
+    {
+      "filename": "20261011233803_mapbox_monthly_budget_guard.sql",
+      "blob": "86fe156fbb636e39595b854fd2795cd5edf2bd4d"
+    },
+    {
+      "filename": "20261012173216_wayplan_revision_policy_v201.sql",
+      "blob": "2b97e9260305c9a34d4b678a35dde093f5ce8185"
+    },
+    {
+      "filename": "20261013005603_go_live_cutover_scope_v2.sql",
+      "blob": "cde2680204a539d249ebbe1f059a4038f489e009"
+    },
+    {
+      "filename": "20261014140043_classify_delivery_failure_reasons_direct_valid_invalid.sql",
+      "blob": "59d121d5784a44ac069bce2da2252e15c61705f0"
+    },
+    {
+      "filename": "20261014142333_valid_only_attempt_count_production_guard.sql",
+      "blob": "9c3341376c5fe932045c09dd0c7f0e1ca9c3e0c8"
+    },
+    {
+      "filename": "20261014143104_direct_rto_manager_review_queue_v1.sql",
+      "blob": "db363d21e369bc67bdf4247cc9f4fd9a326d4b44"
+    },
+    {
+      "filename": "20261014143138_direct_rto_manager_decision_gate_v1.sql",
+      "blob": "25fa64d560ee3e518b69e0351847f756c752cf80"
+    },
+    {
+      "filename": "20261014143212_direct_rto_operations_review_queue_api_v1.sql",
+      "blob": "27a4760de1712e9d8386d84b23472c5233436eb3"
+    },
+    {
+      "filename": "20261014194409_parcel_provider_override_audit_storage_foundation_v1.sql",
+      "blob": "041b13345e5ca078a350407f35572bd4294407f3"
+    },
+    {
+      "filename": "20261014194832_fix_dagon_myanmar_destination_aliases_v17.sql",
+      "blob": "8edae4e2c4637a7c04250aa53374631a890c29f4"
+    },
+    {
+      "filename": "20261014195253_effective_parcel_provider_read_only_preview_v1.sql",
+      "blob": "a7785784581452b43c5be117e0787e8d6b88c313"
+    },
+    {
+      "filename": "20261014195550_secure_provider_preview_role_checked_v2.sql",
+      "blob": "b81495a4e97da42c6d1545925ad0f3a3f1bbecfb"
+    },
+    {
+      "filename": "20261014195921_provider_change_review_request_guard_v1.sql",
+      "blob": "cdf32c1927f7bf464242a28cc4ceda3a6424a081"
+    },
+    {
+      "filename": "20261014200924_provider_manager_review_queue_v1.sql",
+      "blob": "d18a644ed5522d96f4c2efffa1496ac0c98b9cc0"
+    },
+    {
+      "filename": "20261014202001_provider_change_cross_module_guards_v2.sql",
+      "blob": "655018a288e44f4bc4aede2ade263a4949a86344"
+    },
+    {
+      "filename": "20261014224148_manager_provider_request_rejection_20261015.sql",
+      "blob": "e5961251bd11de1e7d469109400ae7b32e78ff74"
+    },
+    {
+      "filename": "20261014224221_provider_change_read_only_reconciliation_preflight_v1.sql",
+      "blob": "a65c951e654ed2378b590d5e5d02942479b9aebb"
+    },
+    {
+      "filename": "20261014230037_normalize_tariff_destination_in_provider_preflight.sql",
+      "blob": "cc51b95e0af5ddcb6e8ea7d48523379f229e4e19"
+    },
+    {
+      "filename": "20261014232651_restricted_atomic_provider_approval_v1.sql",
+      "blob": "f649f6e5833524678a4ee5337e47bd1cacae38dc"
+    },
+    {
+      "filename": "20261018063105_20261015190000_cod_advance_tnc_workforce_sync_v202.sql",
+      "blob": "81c55898c2500a60903e1bd92a5e4175af3f47e3"
+    },
+    {
+      "filename": "20261018063109_20261015191500_cod_advance_tnc_fee_propagation_v203.sql",
+      "blob": "6c62210053eccda52b5619b8ed5fc35ca5653526"
+    },
+    {
+      "filename": "20261018063113_20261015194500_pickup_commission_event_sync_v204.sql",
+      "blob": "50e72f1f0f6653bead193e013da7481ec313bbcd"
+    },
+    {
+      "filename": "20261018063312_20261015200500_preserve_synced_commission_events_v205.sql",
+      "blob": "27088bf18711ddfc9c69a5b2b3917d3bf7c25b6d"
+    },
+    {
+      "filename": "20261018063420_20261015203000_workforce_historical_rate_diagnostics_v206.sql",
+      "blob": "cd807b840a13a50f36e2aa60bd279b06c92b29af"
+    },
+    {
+      "filename": "20261018064020_20261018134000_void_orphan_commission_wallet_liabilities_v207.sql",
+      "blob": "9dbc33ff2725a4679a7974663824c8f772bbac5b"
+    },
+    {
+      "filename": "20261018065514_20261018170000_september_historical_pickup_commission_backfill_v208.sql",
+      "blob": "aa3d61cfce1a5220351063ad20f28b0581d4cb1a"
+    },
+    {
+      "filename": "20261018065614_20261018173000_historical_pickup_commission_sync_diagnostics_v209.sql",
+      "blob": "bb3374c976895fbf0f63f825984fa29378deae8c"
+    },
+    {
+      "filename": "20261018070532_20261018190000_workforce_finance_review_and_payout_guard_v210.sql",
+      "blob": "323f2ac5a35333a1be2640d51dc8365d20fbc85a"
+    },
+    {
+      "filename": "20261018070824_20261018191500_workforce_photo_review_approval_gate_v211.sql",
+      "blob": "3ce0786c04fe7000ec17764bd9958e70a341389e"
+    },
+    {
+      "filename": "20261018104622_unified_workforce_profile_authenticated_v1.sql",
+      "blob": "8fc2a282276b556241e8eeb098a107b2a43a21ad"
+    },
+    {
+      "filename": "20261018135050_post_payment_merchant_adjustment_request_v1.sql",
+      "blob": "16cbc19959232aae1164782610fc51b625cd6b14"
+    },
+    {
+      "filename": "20261018135359_post_payment_adjustment_review_v1.sql",
+      "blob": "5f9970a202a8b221a0f41fe765286598c54767ba"
+    },
+    {
+      "filename": "20261018135902_post_payment_adjustment_payment_v1.sql",
+      "blob": "225c4e93ed674354d14a4f43f281acb903ef25ed"
+    },
+    {
+      "filename": "20261019030548_rider_admin_profile_snapshot_v1.sql",
+      "blob": "010dcc1feb981895f68c0871d582c89c0aa7db3b"
+    },
+    {
+      "filename": "20261019041421_rider_pickup_count_discrepancy_request_v1.sql",
+      "blob": "9278806b5952d78682c91850cdbb692326a3a661"
+    },
+    {
+      "filename": "20261019042259_superadmin_pickup_count_approval_v1.sql",
+      "blob": "e09f3f8da359ba0ded9329aa87551d53e3d098e6"
+    },
+    {
+      "filename": "20261019145350_golive_oct2026_restricted_row_snapshots.sql",
+      "blob": "5a70b36d821ed7ee5c5672eca48d95a357c14912"
+    },
+    {
+      "filename": "20261019160940_workforce_photo_rejection_roundtrip.sql",
+      "blob": "203157c6c38a2a133b912dcf51f260ae0bef8537"
+    },
+    {
+      "filename": "20261019171015_october_isolation_scope_and_state.sql",
+      "blob": "76cbc96f7544897baea169abef0e41a15e04d074"
+    },
+    {
+      "filename": "20261019171631_october_isolation_preservation_checks.sql",
+      "blob": "ed2f040c61a8fb97a38403866c75cee21a7a0bd0"
+    },
+    {
+      "filename": "20261019171650_october_isolation_activation_engine.sql",
+      "blob": "adb072d883d2a50352cc04b79c24fdabd00dd76f"
+    },
+    {
+      "filename": "20261019171658_october_isolation_rehearsal_and_status.sql",
+      "blob": "a553481e395d68e27a3cb867f25cb13c3ff89e25"
+    },
+    {
+      "filename": "20261019171802_october_isolation_guard_function.sql",
+      "blob": "4ecf98d6c2700f83164bde082d4cd1d2584f061c"
+    },
+    {
+      "filename": "20261019171843_october_isolation_guard_bindings.sql",
+      "blob": "233a69b5ac33cb03d65476c12c0a99e3f369ea70"
+    },
+    {
+      "filename": "20261020102950_reason_only_photo_skip.sql",
+      "blob": "43adced332f96c64fbb9b5c0219732233eb0b541"
+    },
+    {
+      "filename": "20261020103004_reason_only_photo_skip_downstream.sql",
+      "blob": "bcc1c9c34f79e170f0a436de63bf4ff2d1f49f30"
+    },
+    {
+      "filename": "20261020182912_rider_pickup_canonical_capture_sync.sql",
+      "blob": "48be3cf8f054b19f21c31b40b7f60faa5e46893d"
+    },
+    {
+      "filename": "20261022091717_explicit_highway_handoff_route.sql",
+      "blob": "f0376ea92551cb69ccf4d95ed9d1e8f866c6054a"
+    },
+    {
+      "filename": "20261022194038_prepublication_registration_management.sql",
+      "blob": "ee4e94e7c0fdd292e98c6f8f6f4c0136deca81e5"
+    },
+    {
+      "filename": "20261022194111_workforce_identity_safe_crud.sql",
+      "blob": "c151a5ff74d434c08c45f80ee47efc0b04a9237d"
+    },
+    {
+      "filename": "20261022194643_merchant_account_profile_preservation.sql",
+      "blob": "663f0fb65df92b17ed490a58ba8966578994cc6b"
+    },
+    {
+      "filename": "20261022195058_protect_registration_shipment_history.sql",
+      "blob": "9305c1968b906e57056f8d845cdb6ca7a259dd12"
+    },
+    {
+      "filename": "20261022215253_warehouse_reported_source_history_v211.sql",
+      "blob": "d411af6585814540addba97d329830ae4b456bf8"
+    },
+    {
+      "filename": "20261023005229_historical_finance_collection_review_v212.sql",
+      "blob": "a774a5c2d1ba996b614f3f4b3c6b14bcb27e40b2"
+    },
+    {
+      "filename": "20261023012548_finance_cod_review_actions_v213.sql",
+      "blob": "769a58ac340f3b162df006fcf5b8b569780fd4a4"
+    },
+    {
+      "filename": "20261023014628_finance_named_payment_types_v214.sql",
+      "blob": "ebadce5f951742bf12e09514ed47b48310712c2f"
+    },
+    {
+      "filename": "20261023021448_split_collection_payments_v215.sql",
+      "blob": "75994ed9a0c6d88c547f8828d2749c87f6724ac5"
+    },
+    {
+      "filename": "20261023043151_registration_save_canonical_allocator.sql",
+      "blob": "ee1a3ddef56fc61916df8183e8e22ea4215388f9"
+    },
+    {
+      "filename": "20261023043316_registration_save_allocated_source.sql",
+      "blob": "10362a8f9f9ddadf9a8865bc056a4fbc2808b7b1"
+    },
+    {
+      "filename": "20261023043905_registration_save_preserve_canonical_location.sql",
+      "blob": "695bc5d4f9025aaf8c0f489d6b4b4662e4b77eb8"
+    },
+    {
+      "filename": "20261023043914_registration_save_allocator_replay_verification.sql",
+      "blob": "695bc5d4f9025aaf8c0f489d6b4b4662e4b77eb8"
+    },
+    {
+      "filename": "20261023052437_image_tariff_weight_bands.sql",
+      "blob": "76171838d58553346842d91dc541a07dee3eb5e0"
+    },
+    {
+      "filename": "20261023071541_workforce_assignment_roster_sync.sql",
+      "blob": "e7108d3feec4fc06998e1b3e13ada925037cdf09"
+    },
+    {
+      "filename": "20261024084125_oct2026_dispatch_staff_review_rpc_v1.sql",
+      "blob": "f1def4e3f7a9e81868f30280fbca64ec32120cb1"
+    },
+    {
+      "filename": "20261024092131_oct2026_ground_recon_staff_role_read_policy_v1.sql",
+      "blob": "645f501e3fc28b22dcb794a724967d4ab02a47ce"
+    },
+    {
+      "filename": "20261024092858_oct2026_hybrid_testing_owner_attested_assumption_register_v1.sql",
+      "blob": "79c0067660a542e486f56d2cb692c0b0f55c0c51"
+    },
+    {
+      "filename": "20261024092930_oct2026_populate_owner_hybrid_attestation_v1.sql",
+      "blob": "95bec6e325ef9c93de4862bdbeefa17d8beeed5d"
+    },
+    {
+      "filename": "20261024110815_oct24_owner_11_delivered_ground_confirmation_v1.sql",
+      "blob": "363cf2bb58385cfef280d98aa3b7858afb0e70e5"
+    },
+    {
+      "filename": "20261024140536_oct2026_skf_four_pending_owner_ground_attestation_v1.sql",
+      "blob": "8da960f8089c21b3ab7380041a12c3a46d5deafe"
+    },
+    {
+      "filename": "20261024145702_oct2026_skf_pending_ops_role_read_v1.sql",
+      "blob": "bb3874dabce8ff69aae2ee1d2dc60ce579e1e5c4"
+    },
+    {
+      "filename": "20261024224727_guard_reconciliation_review_settlement_v1.sql",
+      "blob": "d399997e353a682dbdacc4a68ea7ae2b65aa246b"
+    },
+    {
+      "filename": "20261024225042_guard_finance_v48_reconciliation_v1.sql",
+      "blob": "0871e573dc4553b1f068cf63bb5b7097e06c1247"
+    },
+    {
+      "filename": "20261024225144_guard_finance_batch_reconciliation_v1.sql",
+      "blob": "380723da2626610d7bf843ecae8402a10685b690"
+    },
+    {
+      "filename": "20261024225257_guard_independent_financial_settlements_reconciliation_v1.sql",
+      "blob": "9a95f7170b35deeeb177b621d18b787fc2c40ea5"
+    },
+    {
+      "filename": "20261024230435_guard_batch_payment_reconciliation_v1.sql",
+      "blob": "d8cac7c39761ac53af22c63df5fa733c766587b7"
+    },
+    {
+      "filename": "20261029125049_mandalay_branch_controls.sql",
+      "blob": "3e383edbec6aadbbd8427d66612b41e40b6e7127"
+    },
+    {
+      "filename": "20261029183836_mandalay_yangon_weight_policy_sync.sql",
+      "blob": "adb6a030ac7b5d2897edadaa93548d05c9027bfb"
+    },
+    {
+      "filename": "20261029191139_mandalay_explicit_area_rate_selection.sql",
+      "blob": "5ae5b3e68b7db243d2358ae8cc6456c6388fef94"
+    },
+    {
+      "filename": "20261029193220_hq_daily_all_branch_finance_oversight.sql",
+      "blob": "d358644ed157c731fe4b8dd3cf866773a38a64e9"
+    },
+    {
+      "filename": "20261029200306_branch_waybill_workforce_controls.sql",
+      "blob": "faf65887ad3624fb63a3772e7fe89e45174289f4"
+    },
+    {
+      "filename": "20261029204556_branch_department_read_models.sql",
+      "blob": "bc97c4ed12177755fa7f293b6c8c57437d828ad1"
+    },
+    {
+      "filename": "20261029204608_branch_department_actions.sql",
+      "blob": "b01d446dae47bf0665d8943fdef20e14902a611c"
+    },
+    {
+      "filename": "20261029205319_branch_department_row_access.sql",
+      "blob": "cecfd9feaada2e4cf0650d0e24ee57baca7c3a80"
+    },
+    {
+      "filename": "20261029205340_branch_department_legacy_api_guard.sql",
+      "blob": "9d11215742570c7ec68aca7d6fe2de589ef33eed"
+    },
+    {
+      "filename": "20261029205410_branch_department_hr_vault_and_hq_search.sql",
+      "blob": "bdac1912e4169c602cb410350ef805ae76f09695"
+    },
+    {
+      "filename": "20261029213537_branch_warehouse_custody_helpers.sql",
+      "blob": "234624aeda9d40cbe4cc8450c1199803e4b13f91"
+    },
+    {
+      "filename": "20261029213548_branch_warehouse_scoped_reports.sql",
+      "blob": "71925c3ab8d5b19ade9059e87143a17b49e163a3"
+    },
+    {
+      "filename": "20261029213614_branch_warehouse_operational_access.sql",
+      "blob": "7ca165a85d5e4549c12ef6531a751abd9aee4e2e"
+    },
+    {
+      "filename": "20261029214027_branch_warehouse_rto_current_outcome.sql",
+      "blob": "cba84eaeb3d8af5516e3247eec66ae65e5ad1262"
+    },
+    {
+      "filename": "20261031080729_november_recoverable_isolation.sql",
+      "blob": "c0467ae9d58951f6b9c692a09263b6d79718ecd6"
+    },
+    {
+      "filename": "20261031081216_november_cutover_rollback_rehearsal.sql",
+      "blob": "93110e1686cd807a930eacd638ddda8f1d3e83a3"
+    },
+    {
+      "filename": "20261031081401_fix_cutover_rehearsal_variable.sql",
+      "blob": "2d243b9ddfa578a3fa18d919ad5f75972484c28b"
+    },
+    {
+      "filename": "20261031081631_november_retired_awb_guard.sql",
+      "blob": "f5c5a8c07ffc788f169572811d84bee02a32716c"
+    },
+    {
+      "filename": "20261031082046_november_retired_business_aliases.sql",
+      "blob": "d8807472b15fb0d4ee6fcf688c9b7d38abab39e4"
+    },
+    {
+      "filename": "20261031091649_october_preparation_window.sql",
+      "blob": "d1f95fce41b6135dc599fd67c289b3aed01a8d25"
+    },
+    {
+      "filename": "20261031095042_cs_pickup_and_private_source_isolation.sql",
+      "blob": "23979a4c5175bd3a8006eeae2e7ad9ae9cc4991e"
+    },
+    {
+      "filename": "20261031101019_registration_request_preparation_completion.sql",
+      "blob": "1e3eeee5a12f3e4af6383d4b569731de43876dda"
+    },
+    {
+      "filename": "20261031111537_canonical_pickup_merchant_options.sql",
+      "blob": "e725c1ce42cef2a26bd41fa2772c94c001c90541"
+    },
+    {
+      "filename": "20261031111904_canonical_customer_service_merchant_visibility.sql",
+      "blob": "7ed640c826e201e64527f0b25b3b2f5f59eebeef"
+    },
+    {
+      "filename": "20261102130947_role_dashboard_authoritative_delivery_counts_20261102.sql",
+      "blob": "97060637f1144b929ca36233d81b8d9f23fad9bc"
+    },
+    {
+      "filename": "20261102140145_honor_accounting_post_authority_grant_20261102.sql",
+      "blob": "7e369807504ebcf13594656c2589cb7d60d78bce"
+    },
+    {
+      "filename": "20261102195403_delivery_daily_global_four_digit_allocator_20261103.sql",
+      "blob": "2073ea81f6415187a9bb5af24a3428cfd80f82f4"
+    },
+    {
+      "filename": "20261102200656_bulk_register_shared_four_digit_delivery_allocator_20261103.sql",
+      "blob": "5412e25786eec0a5276c2584382993efb40f1481"
+    },
+    {
+      "filename": "20261103122418_field_assigned_delivery_locations_scoped_v1_20261103.sql",
+      "blob": "012f353857c5cd319d26c7886524d0dba73c6426"
+    },
+    {
+      "filename": "20261103141150_field_optin_live_position_scoped_20261103.sql",
+      "blob": "c4a0bfc983e22758f49ca5554b3b20390b711400"
+    },
+    {
+      "filename": "20261103173657_enable_revocable_data_entry_tariff_management.sql",
+      "blob": "a4ee3ab1720ad47d178054b7a4f699d669fe85d7"
+    },
+    {
+      "filename": "20261103174626_tariff_v13_authorized_read_rpc_v2.sql",
+      "blob": "48d7cc50acbeb915a263c657c6b56f504c3bbfcd"
+    },
+    {
+      "filename": "20261103182222_secure_branch_scoped_live_fleet_reader_v1.sql",
+      "blob": "52365b153fa00c87c93c56ca83061cca15e9108a"
+    },
+    {
+      "filename": "20261103182309_align_live_fleet_reader_operational_role_codes.sql",
+      "blob": "731fbb17388c7a0f87f2bd9fe1cb43c2fcb6c836"
+    },
+    {
+      "filename": "20261103184253_corporate_contract_tariffs_and_reviewable_way_snapshots_v1.sql",
+      "blob": "577d4dfeeda9a1dbdbed63c6bcddd967f110bb56"
+    },
+    {
+      "filename": "20261103184727_corporate_finance_review_action_no_auto_post_v1.sql",
+      "blob": "3816b3d8ceacd505030e01c13f229902f58c1f93"
+    },
+    {
+      "filename": "20261103184837_corporate_finance_parcel_and_thirdparty_comparison_v1.sql",
+      "blob": "276a917d12b878da9ad0bdf817e6b434b326972e"
+    },
+    {
+      "filename": "20261103184942_corporate_finance_review_immutable_history_v1.sql",
+      "blob": "e367a5ec4998b67986e723f1f8df93b81bc34176"
+    },
+    {
+      "filename": "20261103191345_rider_delivery_stop_scoped_status_v217.sql",
+      "blob": "f83bf24249e14dd20a5a6270178a6a379dd7f5e3"
+    },
+    {
+      "filename": "20261103192215_authorized_audited_operational_tariff_create_v1.sql",
+      "blob": "1482a22159371bee86947454c1dee8a6b77514bf"
+    },
+    {
+      "filename": "20261103192448_fix_generated_township_key_on_tariff_creation.sql",
+      "blob": "e471237db1cb78c556485cab550cd1fa6eec6fdd"
+    },
+    {
+      "filename": "20261103193402_avoid_rebuilding_prepared_route_on_each_rider_start_v218.sql",
+      "blob": "a8a0f68134fc7ac5b1a9354a342bb8e239910d95"
+    },
+    {
+      "filename": "20261103193426_start_delivery_honors_authoritative_stop_result_v218.sql",
+      "blob": "c0ff91462f3a4cfd6219f328459cf0c32b8295f9"
+    },
+    {
+      "filename": "20261103194059_reuse_prepared_route_for_customer_arrival_v219.sql",
+      "blob": "4e4b59e1561aea13cedc8a4178743a289cdbef1c"
+    },
+    {
+      "filename": "20261103200047_finance_weight_recalculate_cod_policy_and_audit_v2.sql",
+      "blob": "5e0358402beda02f24c0ffc1f3e8c466ffdd1845"
+    },
+    {
+      "filename": "20261103201743_finance_weight_preview_lock_if_actual_cash_recorded_v2.sql",
+      "blob": "09776787788a559891544fa06292b0987414dc96"
+    },
+    {
+      "filename": "20261103203603_royal_current_thirdparty_cs_queue_20261104.sql",
+      "blob": "68b010d7ccaf43f7634e681d88b46ab1a932463a"
+    },
+    {
+      "filename": "20261103203741_canonical_tariff_explicit_publish_to_calculation_v1.sql",
+      "blob": "b46c1bf572a7a6a5031b751237577d222f347c95"
+    },
+    {
+      "filename": "20261103205504_fix_progressive_standard_weight_bands_20261104.sql",
+      "blob": "bcf3a43d5c2ffb5a21b7437a08ca1fe75a844737"
+    },
+    {
+      "filename": "20261103221411_rider_failed_way_authoritative_status_guard_v218_revised.sql",
+      "blob": "eeaecae2c0813281e078d46d19badcdd0990be4b"
+    },
+    {
+      "filename": "20261103223139_royal_catalog_finance_sync_guard_20261104.sql",
+      "blob": "9f0a722eeb76527646b0cefe3012acca778ec139"
+    },
+    {
+      "filename": "20261103224412_data_entry_v21_include_weight_surcharge_fallback_20261104.sql",
+      "blob": "96b9ea5d867fae932d900beb7c88c7f70aace5c0"
+    },
+    {
+      "filename": "20261103225111_waybill_readiness_allocated_d_way_ids_20261104.sql",
+      "blob": "a1fe07c3fef766ac67df4db662e5ada91419e6ea"
+    },
+    {
+      "filename": "20261104085645_field_team_assigned_wayplan_readiness_scoped_v1.sql",
+      "blob": "2e9b9f5e3eb87a82714078e59e9d1f69017af23c"
+    },
+    {
+      "filename": "20261104090646_field_assigned_wayplan_readiness_without_dispatch_bypass_v1.sql",
+      "blob": "c7f0d5d17a4ca8f76db9d0f5f3c10d8c42ab31ec"
+    },
+    {
+      "filename": "20261104202701_warehouse_dispatch_replan_scan_queue_reconciliation_v212.sql",
+      "blob": "7d6c32e8bb8ba26deaecb843bdda80d6a19d9243"
+    },
+    {
+      "filename": "20261105035642_dispatch_wayplan_allow_four_digit_canonical_suffix_20261105.sql",
+      "blob": "e180c119dfadd4b8ffbda90d2e252209c7ed414c"
+    },
+    {
+      "filename": "20261105150924_finance_cod_remove_duplicate_wallet_refresh_v193.sql",
+      "blob": "129f008b662289ed13d43a3de55369c2b91bd970"
+    },
+    {
+      "filename": "20261105154233_dashboard_pickup_metrics_accuracy_20261105.sql",
+      "blob": "2e3c00d4d3f50ccf86de78e4b23bb1b49f9c3827"
+    },
+    {
+      "filename": "20261105155322_finance_cod_remittance_role_guard_v48.sql",
+      "blob": "915ca844b197b3c51b350eb81fa91a96b698f063"
+    },
+    {
+      "filename": "20261105155337_finance_cod_settlement_role_guard_v48.sql",
+      "blob": "626dc886edf30230c793477b1a103cdccd23aaaf"
+    },
+    {
+      "filename": "20261105193528_finance_cod_already_settled_guard_v214.sql",
+      "blob": "f15e901bc6c4605666a6c601a3cb674530143c16"
+    },
+    {
+      "filename": "20261106103355_finance_live_dashboard_include_today_deliveries.sql",
+      "blob": "c450feb8a70311acbd899ca217d456eaed9bd63d"
+    },
+    {
+      "filename": "20261106121839_fix_finance_settlement_pending_eligible_kpi_20261106.sql",
+      "blob": "c2e156e0adc2ce9838b95cb612b21ff491a1f18e"
+    },
+    {
+      "filename": "20261106121922_fix_finance_settlement_merchant_pending_payable_kpi_20261106.sql",
+      "blob": "2ee7900f956c55cb1c4b4be3dd242cd07f2dd5c1"
+    },
+    {
+      "filename": "20261106122057_finance_cod_case_insensitive_waybill_lookup_index_20261106.sql",
+      "blob": "371d0542e5fafd755a18d87548bc6020ba63b42d"
+    },
+    {
+      "filename": "20261106122343_finance_daily_delivery_completion_date_filter_20261106.sql",
+      "blob": "b43824352f9f8564fc8496edb78f07ca0338518d"
+    },
+    {
+      "filename": "20261106122629_finance_daily_case_insensitive_parcel_way_lookup_20261106.sql",
+      "blob": "bd881a6553c1c3c1f317278fecc17500aec44f63"
+    },
+    {
+      "filename": "20261106124912_finance_portal_center_readonly_workforce_summary_20261106.sql",
+      "blob": "f2e5e0160eb5180aa51679038a701b629bf0952c"
+    },
+    {
+      "filename": "20261106191447_rider_delivery_finance_outbox_v1_20261107.sql",
+      "blob": "a3b7aeaaffa6e6929f740f9ea3a0d66275c63423"
+    },
+    {
+      "filename": "20261106195850_delivery_finance_outbox_yangon_business_date_v2.sql",
+      "blob": "b73e52373c15af6cfad670d3a80fd83fe37f573e"
+    },
+    {
+      "filename": "20261107180752_unified_field_failure_reason_catalog_v214.sql",
+      "blob": "9c950ab10601031989de2c6849fbd2f568c2b58c"
+    },
+    {
+      "filename": "20261110235649_finance_cod_scoped_downstream_wallet_timeout_v214_20261111.sql",
+      "blob": "568e507622b031fbc4b4c93a4602c4b7a81b5572"
+    },
+    {
+      "filename": "20261111053420_mandalay_branch_team_directory_and_account_requests_v1.sql",
+      "blob": "bb743cd0f8ef9f0a9a9540a6af80f3d4eb651d29"
+    },
+    {
+      "filename": "20261111080818_mandalay_data_entry_branch_scoped_v1.sql",
+      "blob": "c223d0cba6edc74a31a5927c56b630a7c4bd6dba"
+    },
+    {
+      "filename": "20261111080917_mandalay_data_entry_v2_branch_manager_scoped_access_20261111.sql",
+      "blob": "83017b04df27250c40118fb540b7241333468844"
+    },
+    {
+      "filename": "20261114205835_royal_reconciliation_readonly_preview.sql",
+      "blob": "58429f909e4ac434ab2c8384740eb501e9f10023"
+    },
+    {
+      "filename": "20261124204452_temporary_superadmin_pickup_photo_waiver_v1.sql",
+      "blob": "c098e8f147a565fe53b2b4f42fe6765a7b88d54e"
+    },
+    {
+      "filename": "20261124205317_financial_v2_temporary_pickup_photo_waiver_gate_v1.sql",
+      "blob": "d41ac24584428974b585be4cb736fb5f71e94f33"
+    },
+    {
+      "filename": "20261124213201_parcel_temporary_provider_classification_v1.sql",
+      "blob": "fef62db9d5725a041fb9929917ef95c80add57c4"
+    },
+    {
+      "filename": "20261220134932_complete_finance_report_pages_yangon_dates.sql",
+      "blob": "d76b364d99483c076213e3de91aa48263ed1ef14"
+    },
+    {
+      "filename": "20261220145203_partner_report_explicit_date_basis.sql",
+      "blob": "78cd6c0e5ff53145defc2b3cbaf244bee2c2022a"
+    },
+    {
+      "filename": "20261222121807_awt_registration_finance_tariff_routing_20261222.sql",
+      "blob": "39f17a9980449f7b1a71af78e7057335391b75af"
+    },
+    {
+      "filename": "20261223141937_historical_merchant_reconciliation_register_v1.sql",
+      "blob": "e57a7392ba1b206f998950470fe441369e16a8e9"
+    },
+    {
+      "filename": "20261223144112_enterprise_dashboard_summary_timeout_fix.sql",
+      "blob": "03e02d3e142bf5b113c9746e63d0a674d35bf76b"
+    },
+    {
+      "filename": "20261223144454_historical_master_source_reference_only.sql",
+      "blob": "55b8696d007555a25b0833756fe398ea53fe659f"
+    }
+  ],
+  "nested": [
+    {
+      "filename": "20260410000000_remote_history.sql",
+      "blob": "a3bef58d2b39dd3beb6b857482e2819102a9d106"
+    },
+    {
+      "filename": "20260410000001_remote_history.sql",
+      "blob": "f3ac1c468c4e8c1e6e2d62066ca58b8f16acf745"
+    },
+    {
+      "filename": "20260410000002_remote_history.sql",
+      "blob": "2a4fe5d747e226b48f550773351e8aee2d108c1a"
+    },
+    {
+      "filename": "20260410000003_remote_history.sql",
+      "blob": "7a4225d477497cfd56ef1940063655d4cc5248a7"
+    },
+    {
+      "filename": "20260410000004_remote_history.sql",
+      "blob": "4807650d3870078d006ad9f3e3e31b0bcb205345"
+    },
+    {
+      "filename": "20260410000005_remote_history.sql",
+      "blob": "b0372c9b381938b7e0ea0da137c41461d232fd82"
+    },
+    {
+      "filename": "20260410000100_remote_history.sql",
+      "blob": "999df849b816481c300f20919abc6af37a47db48"
+    },
+    {
+      "filename": "20260412000000_remote_history.sql",
+      "blob": "456be506efd6e0e8fa4c8bc4ebaf322f802684e2"
+    },
+    {
+      "filename": "20260412000001_remote_history.sql",
+      "blob": "94db3ff6bbaff53740b08c6d731ee795eb7004af"
+    },
+    {
+      "filename": "20260413010000_remote_history.sql",
+      "blob": "5ed30539a190a9d33f15173e08f80c1b25ddc130"
+    },
+    {
+      "filename": "20260413013000_remote_history.sql",
+      "blob": "3beba120e4d416f43db53fd32facfbfeaf062c8d"
+    },
+    {
+      "filename": "20260413170000_remote_history.sql",
+      "blob": "87d1d3245e7224fc1743643592b2f7478524da12"
+    },
+    {
+      "filename": "20260417000001_remote_history.sql",
+      "blob": "63a6fb37c9f587bc2b84c62be97bc40b952fe1f1"
+    },
+    {
+      "filename": "20260417000002_remote_history.sql",
+      "blob": "2b92b3c0041be64fff0529b0e6ffd1643f1b07d5"
+    },
+    {
+      "filename": "20260417000004_remote_history.sql",
+      "blob": "6385aaf11b265ad1bd39700cd75914ab18e77fa4"
+    },
+    {
+      "filename": "20260417000005_remote_history.sql",
+      "blob": "6b183cd24360c914cd682c3a76c345334c8f8a47"
+    },
+    {
+      "filename": "20260418235900_remote_history.sql",
+      "blob": "158f519d3044565ce0ad5903a713e56b36664787"
+    },
+    {
+      "filename": "20260419010000_remote_history.sql",
+      "blob": "18200f855690aaef10b474dfe14105f567c1e236"
+    },
+    {
+      "filename": "20260419010100_remote_history.sql",
+      "blob": "010a77ff7c922c10140174115e6e765db46f2f8b"
+    },
+    {
+      "filename": "20260419010200_remote_history.sql",
+      "blob": "ce5362e3e9df49f7a3adbaf351e18b194a5d1591"
+    },
+    {
+      "filename": "20260419062900_remote_history.sql",
+      "blob": "b278214c0fb80787237b2f420ccc83196a31e64d"
+    },
+    {
+      "filename": "20260419063000_remote_history.sql",
+      "blob": "c0b4879090d88fbe9aa1068eec9a918e9eb914dd"
+    },
+    {
+      "filename": "20260421194912_remote_history.sql",
+      "blob": "2a1214978795494a3c47f2abbd50dd0dafa6dcb3"
+    },
+    {
+      "filename": "20260422040000_remote_history.sql",
+      "blob": "58776601ff7ea4426c38210d636409b844b20a4a"
+    },
+    {
+      "filename": "20260721093501_remote_schema.sql",
+      "blob": "d9fa9d77dbb041aacdb050f119cfa02931ed9574"
+    },
+    {
+      "filename": "20260721094237_runtime_snapshot_repair.sql",
+      "blob": "729d7ab1635d5e56f4f82107a004ae4821aee5ca"
+    },
+    {
+      "filename": "20260721111600_restore_deliveryway_views.sql",
+      "blob": "9b2a9ea7503c85b8cd6bbc995a53cd7b32372601"
+    },
+    {
+      "filename": "20260721111643_cod_deliveryway_display.sql",
+      "blob": "253a45fdd978ba979948704639313957ba464cb6"
+    },
+    {
+      "filename": "20260721113950_cod_deliveryway_display.sql",
+      "blob": "253a45fdd978ba979948704639313957ba464cb6"
+    },
+    {
+      "filename": "20260721120837_restore_deliveryway_views.sql",
+      "blob": "9b2a9ea7503c85b8cd6bbc995a53cd7b32372601"
+    },
+    {
+      "filename": "20260722150000_rider_warehouse_handoff.sql",
+      "blob": "bfc890b012cb7cc07900e4739ca438b420122d62"
+    },
+    {
+      "filename": "20260722153000_rider_proof_storage.sql",
+      "blob": "b2ae1722b71fdb97e8a3b1c988c9f3a0f807719d"
+    },
+    {
+      "filename": "20260722154500_rider_assigned_tasks_rpc.sql",
+      "blob": "48c8e267ebb4bb0cb194dbef4541273ba66ab001"
+    },
+    {
+      "filename": "20260722160000_secure_master_data_crud.sql",
+      "blob": "1db499d6d2dd094a3a239d22616894dc8f8d8126"
+    },
+    {
+      "filename": "20260722163000_secure_operational_master_rls.sql",
+      "blob": "aac573727e96ba22b1cc5dc8ad31f17fb904af9c"
+    },
+    {
+      "filename": "20260722164500_secure_workflow_reminders.sql",
+      "blob": "d6d5fbb4cb848e9e62e5a622f42a27fea1459bca"
+    },
+    {
+      "filename": "20260722170000_secure_rider_pickup_review.sql",
+      "blob": "4d4cb3a30cfb0f53f8aeb900d1cdd51ef70aa415"
+    },
+    {
+      "filename": "20260722171500_extend_rider_task_feed.sql",
+      "blob": "4bc5bc90a1f6ffeca7761135d6ddff7bdb01d1b5"
+    },
+    {
+      "filename": "20260723100000_secure_tariff_settings.sql",
+      "blob": "411468bec54e78667f253fe7dc83aab80a605e44"
+    },
+    {
+      "filename": "20260814111218_remote_history_restored_placeholder.sql",
+      "blob": "c87c9f78d1037d79cc0033fd049d309681eebd7e"
+    },
+    {
+      "filename": "20260814123706_remote_history_restored_placeholder.sql",
+      "blob": "8d09bb62744e74e130ad57d2d0349011059f0ea9"
+    },
+    {
+      "filename": "20260816051004_remote_history_restored_placeholder.sql",
+      "blob": "c3bf12c26d02e8849fdf8ffef3bed1d6e26ac96c"
+    },
+    {
+      "filename": "20260816054416_remote_history_restored_placeholder.sql",
+      "blob": "9e347519868f619962699952b476d8cd6ba7a8d0"
+    },
+    {
+      "filename": "20260822175907_remote_history_restored_placeholder.sql",
+      "blob": "0b29b8fc4a68a8a262e70eb66bda30e2cc7bd16d"
+    },
+    {
+      "filename": "20260822184235_remote_history_restored_placeholder.sql",
+      "blob": "60ab4a7139efaa2ab878aa30825ac6e152808a96"
+    },
+    {
+      "filename": "20260822185314_remote_history_restored_placeholder.sql",
+      "blob": "f3d5080f9fa978655b1e09043129cf9f33b0529a"
+    },
+    {
+      "filename": "20260822185414_remote_history_restored_placeholder.sql",
+      "blob": "e598e978886408d9c4e8acf3bb3569c83932916b"
+    },
+    {
+      "filename": "20260822185440_remote_history_restored_placeholder.sql",
+      "blob": "b001f8e79ccd56e7dd864ee644bcade92d785730"
+    },
+    {
+      "filename": "20260822185457_remote_history_restored_placeholder.sql",
+      "blob": "6b7f682f3fb6df72be96461864890dc5adf7bcd0"
+    },
+    {
+      "filename": "20260822185521_remote_history_restored_placeholder.sql",
+      "blob": "ea1898db625c27f52d7e230db03305f0485a904e"
+    },
+    {
+      "filename": "20260822185802_remote_history_restored_placeholder.sql",
+      "blob": "ce46a71592e0b8c6f56575b0dcbb5780625aa5d8"
+    },
+    {
+      "filename": "20260822185949_remote_history_restored_placeholder.sql",
+      "blob": "1deb9f8efb6c0f52893a70892581a6a8df00e1f2"
+    },
+    {
+      "filename": "20260823120220_merchant_portal_security_v1.sql",
+      "blob": "dcaefb5f1b4c96ba4c87190d5e10695b567f4610"
+    },
+    {
+      "filename": "20260825094723_preserve_rider_pickup_progression_states.sql",
+      "blob": "2af77e08823eff2c296b277269f548ff28568a36"
+    },
+    {
+      "filename": "20260825154701_wire_data_entry_photo_review_to_rider_verifications.sql",
+      "blob": "fbb9de4aa44f474ebd9e83daa2f8422b95e529fe"
+    },
+    {
+      "filename": "20260825182244_warehouse_emergency_dispatch_v1.sql",
+      "blob": "cb2bc79ef3c1e2026f327faa8d1100abe362fd01"
+    },
+    {
+      "filename": "20260825193657_rider_delivery_workflow_v1.sql",
+      "blob": "15a6e1be914cd714f39f6fe6ed62a4f10584b033"
+    },
+    {
+      "filename": "20260826034653_rider_as_helper_assignment_v1.sql",
+      "blob": "62489515298ef9ed9c41f5b61240fedd0f0c7d97"
+    },
+    {
+      "filename": "20260826042244_lock_down_wayplan_assignment_legacy_20260826.sql",
+      "blob": "93635e945d2cf4f944932a42ab8f7fe304677fab"
+    },
+    {
+      "filename": "20260826052756_data_entry_township_tariff_catalog_v1.sql",
+      "blob": "69bb3a390b5e27ad22df4c5a2e066fb9098d0a3b"
+    },
+    {
+      "filename": "20260826110342_approved_customer_service_merchant_access_sync.sql",
+      "blob": "5149b3baf57e3e26637b4941a40e7d866bdf42f8"
+    },
+    {
+      "filename": "20260826120658_rider_delivery_health_probe_v1.sql",
+      "blob": "1047154557ede1c31bfe435244ee5b57685f66dc"
+    },
+    {
+      "filename": "20260826180555_bulk_upload_backend_v1.sql",
+      "blob": "623655ad4e6ea730e6b288512e1384359eb99d79"
+    },
+    {
+      "filename": "20260827070905_fix_declared_delivery_settlement_v61_8_2.sql",
+      "blob": "2f646eb2766429d380c800ec07b81f31c65673af"
+    },
+    {
+      "filename": "20260827085653_archive_superseded_data_entry_uploads_v1.sql",
+      "blob": "3cdd65bd445acb1097aa60abe76a92723525b476"
+    },
+    {
+      "filename": "20260827090837_archive_superseded_delivery_waybills_v1.sql",
+      "blob": "839dcb7fc1ead54b676147bce0d941737b91e051"
+    },
+    {
+      "filename": "20260827090901_align_data_entry_register_rows_bulk_v1.sql",
+      "blob": "fb2615102f893f3315a659d1fcec20c7b8e2dc19"
+    },
+    {
+      "filename": "20260827091645_skip_isolated_waybills_finance_sync_v1.sql",
+      "blob": "db69fc20c637057e72e7624b23ba5268a4bd9ff1"
+    },
+    {
+      "filename": "20260827091755_align_bulk_register_conflict_constraints_v1.sql",
+      "blob": "c6edf97c3e33c8b5ddecc5ac0f620831c51198d6"
+    },
+    {
+      "filename": "20260827091958_align_waybill_finance_sync_invoice_schema_v1.sql",
+      "blob": "eaa207348a8bb34bc8d69704aa824c7ce68429dc"
+    },
+    {
+      "filename": "20260827092114_align_data_entry_register_rows_fee_alias_v1.sql",
+      "blob": "c78ed5792618d341ac1bca1d6088f60854f77bba"
+    },
+    {
+      "filename": "20260827094437_isolate_legacy_operational_screen_sources_v1.sql",
+      "blob": "ead80eb0241532ef367c13007df53b9e84960d02"
+    },
+    {
+      "filename": "20260827103442_scope_workforce_wallet_to_active_data_entry_batch.sql",
+      "blob": "07304f94d1b9b8182e2c0eaa313957c3a6905d08"
+    },
+    {
+      "filename": "20260827104127_scope_enterprise_control_tower_to_active_data_entry_batch.sql",
+      "blob": "dfe9f82dc55c8b2b564c97702cc9497eb8135296"
+    },
+    {
+      "filename": "20260827105032_warehouse_wayplan_bulkload_operational_source.sql",
+      "blob": "b23e0898e331229b3187d1410faf5a7ef1df4836"
+    },
+    {
+      "filename": "20260827105525_scope_waybill_warehouse_dispatch_to_inventory_bulkload.sql",
+      "blob": "db07a01f67993cda5acfde1245ed1c35551aff34"
+    },
+    {
+      "filename": "20260827105824_complete_bulkload_display_without_fabricating_scans.sql",
+      "blob": "8bc92a905fb8cf2c868047825572bc4eca87d978"
+    },
+    {
+      "filename": "20260827114523_warehouse_emergency_controls_v2.sql",
+      "blob": "8dc8f686359c02833eb1fa48fdb20a727cccb6c0"
+    },
+    {
+      "filename": "20260828005846_approved_wayplan_workbook_reconciliation_v2.sql",
+      "blob": "654805575c7674cd73238d05c8bb2594ed4445d9"
+    },
+    {
+      "filename": "20260828012127_fleet_master_reconciliation_v1.sql",
+      "blob": "2f3d07cd3d24412ff40ccdb14672876c75eb2706"
+    },
+    {
+      "filename": "20260828025616_approved_wayplan_membership_sync_v1.sql",
+      "blob": "092bc2b04126100878530888e6b1b30602dce213"
+    },
+    {
+      "filename": "20260828025643_approved_wayplan_membership_sync_v1.sql",
+      "blob": "7725f69fc3425763570c374e410c5300c9f8c2b0"
+    },
+    {
+      "filename": "20260828212603_approved_wayplan_active_set_isolation_v1.sql",
+      "blob": "5a2f53c9bba120c73d0a4074a43f8af4d00d9cbf"
+    },
+    {
+      "filename": "20260830090000_delivery_location_workflow_v10.sql",
+      "blob": "39903acdaa37650031fedd2079c7e884bcf6e456"
+    },
+    {
+      "filename": "20260830094500_primary_field_verification_guard_v10_1.sql",
+      "blob": "2f2e9879e4670e5bd7e246c764e8570d6abfc3b1"
+    },
+    {
+      "filename": "20260831002000_postal_location_automation_v11.sql",
+      "blob": "29d2bf530250516815240029fdbac45af6416adf"
+    },
+    {
+      "filename": "20260831033000_postal_validated_location_v12.sql",
+      "blob": "6e7d056a4d95d6a8915649b378920e95fab70543"
+    },
+    {
+      "filename": "20260831041500_south_okkalapa_ward3_location_correction_v12_1.sql",
+      "blob": "e17cc4c5ab706f140803db37b0cf62dc03f9931b"
+    },
+    {
+      "filename": "20260831123000_data_entry_waybill_sync_v12_2.sql",
+      "blob": "067e768b615b8dad252030d6754af4b4c7f2e090"
+    },
+    {
+      "filename": "20260831132441_south_okkalapa_location_guard_v12_4.sql",
+      "blob": "990844d113da03f7fdbd8d0f6686c32b3e7f3f4c"
+    },
+    {
+      "filename": "20260901045602_waybill_data_entry_live_township_v12_5.sql",
+      "blob": "a38c4504801531b01c69500e0acd599932545f0d"
+    },
+    {
+      "filename": "20260901045931_waybill_township_master_mm_v12_5_1.sql",
+      "blob": "a9b9137da052e420afe53283fea771295d32d66e"
+    },
+    {
+      "filename": "20260901085558_fix_receiver_paid_cod_system_delivery_v12_9.sql",
+      "blob": "2050d991875f2cdbdbbf234494b7941b22ff2b61"
+    },
+    {
+      "filename": "20260901111735_rider_delivery_action_bridge_v12_10a.sql",
+      "blob": "8ccdc5b0d84bd6b6f768c1c55a598a6982fd25c4"
+    },
+    {
+      "filename": "20260901111755_rider_delivery_mobile_feed_v12_10b.sql",
+      "blob": "1a9458be35cb2bfa55d5b325506a1644d10101ca"
+    },
+    {
+      "filename": "20260901111809_rider_delivery_health_v12_10c.sql",
+      "blob": "2fb4d534797eae229d48dba50c509726ef168d91"
+    },
+    {
+      "filename": "20260901145841_dispatch_wayplan_integrity_guard_v12_11.sql",
+      "blob": "53399b05e1209b9023534527da72a293ab53f01e"
+    },
+    {
+      "filename": "20260901145928_dispatch_queue_auth_and_helper_optional_v12_11.sql",
+      "blob": "ba3ac8d30125b53e9e134c2ee1b66c22b8e02c0a"
+    },
+    {
+      "filename": "20260901145946_legacy_dispatch_bypass_close_v12_11.sql",
+      "blob": "8bfc3005b6f3171b968203e58c790900c90f0bef"
+    },
+    {
+      "filename": "20260901150112_rider_delivery_health_semantics_v12_11.sql",
+      "blob": "4df94a171e1a151e3095d5a9622b8f028e928f14"
+    },
+    {
+      "filename": "20260901152007_warehouse_dispatch_gate_sync_v12_12.sql",
+      "blob": "dfa3b328fb46e0df36beba835e42624d315acdc0"
+    },
+    {
+      "filename": "20260901152853_warehouse_legacy_scan_security_bridge_v12_13.sql",
+      "blob": "d21586aa9af42e7e8839f08bd6eb7a2e8adf9069"
+    },
+    {
+      "filename": "20260901154057_rider_delivery_proof_ownership_v12_13.sql",
+      "blob": "30badac1164a13f0bf3f775edbffd3de3ec325bf"
+    },
+    {
+      "filename": "20260901154335_rider_publish_snapshot_sync_v12_14.sql",
+      "blob": "cf91f19a831c3e98ce1559c4f2a46b0e7f426799"
+    },
+    {
+      "filename": "20260901154938_rider_delivery_proof_binding_v12_15.sql",
+      "blob": "9a70514668ca03ab828ed61748c1b3a6d95632d0"
+    },
+    {
+      "filename": "20260901155017_rider_delivery_started_at_binding_v12_15_1.sql",
+      "blob": "8ce2b725508c08c1b0a7c94fb13db80ec92e6e8f"
+    },
+    {
+      "filename": "20260901155320_rider_proof_permission_and_warehouse_display_reconcile_v12_16_1.sql",
+      "blob": "d242aea4f93748cc5c8cbd48d8fb8f3e7966d5b2"
+    },
+    {
+      "filename": "20260901174136_finance_data_entry_confirmation_v4.sql",
+      "blob": "335aa77e9f324c929d3ba602e4ad928b00007a94"
+    },
+    {
+      "filename": "20260901192437_production_public_surface_lockdown_v1.sql",
+      "blob": "52c0a0ead831c1af0846361025bcdaa109682740"
+    },
+    {
+      "filename": "20260901192455_finance_canonical_projection_v4_1.sql",
+      "blob": "abf8c29c4bb6f132c79cbbc3d30b2477371d8aa8"
+    },
+    {
+      "filename": "20260901193041_authenticated_legacy_rpc_lockdown_v2.sql",
+      "blob": "98250191a43ad0cfe235c0650fb2293d47a93aac"
+    },
+    {
+      "filename": "20260902220115_data_entry_extra_registration_bulk_actions.sql",
+      "blob": "45ac8cbe85e26abe8b09689ca4c0d9f9dcedabaf"
+    },
+    {
+      "filename": "20260903031402_data_entry_os_softcopy_bulk_import_v15.sql",
+      "blob": "1a99cc778bdd7870d4a79122e4879691ab09408a"
+    },
+    {
+      "filename": "20260903104123_data_entry_runtime_state_v16.sql",
+      "blob": "41bea071f0f9d554db62370a2d4bf376d8f86193"
+    },
+    {
+      "filename": "20260903133112_data_entry_service_provider_routing_v17.sql",
+      "blob": "90ec8cdf6e7df68e8c1443b0944eaccbe7a5e3e7"
+    },
+    {
+      "filename": "20260903133253_data_entry_google_location_contract_v18.sql",
+      "blob": "e8d96d653855fc791af0425380af882e0be0081f"
+    },
+    {
+      "filename": "20260903164558_data_entry_delivery_routing_wayplan_regions_v19.sql",
+      "blob": "189997e8f73c5b25b21542577a6b696f211954c5"
+    },
+    {
+      "filename": "20260903172827_rls_login_access_contract_v20.sql",
+      "blob": "d0f4300b1e764a44434f12ffc5ff7d44ed6ee1b9"
+    },
+    {
+      "filename": "20260903204858_fix_declared_delivery_and_gsk_share_v21.sql",
+      "blob": "0777cb80313d8ff359ecd264acf979ef62cb33ba"
+    },
+    {
+      "filename": "20260903212257_continuous_data_entry_bulk_batches_v22.sql",
+      "blob": "df4dc45b66de52f69f43b927aa5125223e70b284"
+    },
+    {
+      "filename": "20260903225708_location_review_roundtrip_v23.sql",
+      "blob": "654278b32fe691a85156c82c30765afc2aa59b6c"
+    },
+    {
+      "filename": "20260905005758_isolate_wayplan_test_data_v25.sql",
+      "blob": "f466e5a68e4b5d9341bd30a7c6e76dd357bb5280"
+    },
+    {
+      "filename": "20260905025023_initial_service_provider_geography_v26.sql",
+      "blob": "16f97c7dc84aca33d9324824c5eda5a5b6bbadab"
+    },
+    {
+      "filename": "20260905044910_royal_partner_commission_v27.sql",
+      "blob": "ca2efd7c356a7db1906ce6bad8932b63c14402e4"
+    },
+    {
+      "filename": "20260906200807_location_alias_learning_v28.sql",
+      "blob": "9ab04177999051225ca4351cd45c06e11a11507b"
+    },
+    {
+      "filename": "20260906213642_location_review_permission_identity_v29.sql",
+      "blob": "e576d74e3a8842aea17f6fef01e2250f64827906"
+    },
+    {
+      "filename": "20260909201045_consolidated_bulk_routing.sql",
+      "blob": "5ce0850fec994fdd2218dcc12e64bf6c6325b2b3"
+    },
+    {
+      "filename": "20260910214431_allow_financial_v22_batch_save_operation.sql",
+      "blob": "8cfeacded1057e9d788293354164f080912074b0"
+    },
+    {
+      "filename": "20260910234557_apply_user_confirmed_bulk_merchant_directory.sql",
+      "blob": "25babcc37ffd8329bde94a2e247cbf369870d67d"
+    },
+    {
+      "filename": "20260911000203_align_approved_standard_tariffs_and_exact_destination_keys.sql",
+      "blob": "4b9bf38b9de26a71a19372da0a2d261da14b1f5c"
+    },
+    {
+      "filename": "20260911000340_recognize_hlaing_thar_yar_east_west_approved_rate.sql",
+      "blob": "d510040e058015480da527fd1aa9442b635f3050"
+    },
+    {
+      "filename": "20260911002116_cover_data_entry_tariff_spelling_and_township_suffixes.sql",
+      "blob": "fe70c82a8063193133c3bbc518ffd94607967981"
+    },
+    {
+      "filename": "20260911003444_support_unknown_destinations_and_manual_terminal_charges.sql",
+      "blob": "b4aeb7bf8886c4593b687e45e1962993d8cacfe3"
+    },
+    {
+      "filename": "20260911004825_prepaid_collection_and_pending_clarification_drafts.sql",
+      "blob": "006d256d957b2bf4076a45e3ae2a363fbf12f711"
+    },
+    {
+      "filename": "20260911010636_optimize_approved_tariff_alias_lookup.sql",
+      "blob": "a7a4e0cc32c617577bad8e044358af04531fde80"
+    },
+    {
+      "filename": "20260911011001_reconcile_existing_lewe_catalog_tariff.sql",
+      "blob": "51660cc6cbcc43b82943e444e2938e03b3eca5c8"
+    },
+    {
+      "filename": "20260911011419_add_two_user_approved_15000_royal_destinations.sql",
+      "blob": "272151500aa59d4191aeaac7275e8da9a8e49051"
+    },
+    {
+      "filename": "20260911031254_delivery_address_edit_history.sql",
+      "blob": "360368b4f6bc958f864ed3ea5735cd35512bc753"
+    },
+    {
+      "filename": "20260911084038_generate_completed_waybills_with_pending_drafts.sql",
+      "blob": "03f1d5ac5632e7cda001ec2f959aa40eed870b0d"
+    },
+    {
+      "filename": "20260911090041_honor_audited_os_evidence_in_completed_waybills.sql",
+      "blob": "7a61e51c1c16aecac24b8a65af5d8f9d42da3413"
+    },
+    {
+      "filename": "20260911091058_use_expected_quantity_for_audited_os_pickups.sql",
+      "blob": "f8f75d9f7b16f89da158aa68845013f80d35e968"
+    },
+    {
+      "filename": "20260911111604_superadmin_waybill_pdf_authorization.sql",
+      "blob": "4910ef5c94a24f5cceda4b3b530d5085daa97747"
+    },
+    {
+      "filename": "20260911113725_single_use_waybill_reprint_approval.sql",
+      "blob": "76b003cbc7ab87498ed56dd34fc48afb45d0c01c"
+    },
+    {
+      "filename": "20260911135119_waybill_print_release_sequence_uniqueness.sql",
+      "blob": "3b826c417efeb82738a632fa3918f033448253d8"
+    },
+    {
+      "filename": "20260911163753_inventory_waybill_scan_alias_resolution.sql",
+      "blob": "eb47f7250ecf48d3bca7dabfd0dfa9aadeb741c8"
+    },
+    {
+      "filename": "20260911163945_retain_canonical_scan_ids_for_duplicate_inventory_references.sql",
+      "blob": "689430ac18482f21f323f6800f1727f1db7f945b"
+    },
+    {
+      "filename": "20260911184250_warehouse_inventory_scan_lookup.sql",
+      "blob": "259ca95cfb23bfb4144ecafeebb33b398c24e521"
+    },
+    {
+      "filename": "20260911205410_restore_imported_wayplan_ready_queue.sql",
+      "blob": "bea859921629e51603e89b1770846a1cbab98b27"
+    },
+    {
+      "filename": "20260911234633_atomic_multi_van_planning.sql",
+      "blob": "908200b16d62539073002ef12b664c7734fad859"
+    },
+    {
+      "filename": "20260912005153_multi_van_exception_per_batch.sql",
+      "blob": "600d92790b576cc6b3d31b9a1efab8e8a5646539"
+    },
+    {
+      "filename": "20260912011201_yangon_hq_route_and_warehouse_lifo.sql",
+      "blob": "909aa3976dc9d6ae74d287177f4d72b810a4d052"
+    },
+    {
+      "filename": "20260912012611_pragmatic_yangon_van_capacity.sql",
+      "blob": "0b6215c02ba4c175f0e85cab1121fde46dbcdd10"
+    },
+    {
+      "filename": "20260912193743_full_operational_wayplan_route_versions.sql",
+      "blob": "3949c753395c73e8b27952cf3e6be6f04f5b072b"
+    },
+    {
+      "filename": "20260912193757_full_operational_wayplan_hardening.sql",
+      "blob": "bc70f89e6f11d6df9bdc6ee0dcffc70eaceed74e"
+    },
+    {
+      "filename": "20260912193854_full_operational_wayplan_rider_compatibility.sql",
+      "blob": "3282113a15a0ac8ccd955fd9c5c9517980c53a2a"
+    },
+    {
+      "filename": "20260912202220_warehouse_source_waybill_display.sql",
+      "blob": "c56678949b7a4bacc580e54614731a380e3a4c21"
+    },
+    {
+      "filename": "20260912210619_warehouse_manual_return_reason_v1.sql",
+      "blob": "7108f6670c357851f7264343868a991911dd2bea"
+    },
+    {
+      "filename": "20260912222023_wayplan_editable_route_emergency_crew_v1.sql",
+      "blob": "b17bf5405ebfe2f59bfd721fdb71291def4af2cd"
+    },
+    {
+      "filename": "20260913081713_wayplan_pin_edit_and_rider_next_stop_v1.sql",
+      "blob": "3ee08ae59e00e60b4444466ffd0d11a3c986d5a3"
+    },
+    {
+      "filename": "20260913105114_auto_geo_review_quality_v30.sql",
+      "blob": "7e94aae409aee28dbf39ff0d33a2c35089f87ff6"
+    },
+    {
+      "filename": "20260913124919_britium_yangon_township_aliases_v31.sql",
+      "blob": "7758e60b18386111243ca551b571e41fc777c81c"
+    },
+    {
+      "filename": "20260913134300_yangon_master_multi_van_save_v32.sql",
+      "blob": "1a9fcf24851acef9b6cf3ca732bc0344c9a72d4b"
+    },
+    {
+      "filename": "20260914012156_remove_duplicate_operational_indexes_20260914.sql",
+      "blob": "7868d1799bf5a6943b4daecc3c06984a5c5766ad"
+    },
+    {
+      "filename": "20260914022752_restore_original_merchant_wayids_v33.sql",
+      "blob": "966a2d80fe4cc3a43eaf1bee962b3415c5b1f541"
+    },
+    {
+      "filename": "20260914022937_complete_original_wayid_location_reconciliation_v33.sql",
+      "blob": "62cf6c1a9378272463606597c9e12c44aee92fcf"
+    },
+    {
+      "filename": "20260914025857_superadmin_bulkload_waybill_bypass_v34.sql",
+      "blob": "8b7dfda1464dc6eb790ccf30b5ec0c1a788fce3d"
+    },
+    {
+      "filename": "20260914040607_customer_service_pickup_request_authority_v35.sql",
+      "blob": "de45dd58d2a6a018317263ce4cc3e643f1518e13"
+    },
+    {
+      "filename": "20260914195543_role_channel_rls_and_cs_lifecycle_v36.sql",
+      "blob": "894ee542393a21c346d1b960e8a491ae355b4e83"
+    },
+    {
+      "filename": "20260914195752_cs_live_status_projection_v36_1.sql",
+      "blob": "0ef8fec3a25e679179f4078943c736e5cd5cfba8"
+    },
+    {
+      "filename": "20260914212234_yangon_dynamic_zoning_v37_royal_outscope.sql",
+      "blob": "04fcdc62be376cc3959f3e69e543b22f2c768633"
+    },
+    {
+      "filename": "20260915024605_wayplan_capacity_contract_v38.sql",
+      "blob": "c99da827eb76ce6eb7a7e8ada8d8298e2e1b82ba"
+    },
+    {
+      "filename": "20260915043015_relax_selected_waybill_readiness_v39.sql",
+      "blob": "620abb18bd0a861c4c71574bdac1f0c1b1fb1fbe"
+    },
+    {
+      "filename": "20260915152719_restore_data_entry_registration_rpc_contract_v41.sql",
+      "blob": "2c402c017d711f926a7a23b343026e4fbcb9ee14"
+    },
+    {
+      "filename": "20260915174544_customer_service_parcel_voice_v41.sql",
+      "blob": "876bd028ff3d3cd4e598e10013e25381c4e9e2e1"
+    },
+    {
+      "filename": "20260915174618_customer_service_parcel_voice_v41_routing.sql",
+      "blob": "d1daf4a7b76d16daa7608fb774c064af61760d6e"
+    },
+    {
+      "filename": "20260915174653_customer_service_parcel_voice_v41_transitions.sql",
+      "blob": "ecc60fd52ca628fa311cf3f834824ec28199e590"
+    },
+    {
+      "filename": "20260915174707_customer_service_parcel_voice_v41_history.sql",
+      "blob": "12d092e84caaaf75719bb78130b8ddc3328f6e73"
+    },
+    {
+      "filename": "20260916112338_customer_service_parcel_voice_v41_branch_resolution_hotfix.sql",
+      "blob": "2afb0bc89a218728104d3b2ef66631901e8ba762"
+    },
+    {
+      "filename": "20260916112746_customer_service_parcel_voice_v41_branch_resolution_hotfix.sql",
+      "blob": "d80f8a9824c2397c5a9221724352bcfbadfbcd01"
+    },
+    {
+      "filename": "20260916132803_wayplan_merchant_wayid_sync_v42.sql",
+      "blob": "c93dd40509bff8f9172a74fadc39894c50454a9a"
+    },
+    {
+      "filename": "20260916144413_wayplan_fleet_multitrip_v43_part1.sql",
+      "blob": "eef39dbf350ce250ee0d5f168f5ec3de993cb9ac"
+    },
+    {
+      "filename": "20260916144452_wayplan_fleet_multitrip_v43_part2.sql",
+      "blob": "e67357deee5ee2883c98616df978e4a904789925"
+    },
+    {
+      "filename": "20260916144511_wayplan_fleet_multitrip_v43_part3.sql",
+      "blob": "1995baa90aab46a790aca13af1191b7db750dda6"
+    },
+    {
+      "filename": "20260916200053_wayplan_created_revision_v46.sql",
+      "blob": "780463165c84f86abf0ea3e47dc324baa8d60066"
+    },
+    {
+      "filename": "20260916212921_wayplan_revision_delete_v47.sql",
+      "blob": "26e8011f69973d10b1db47b1096c43d30f212772"
+    },
+    {
+      "filename": "20260916222140_workforce_master_synchronization_v1.sql",
+      "blob": "2afaeaf954a0d6b8ccc7befdbc442f9373d7b566"
+    },
+    {
+      "filename": "20260917014837_workforce_management_foundation_v1.sql",
+      "blob": "f226829748a71040fb2fe7377f6bef9b4cb4ff0d"
+    },
+    {
+      "filename": "20260917190227_rider_v50_geofence_override.sql",
+      "blob": "3bb54e4cebcc81b609e79c24ede8dc5240c734e2"
+    },
+    {
+      "filename": "20260918174737_wayplan_whole_chain_v52.sql",
+      "blob": "cfc8f514d7399a652e0929f191373602a18bb26a"
+    },
+    {
+      "filename": "20260918185139_wayplan_delete_route_v55.sql",
+      "blob": "2bd341f693b126b926edf835b1e3810bc478a9fc"
+    },
+    {
+      "filename": "20260918193057_wayplan_multi_van_generation_v57.sql",
+      "blob": "2f9fdd69d95b9b4b40f6c91c5421b0690c2a1eb1"
+    },
+    {
+      "filename": "20260919081431_wayplan_lifecycle_v61.sql",
+      "blob": "4dc5fb38e69da790338ffd46489c9762e3eae81b"
+    },
+    {
+      "filename": "20260919152131_supervisor_wayplan_fast_v62.sql",
+      "blob": "d48608d81449f83b55ee4842d3c913b5515f3c9b"
+    },
+    {
+      "filename": "20260919163523_dispatch_command_v63.sql",
+      "blob": "c359a58a37ca28ade80deddf1f06ff81a5a1d68c"
+    },
+    {
+      "filename": "20260919171017_continuous_dispatch_scan_v64.sql",
+      "blob": "827d582ff3f9be5a511b00d3fe55d90606b95f8d"
+    },
+    {
+      "filename": "20260919172736_duplicate_way_timestamp_v65a.sql",
+      "blob": "cd205ff500ae179d93285a0a8fbbb3d66153ca60"
+    },
+    {
+      "filename": "20260919174813_dispatch_duplicate_way_v66.sql",
+      "blob": "1c1575f7b278af89991e9a7ea04308ab9b79148e"
+    },
+    {
+      "filename": "20260919180216_wayplan_queue_timeout_v67.sql",
+      "blob": "ea6a410a25f5e376578c04b076725605f6cf5779"
+    },
+    {
+      "filename": "20260919183137_warehouse_filters_roster_v68.sql",
+      "blob": "9613ba3d6d4a035db597ccae49d52df40c79b90f"
+    },
+    {
+      "filename": "20260919185021_optmgr_wayplan_generate_v69.sql",
+      "blob": "fec233925c7393cf328aed72d808d5381041ffbb"
+    },
+    {
+      "filename": "20260919190149_original_way_id_dispatch_v70.sql",
+      "blob": "ffe92f47c281676e29c6cc6403c4e634058a2621"
+    },
+    {
+      "filename": "20260919202006_warehouse_operational_way_scan_v73.sql",
+      "blob": "686eb2749221f05fe2404d197198b4170d3724d7"
+    },
+    {
+      "filename": "20260919202847_delivery_reschedule_calendar_v71.sql",
+      "blob": "84c33b37ca74af14e84abb392cd4d69e2992cc34"
+    },
+    {
+      "filename": "20260919205451_warehouse_dispatch_scan_visibility_v75.sql",
+      "blob": "e5b408d58fcdb83e50363ff5698fe8569fdcde9c"
+    },
+    {
+      "filename": "20260919210535_supervisor_wayplan_timeout_v75.sql",
+      "blob": "840f2515ef93552d95e2c214f67f3f811fccb689"
+    },
+    {
+      "filename": "20260919211545_operations_manager_wayplan_authority_v76.sql",
+      "blob": "178ff0b7316a625a7d1203ddd732e7daa7228f86"
+    },
+    {
+      "filename": "20260919224306_native_superadmin_reprint_only_v76.sql",
+      "blob": "83bd04edcc96f414d3385fca84ae02301ba9404a"
+    },
+    {
+      "filename": "20260919230316_yangon_hard_fence_low_volume_v77.sql",
+      "blob": "2111d9b470a2f5e6969d804d402db72325d5dd3a"
+    },
+    {
+      "filename": "20260919233805_pickup_merchant_master_sync_v78.sql",
+      "blob": "d9758c5855b715f4fce3551bda78be9b8592d3ad"
+    },
+    {
+      "filename": "20260919233926_pickup_merchant_master_sync_v78_1.sql",
+      "blob": "7e68d925cae15620b123be7079931554cd863423"
+    },
+    {
+      "filename": "20260920000038_rider_delivery_verification_v77.sql",
+      "blob": "b2d7a8425298a5bdff9d7b14efea429765e8bf0b"
+    },
+    {
+      "filename": "20260920003526_rider_delivery_route_compat_v77_1.sql",
+      "blob": "42118cbcd2dfb7ddbc4507afe4267d3745916825"
+    },
+    {
+      "filename": "20260920003539_rider_mobile_operational_ids_v77_2.sql",
+      "blob": "b33d82080b1ed39876d2aeaaa9660816176b5119"
+    },
+    {
+      "filename": "20260920075405_data_entry_phone_history_progress_v81.sql",
+      "blob": "46980a33b8bdcafe0cc0d9bdaf97b549cd0ecadb"
+    },
+    {
+      "filename": "20260920110635_wayplan_rider_no_minimum_v84.sql",
+      "blob": "c115563b6cfb47b36d723f5326e40618543bfc6a"
+    },
+    {
+      "filename": "20260920165215_wayplan_optional_helper_cancel_v87.sql",
+      "blob": "27eb780411d401afccb75c42c9478707c556b13e"
+    },
+    {
+      "filename": "20260920174544_rider_delivery_geofence_strict_v86.sql",
+      "blob": "48243155f2e7edb0c91f4cd25549a6b784f799af"
+    },
+    {
+      "filename": "20260920184835_workforce_email_name_alignment_v89.sql",
+      "blob": "8c5f974a5ab06c8b30a208b46a088c1fca0c333a"
+    },
+    {
+      "filename": "20260920191102_rider_app_secure_snapshots_v87.sql",
+      "blob": "d5c3e300c4fb0602261c3822d71dfd5c6af81204"
+    },
+    {
+      "filename": "20260920191240_field_notification_privacy_v88.sql",
+      "blob": "ba92defe5db089a7ce130340c158b2cc9330f9de"
+    },
+    {
+      "filename": "20260920191951_rider_enterprise_integration_v89.sql",
+      "blob": "496878da2ff06830d4dc293f9f5c59a95386c87d"
+    },
+    {
+      "filename": "20260920192524_rider_access_approval_bridge_v90.sql",
+      "blob": "63f2284797fa2a9d150f6c0e2778f93a538e8818"
+    },
+    {
+      "filename": "20260920194052_field_enterprise_sync_v91.sql",
+      "blob": "32a55e243e674404f1810e412426ff08e2a3562c"
+    },
+    {
+      "filename": "20260920194701_department_exception_visibility_v92.sql",
+      "blob": "548812d958193b61498e1228b8df2099ca8e937a"
+    },
+    {
+      "filename": "20260920194948_finance_cod_atomic_sync_v93.sql",
+      "blob": "cdc02e4dd9cd37be6903462ce6e0d5681a6293ab"
+    },
+    {
+      "filename": "20260921192544_field_pickup_request_options_v94.sql",
+      "blob": "1c9aab2d4e74d9841cfe6db6d205bc842268e9bb"
+    },
+    {
+      "filename": "20260921193113_field_pickup_workflow_ux_v95.sql",
+      "blob": "57093f73267ed4f5368df00fb4d4c28708a39182"
+    },
+    {
+      "filename": "20260921195322_data_entry_staff_progress_v96.sql",
+      "blob": "a17fb6d60188d5897b54b505d011d3defd1c2f04"
+    },
+    {
+      "filename": "20260921201636_data_entry_staff_progress_v98.sql",
+      "blob": "bb25bd043c2422e6e30e6559be8b3f75d040105e"
+    },
+    {
+      "filename": "20260922172148_field_pickup_progressed_acceptance_v103.sql",
+      "blob": "ffcf28e104efe811085297231758ffd914567c2e"
+    },
+    {
+      "filename": "20260922172408_field_team_status_trigger_v104.sql",
+      "blob": "1f220627842459585fbc220df4c55a9f29372ab8"
+    },
+    {
+      "filename": "20260922180832_data_entry_temporary_photo_waiver_v54.sql",
+      "blob": "7102396a40a6e64450a7cf12479cf713fbd92f78"
+    },
+    {
+      "filename": "20260922212157_bbb_consolidated_bulk_compat_v114.sql",
+      "blob": "8ba002cdedd0fee739133021a87fd58e317de89b"
+    },
+    {
+      "filename": "20260923002017_decouple_data_entry_save_from_location_review_v117.sql",
+      "blob": "cba638b5153aabe0766c49fb039dd4817a0c3cc9"
+    },
+    {
+      "filename": "20260923002719_waybill_zero_verified_count_v118.sql",
+      "blob": "101add53470e0dbf5936c9a50c54bf4adfa55ea6"
+    },
+    {
+      "filename": "20260923003103_partial_waybill_authorized_count_v119.sql",
+      "blob": "980982d423e512aa545476d7998a5608d8877470"
+    },
+    {
+      "filename": "20260923003825_explicit_highway_station_routing_v120.sql",
+      "blob": "f846c40848648023e2cd807ece4d6f32300f480c"
+    },
+    {
+      "filename": "20260923005216_waybill_studio_pickup_scoped_v121.sql",
+      "blob": "2f84d9c92b5a8b64755bc506e306def0fcdd46b6"
+    },
+    {
+      "filename": "20260923010245_missing_yangon_tariffs_v122.sql",
+      "blob": "15139a136b4aa19caa6e56ccd41ac457d150f0f8"
+    },
+    {
+      "filename": "20260923015400_live_bulk_merchant_resolver_v123.sql",
+      "blob": "96bd538ca1c804efb388987237148e0f5c6c5123"
+    },
+    {
+      "filename": "20260923022332_wayplan_visible_location_pending_v124.sql",
+      "blob": "b1cc3ea5084245a8551bd3849e38fff691b61f50"
+    },
+    {
+      "filename": "20260923025928_wayplan_assignment_smoothing_v125c.sql",
+      "blob": "2e6fd55b227a127b13864abb78f56dd718c68241"
+    },
+    {
+      "filename": "20260923031854_location_pending_wayplan_assignment_v126.sql",
+      "blob": "fd49b4993fc66e09b9a33ff3ee059124179862c0"
+    },
+    {
+      "filename": "20260923124127_mapbox_location_recovery_v130.sql",
+      "blob": "4076bd28ba4cc8fe95450d61565de8c32bd39492"
+    },
+    {
+      "filename": "20260923164747_operational_fk_indexes_v133.sql",
+      "blob": "e13b522289aefa0359b62a389d6716c53e80153a"
+    },
+    {
+      "filename": "20260923183551_deferred_route_supervisor_review_v135.sql",
+      "blob": "bdb21c31b06a5ea4d8f0bb79f0952560a538eae3"
+    },
+    {
+      "filename": "20260924004657_two_step_location_defaults_v136.sql",
+      "blob": "b7bd0c9fba869079e2441c0d4a685530a8b4885d"
+    },
+    {
+      "filename": "20260924052019_data_entry_waybill_readiness_v137.sql",
+      "blob": "0c39e4f52d8f90c5e51823e574843838ee997518"
+    },
+    {
+      "filename": "20260924190214_warehouse_merchant_name_v129.sql",
+      "blob": "6737a85337a5f4e40efda82749867c356643fde6"
+    },
+    {
+      "filename": "20260924193855_rider_waybill_release_v139.sql",
+      "blob": "1f7154929da18bd9018c71941b26042da5da5c33"
+    },
+    {
+      "filename": "20260924195910_field_team_verify_release_v140.sql",
+      "blob": "a0d64780a87f83c7b8fc34c8f72ef3e7dee7313d"
+    },
+    {
+      "filename": "20260924200148_rider_proof_sync_orphan_guard_v141.sql",
+      "blob": "a3e878440ae062371d94b5f1f766d3e6d1158566"
+    },
+    {
+      "filename": "20260924213703_warehouse_merchant_name_v131.sql",
+      "blob": "b58ffe9cda993f3abb459d0f015ff2a19334250a"
+    },
+    {
+      "filename": "20260925174511_fix_warehouse_return_exception_close_v92_schema_drift.sql",
+      "blob": "9e45cfd9033a01fe2253ca92619d7eb956392f65"
+    },
+    {
+      "filename": "20260925183604_enterprise_financial_ledger_foundation_v1.sql",
+      "blob": "3fcb666a903a57fa68b0f5d041524bb809302b8c"
+    },
+    {
+      "filename": "20260925183616_enterprise_finance_source_documents_v1.sql",
+      "blob": "b6cd3025aceb81c9bb46c450da74d2d0bc5a1289"
+    },
+    {
+      "filename": "20260925183623_enterprise_journal_posting_v1.sql",
+      "blob": "a513430a50bdb531b6c69ca20dc232aee676557c"
+    },
+    {
+      "filename": "20260925183628_enterprise_audit_log_compat_v1.sql",
+      "blob": "0fd216548f4307c9ac3dcda5a28932f786200c42"
+    },
+    {
+      "filename": "20260925183632_enterprise_accounting_rls_v1.sql",
+      "blob": "320812340123052c79eafc4441f740ade84b5072"
+    },
+    {
+      "filename": "20260925183636_enterprise_accounting_advisor_fixes_v1.sql",
+      "blob": "145d8712b11b8d2a9381ebfba2bf9df1bad4c596"
+    },
+    {
+      "filename": "20260925183641_enterprise_accounting_controls_v1.sql",
+      "blob": "0127c6319ef1c0f04e2c38a4097de4bf37dcc789"
+    },
+    {
+      "filename": "20260925183648_enterprise_accounting_controls_pgcrypto_fix_v1.sql",
+      "blob": "afcc5f53e914d953e791912488f05c8508891507"
+    },
+    {
+      "filename": "20260925183652_enterprise_posted_journal_immutability_v1.sql",
+      "blob": "d1e45ae106e5391dc064837768ca46f93bb8845b"
+    },
+    {
+      "filename": "20260925183656_enterprise_accounting_sync_infrastructure_v1.sql",
+      "blob": "ce5457a258d5156b87951094580bf9161c1dfc55"
+    },
+    {
+      "filename": "20260925183700_enterprise_delivery_accounting_adapter_v1.sql",
+      "blob": "dbcdaed47f9be9b2e3163dd1d222a4ef8ea7724a"
+    },
+    {
+      "filename": "20260925183906_enterprise_cod_accounting_adapter_v1.sql",
+      "blob": "7e2c2afbe03282e6670906d8691c6663fe470f9b"
+    },
+    {
+      "filename": "20260925183910_enterprise_cod_accounting_adapter_fix_v1.sql",
+      "blob": "82916e2f3dae78b29577eac0576a8b8f766004e3"
+    },
+    {
+      "filename": "20260925183914_enterprise_cod_accounting_adapter_fix_v2.sql",
+      "blob": "a7eb2d947f2b8a5b950b4842c931ade86fe0105d"
+    },
+    {
+      "filename": "20260925183918_enterprise_merchant_settlement_adapter_v1.sql",
+      "blob": "48701d546b5928305b76a6f39662136faf7584d0"
+    },
+    {
+      "filename": "20260925183922_enterprise_internal_accounting_adapters_v1.sql",
+      "blob": "4b412e7a5ac8c649f1f92a78bd5a867ea280ff7e"
+    },
+    {
+      "filename": "20260925185944_rider_parcel_event_idempotency_v133.sql",
+      "blob": "eb90ed2c851722f8d7d55e6c42d9ac52c0fe96e5"
+    },
+    {
+      "filename": "20260925194041_warehouse_return_history_and_canonical_snapshot.sql",
+      "blob": "88ac1e75fb668103ec932ebe6ba1e85eb6bc3006"
+    },
+    {
+      "filename": "20260925204805_canonical_secure_warehouse_scan_lifecycle_snapshot.sql",
+      "blob": "61c660ed54944130bf0f7d865987c0157ca938e3"
+    },
+    {
+      "filename": "20260925204841_fix_warehouse_snapshot_reason_assembly.sql",
+      "blob": "ef9cc7d3117494b823ef69eb814c0e191ae2b10b"
+    },
+    {
+      "filename": "20260925204909_require_physical_return_for_warehouse_priority.sql",
+      "blob": "1a29fc03b26ae47f008877366af1955e40d7f47b"
+    },
+    {
+      "filename": "20260925205230_remove_recursive_legacy_delivery_failure_callback.sql",
+      "blob": "7e52cf2d774ee1c13e1cd0e738374e112d8e9cea"
+    },
+    {
+      "filename": "20260925205305_revoke_public_legacy_driver_status_execute.sql",
+      "blob": "20243a9fb1400a7f5e97bec098e05f6ff0030b7d"
+    },
+    {
+      "filename": "20260925210810_field_team_waybill_gate_v136.sql",
+      "blob": "854fa75c8836929ee12e6aa51d8ed3f8819598fd"
+    },
+    {
+      "filename": "20260925210905_field_team_waybill_gate_financial_v2_v136_1.sql",
+      "blob": "27ba154f733e9a1a0336f6d87c68b4e8bcc8991c"
+    },
+    {
+      "filename": "20260925211153_warehouse_return_use_authoritative_failure_reason.sql",
+      "blob": "99e5fb52b527a2d560d7cf6d8d02f97892c5de7b"
+    },
+    {
+      "filename": "20260925212716_private_field_team_waybill_gate_v136_2.sql",
+      "blob": "2b8620cae9fea3bfc196d57602e0e5386ca66285"
+    },
+    {
+      "filename": "20260926025656_enterprise_accounting_portal_rpc_contract_v1.sql",
+      "blob": "7958783b392f7f3821bac1990be450d1f6e760c8"
+    },
+    {
+      "filename": "20260926030307_secure_canonical_warehouse_snapshot_read_layer.sql",
+      "blob": "229f0aa08fe2a76023c7d7bf95778d5d57ff7191"
+    },
+    {
+      "filename": "20260926035755_accounting_erp_v2_mobile_authority_audit_reports.sql",
+      "blob": "02341edab52bf0c19d6e7d1309dacb860c64211d"
+    },
+    {
+      "filename": "20260926035821_fix_accounting_periodic_report_cash_alias_v2.sql",
+      "blob": "d0eea74e299411df37fff19a5dd62c66ed980e15"
+    },
+    {
+      "filename": "20260926054252_finance_cod_dispatch_clearance_v1.sql",
+      "blob": "fff0a05c495c56ed7fac3e9a9270439d59647096"
+    },
+    {
+      "filename": "20260926165833_rider_finance_route_state_upsert_v95.sql",
+      "blob": "b9900abb7fb414a14114bda027ee4051b3125800"
+    },
+    {
+      "filename": "20260926203619_warehouse_snapshot_v129_timeout_fix_v132.sql",
+      "blob": "a07dbb376f3102fa955486c4d07d131d748d4c8b"
+    },
+    {
+      "filename": "20260926203805_warehouse_snapshot_set_based_v133.sql",
+      "blob": "78efb974cedb2d92c6f111db863703e6bca398e8"
+    },
+    {
+      "filename": "20260926204710_canonical_delivery_way_registry_seed_and_backfill_v134.sql",
+      "blob": "b3b896774a3880abbd8c9c17108512640c129c35"
+    },
+    {
+      "filename": "20260926211100_restore_bcc_delivery_way_sequence_v135.sql",
+      "blob": "2cf1eeebb12b09826d0584acafe21372e526fbf6"
+    },
+    {
+      "filename": "20260927142704_accounting_management_read_access_v1.sql",
+      "blob": "b07950cf544928189350c193efc1c0161f740124"
+    },
+    {
+      "filename": "20260927144512_location_default_and_delivery_id_contract_v1.sql",
+      "blob": "53bb534ff4edda2c499c629987fff7878636c20f"
+    },
+    {
+      "filename": "20260927144557_location_default_match_levels_v2.sql",
+      "blob": "9a5e682c888b5dff8486903bed2f8d1c9836b4e2"
+    },
+    {
+      "filename": "20260927153333_wayplan_vehicle_driven_crew_v148.sql",
+      "blob": "8c6a761424c1e70d60d81d76c99ea82a0b7f661e"
+    },
+    {
+      "filename": "20260927153946_warehouse_canonical_delivery_way_v149.sql",
+      "blob": "a853de618b6e4640ff041b0352984dc3cc9664a0"
+    },
+    {
+      "filename": "20260927155512_warehouse_wayplan_handoff_archive_v150.sql",
+      "blob": "7935e0914d8efb5e405a29ef692c3347eac2e811"
+    },
+    {
+      "filename": "20260927161156_warehouse_handoff_visibility_v151.sql",
+      "blob": "3e184295a582466d92d051235347a406be9dcb3d"
+    },
+    {
+      "filename": "20260927164111_rider_dispatch_handoff_v153.sql",
+      "blob": "861d2568f57b04162c7fe7c29c35b3a032962839"
+    },
+    {
+      "filename": "20260927170645_rider_mobile_status_projection_v155.sql",
+      "blob": "a172ee89f74c9ce83b815ccacc0345ed1429d179"
+    },
+    {
+      "filename": "20260927173001_wayplan_mobility_availability_v157.sql",
+      "blob": "c59b446c39a3d6510b9f833a537ba4e0700cf49d"
+    },
+    {
+      "filename": "20260927174300_warehouse_rider_delivery_v158.sql",
+      "blob": "628b9c0cb1e4929e005a45a3989d74935b59a9fe"
+    },
+    {
+      "filename": "20260927204556_failed_delivery_no_auto_rto_v164.sql",
+      "blob": "a0a93b52bb99663feb7757c5457a6b144f3d2fbe"
+    },
+    {
+      "filename": "20260927213538_rider_cod_from_data_entry_v165a.sql",
+      "blob": "15f0b2721201acd34e7f32438e6dfe214f55d86d"
+    },
+    {
+      "filename": "20260927214332_warehouse_physical_return_scan_v166.sql",
+      "blob": "2bd8091097d3a0bbba730a2b14afc9889787e883"
+    },
+    {
+      "filename": "20260927215321_warehouse_snapshot_v164_compat.sql",
+      "blob": "d34dc8bba3fab22ba9883343bf2caa25a6c56c3d"
+    },
+    {
+      "filename": "20260927222127_return_scan_retry_lifecycle_v168.sql",
+      "blob": "b3977d6cd69934d80c3afbfbe6ce7cef4488933e"
+    },
+    {
+      "filename": "20260927222326_allow_accepted_township_fallback_in_wayplan_v169.sql",
+      "blob": "e0b2da8d5262d6c5635ce3313e07dd6d2aaa6c36"
+    },
+    {
+      "filename": "20260927222455_warehouse_snapshot_authoritative_scan_state_v170.sql",
+      "blob": "799059dcdee5d9231acc2f067f24eeaa4abe23d6"
+    },
+    {
+      "filename": "20260927222524_warehouse_v164_physical_return_counts_v171.sql",
+      "blob": "9a4866baa47eaab407dda3bfd1cf79c84605179f"
+    },
+    {
+      "filename": "20260927223645_field_daily_delivery_dashboard_v172.sql",
+      "blob": "324670501231f59c559e40fc12d99330116cf410"
+    },
+    {
+      "filename": "20260927224255_accepted_township_fallback_arrival_v173.sql",
+      "blob": "52e7a560acd8291b8e3e5cc5bc9a505bfdb66a54"
+    },
+    {
+      "filename": "20260927224523_warehouse_scan_attempt_labels_v174.sql",
+      "blob": "ca0909bd7ea9150661a54527715fc1610bfd04a5"
+    },
+    {
+      "filename": "20260927225558_delivery_success_authority_v175b.sql",
+      "blob": "bbb60a82a77b6ad24e3337e0064134527dbcc4ed"
+    },
+    {
+      "filename": "20260927225632_warehouse_delivered_precedence_v176.sql",
+      "blob": "801274bd61c53b6ec1ed59f0f6e7d9ea8a532971"
+    },
+    {
+      "filename": "20260927234319_field_financial_settlement_and_master_sync_v177.sql",
+      "blob": "3b15012ed2d3c956184840a07efac7a908916be6"
+    },
+    {
+      "filename": "20260927234432_marketing_merchant_and_supervisor_workforce_master_v178.sql",
+      "blob": "a9226b00016024ad3730c6359cff74515599d614"
+    },
+    {
+      "filename": "20260928062944_superadmin_delivery_tariff_editor_v1.sql",
+      "blob": "62cfb014cbad4f4243e227526b0163b380eac633"
+    },
+    {
+      "filename": "20260928065056_tariff_delete_controls_v1.sql",
+      "blob": "3dde0c2fd13f3df44b6e618892007acdfcd9147d"
+    },
+    {
+      "filename": "20260928065321_marketing_merchant_delete_v1.sql",
+      "blob": "dce8f31f94ca17c14272754b66896d7d3087b8a0"
+    },
+    {
+      "filename": "20260929180801_field_team_confirm_delivery_v146.sql",
+      "blob": "d5be345ec332d023ea9876b48796169faed2e418"
+    },
+    {
+      "filename": "20260929182514_rider_dropoff_pin_v147.sql",
+      "blob": "f4922af0a9d063c3d233eb422800c03617115cb2"
+    },
+    {
+      "filename": "20260929183810_rider_route_partial_coordinates_v174.sql",
+      "blob": "1af18e25cee7ebc297af65a1b1967fa9a167bca0"
+    },
+    {
+      "filename": "20260929193937_v177_probe.sql",
+      "blob": "9e13a3eff4a7379fc61761756cb4e63065b2ea15"
+    },
+    {
+      "filename": "20260929193957_flexible_wayplan_stop_order_v177.sql",
+      "blob": "0933a16f700a5acaa4f316ac009d9d0ac1e10927"
+    },
+    {
+      "filename": "20260929194009_flexible_wayplan_stop_order_legacy_v177.sql",
+      "blob": "104a1f8ab49a2165ecca447fdcd6f0c4f841b55a"
+    },
+    {
+      "filename": "20260929194034_flexible_wayplan_stop_order_legacy_v177b.sql",
+      "blob": "317704f072dc93f0f1f85ffa9774d5c69b9c8555"
+    },
+    {
+      "filename": "20260929194101_flexible_wayplan_stop_order_audit_v177.sql",
+      "blob": "810d0b83631e243b7bf799726089de92a2a2f43e"
+    },
+    {
+      "filename": "20260929195952_allow_assigned_helper_dropoff_pin_v178.sql",
+      "blob": "2c9faf1bc48115269c604d6c09e1d33c1e78f3b1"
+    },
+    {
+      "filename": "20260929205235_one_tap_geofence_auto_correct_v179.sql",
+      "blob": "3ee6e43c3d09ca97b6ad5946546b7bed4f72cd90"
+    },
+    {
+      "filename": "20260930051110_cod_pickup_service_policy_20260930_v1.sql",
+      "blob": "937a50e7e9a13a4773bf1c14e81c55ae48989274"
+    },
+    {
+      "filename": "20260930051924_cod_finance_predispatch_alignment_20260930_v2.sql",
+      "blob": "b7e9063505841832c28128f84d96b8b9262d6260"
+    },
+    {
+      "filename": "20260930052037_cod_legacy_predispatch_policy_cleanup_20260930_v3.sql",
+      "blob": "4cd4fa71463f03c8e66c1e47892f9e5f2d19ccde"
+    },
+    {
+      "filename": "20260930052118_cod_policy_trigger_rpc_hardening_20260930_v4.sql",
+      "blob": "c3af9893d14159122cc1dc9ce9e2a7972c2b3ad9"
+    },
+    {
+      "filename": "20260930054451_commission_wallet_unification_20260930_v1.sql",
+      "blob": "a3ac101f5306fa021679a67f79c75bf2ce35745e"
+    },
+    {
+      "filename": "20260930054510_commission_wallet_sync_source_fix_20260930_v2.sql",
+      "blob": "1b551661373f128b6b31c34e01a94b77850e5072"
+    },
+    {
+      "filename": "20260930054537_marketing_monthly_commission_uuid_fix_20260930_v3.sql",
+      "blob": "1529b1d08572c222a21a01f305849e21a57b2bc5"
+    },
+    {
+      "filename": "20260930060151_marketing_support_assignment_and_wallet_security_20260930_v4.sql",
+      "blob": "c42630d8d6ced02ffa350c0222bf0fc0f8d5193d"
+    },
+    {
+      "filename": "20260930060215_marketing_support_assignment_snapshot_20260930_v5.sql",
+      "blob": "766760152da29a787091b27434ae9acb44ae48ac"
+    },
+    {
+      "filename": "20261005194524_guard_ready_status_on_duplicate_receive.sql",
+      "blob": "be3d34c2cd5cc4bc631c12c576805dfabc3744da"
+    },
+    {
+      "filename": "20261005195753_optimize_warehouse_waybill_lookup_paths.sql",
+      "blob": "874bb2dd4db2e4de55211d8260ea5e15cf9a3d5d"
+    },
+    {
+      "filename": "20261005195925_guard_terminal_parcel_status_coherence.sql",
+      "blob": "92fada13e0a5d37b0e87a0f3990911052a193b95"
+    },
+    {
+      "filename": "20261005201752_allow_accepted_township_default_in_wayplan_queue.sql",
+      "blob": "f15c8f674239181de3c8c66c3b6f3ddc35fadbec"
+    },
+    {
+      "filename": "20261005203711_fix_rider_delivery_rpc_signature_after_dispatch_scan.sql",
+      "blob": "ca0e98250b17c8a39fc7643a2b36be32e1e1bc27"
+    },
+    {
+      "filename": "20261007082151_rto_after_three_failed_attempts.sql",
+      "blob": "188188738988666c617d60d942a6cb9cff5eba15"
+    },
+    {
+      "filename": "20261007090836_merchant_settlement_live_v200.sql",
+      "blob": "898010105955ffed20017c5f856b9092d3883664"
+    },
+    {
+      "filename": "20261007091936_share_cs_history_across_operations.sql",
+      "blob": "bf4b1942ce2cf2504d4f5389ee3adfbbd0378305"
+    },
+    {
+      "filename": "20261007145706_merchant_settlement_receipt_upload.sql",
+      "blob": "4adc6bff80228f9c99985b6269b1a2937be3fe66"
+    },
+    {
+      "filename": "20261007150813_all_finance_receipt_upload.sql",
+      "blob": "66dd2fbc5b301e820a046f65f5061015754169a7"
+    },
+    {
+      "filename": "20261007153359_finance_october_posting_period.sql",
+      "blob": "6b3aec772d0d2f34e0901fc37d33cf07ca3be3c0"
+    },
+    {
+      "filename": "20261011233803_mapbox_monthly_budget_guard.sql",
+      "blob": "86fe156fbb636e39595b854fd2795cd5edf2bd4d"
+    },
+    {
+      "filename": "20261012173216_wayplan_revision_policy_v201.sql",
+      "blob": "2b97e9260305c9a34d4b678a35dde093f5ce8185"
+    },
+    {
+      "filename": "20261013005603_go_live_cutover_scope_v2.sql",
+      "blob": "cde2680204a539d249ebbe1f059a4038f489e009"
+    },
+    {
+      "filename": "20261014140043_classify_delivery_failure_reasons_direct_valid_invalid.sql",
+      "blob": "59d121d5784a44ac069bce2da2252e15c61705f0"
+    },
+    {
+      "filename": "20261014142333_valid_only_attempt_count_production_guard.sql",
+      "blob": "9c3341376c5fe932045c09dd0c7f0e1ca9c3e0c8"
+    },
+    {
+      "filename": "20261014143104_direct_rto_manager_review_queue_v1.sql",
+      "blob": "db363d21e369bc67bdf4247cc9f4fd9a326d4b44"
+    },
+    {
+      "filename": "20261014143138_direct_rto_manager_decision_gate_v1.sql",
+      "blob": "25fa64d560ee3e518b69e0351847f756c752cf80"
+    },
+    {
+      "filename": "20261014143212_direct_rto_operations_review_queue_api_v1.sql",
+      "blob": "27a4760de1712e9d8386d84b23472c5233436eb3"
+    },
+    {
+      "filename": "20261014194409_parcel_provider_override_audit_storage_foundation_v1.sql",
+      "blob": "041b13345e5ca078a350407f35572bd4294407f3"
+    },
+    {
+      "filename": "20261014194832_fix_dagon_myanmar_destination_aliases_v17.sql",
+      "blob": "8edae4e2c4637a7c04250aa53374631a890c29f4"
+    },
+    {
+      "filename": "20261014195253_effective_parcel_provider_read_only_preview_v1.sql",
+      "blob": "a7785784581452b43c5be117e0787e8d6b88c313"
+    },
+    {
+      "filename": "20261014195550_secure_provider_preview_role_checked_v2.sql",
+      "blob": "b81495a4e97da42c6d1545925ad0f3a3f1bbecfb"
+    },
+    {
+      "filename": "20261014195921_provider_change_review_request_guard_v1.sql",
+      "blob": "cdf32c1927f7bf464242a28cc4ceda3a6424a081"
+    },
+    {
+      "filename": "20261014200924_provider_manager_review_queue_v1.sql",
+      "blob": "d18a644ed5522d96f4c2efffa1496ac0c98b9cc0"
+    },
+    {
+      "filename": "20261014202001_provider_change_cross_module_guards_v2.sql",
+      "blob": "655018a288e44f4bc4aede2ade263a4949a86344"
+    },
+    {
+      "filename": "20261014224148_manager_provider_request_rejection_20261015.sql",
+      "blob": "e5961251bd11de1e7d469109400ae7b32e78ff74"
+    },
+    {
+      "filename": "20261014224221_provider_change_read_only_reconciliation_preflight_v1.sql",
+      "blob": "a65c951e654ed2378b590d5e5d02942479b9aebb"
+    },
+    {
+      "filename": "20261014230037_normalize_tariff_destination_in_provider_preflight.sql",
+      "blob": "cc51b95e0af5ddcb6e8ea7d48523379f229e4e19"
+    },
+    {
+      "filename": "20261014232651_restricted_atomic_provider_approval_v1.sql",
+      "blob": "f649f6e5833524678a4ee5337e47bd1cacae38dc"
+    },
+    {
+      "filename": "20261018063105_20261015190000_cod_advance_tnc_workforce_sync_v202.sql",
+      "blob": "81c55898c2500a60903e1bd92a5e4175af3f47e3"
+    },
+    {
+      "filename": "20261018063109_20261015191500_cod_advance_tnc_fee_propagation_v203.sql",
+      "blob": "6c62210053eccda52b5619b8ed5fc35ca5653526"
+    },
+    {
+      "filename": "20261018063113_20261015194500_pickup_commission_event_sync_v204.sql",
+      "blob": "50e72f1f0f6653bead193e013da7481ec313bbcd"
+    },
+    {
+      "filename": "20261018063312_20261015200500_preserve_synced_commission_events_v205.sql",
+      "blob": "27088bf18711ddfc9c69a5b2b3917d3bf7c25b6d"
+    },
+    {
+      "filename": "20261018063420_20261015203000_workforce_historical_rate_diagnostics_v206.sql",
+      "blob": "cd807b840a13a50f36e2aa60bd279b06c92b29af"
+    },
+    {
+      "filename": "20261018064020_20261018134000_void_orphan_commission_wallet_liabilities_v207.sql",
+      "blob": "9dbc33ff2725a4679a7974663824c8f772bbac5b"
+    },
+    {
+      "filename": "20261018065514_20261018170000_september_historical_pickup_commission_backfill_v208.sql",
+      "blob": "aa3d61cfce1a5220351063ad20f28b0581d4cb1a"
+    },
+    {
+      "filename": "20261018065614_20261018173000_historical_pickup_commission_sync_diagnostics_v209.sql",
+      "blob": "bb3374c976895fbf0f63f825984fa29378deae8c"
+    },
+    {
+      "filename": "20261018070532_20261018190000_workforce_finance_review_and_payout_guard_v210.sql",
+      "blob": "323f2ac5a35333a1be2640d51dc8365d20fbc85a"
+    },
+    {
+      "filename": "20261018070824_20261018191500_workforce_photo_review_approval_gate_v211.sql",
+      "blob": "3ce0786c04fe7000ec17764bd9958e70a341389e"
+    },
+    {
+      "filename": "20261018104622_unified_workforce_profile_authenticated_v1.sql",
+      "blob": "8fc2a282276b556241e8eeb098a107b2a43a21ad"
+    },
+    {
+      "filename": "20261018135050_post_payment_merchant_adjustment_request_v1.sql",
+      "blob": "16cbc19959232aae1164782610fc51b625cd6b14"
+    },
+    {
+      "filename": "20261018135359_post_payment_adjustment_review_v1.sql",
+      "blob": "5f9970a202a8b221a0f41fe765286598c54767ba"
+    },
+    {
+      "filename": "20261018135902_post_payment_adjustment_payment_v1.sql",
+      "blob": "225c4e93ed674354d14a4f43f281acb903ef25ed"
+    },
+    {
+      "filename": "20261019030548_rider_admin_profile_snapshot_v1.sql",
+      "blob": "010dcc1feb981895f68c0871d582c89c0aa7db3b"
+    },
+    {
+      "filename": "20261019041421_rider_pickup_count_discrepancy_request_v1.sql",
+      "blob": "9278806b5952d78682c91850cdbb692326a3a661"
+    },
+    {
+      "filename": "20261019042259_superadmin_pickup_count_approval_v1.sql",
+      "blob": "e09f3f8da359ba0ded9329aa87551d53e3d098e6"
+    },
+    {
+      "filename": "20261019145350_golive_oct2026_restricted_row_snapshots.sql",
+      "blob": "5a70b36d821ed7ee5c5672eca48d95a357c14912"
+    },
+    {
+      "filename": "20261019160940_workforce_photo_rejection_roundtrip.sql",
+      "blob": "0ce9de327b8cf85d21d5aaad7643574286a23e30"
+    },
+    {
+      "filename": "20261019171015_october_isolation_scope_and_state.sql",
+      "blob": "76cbc96f7544897baea169abef0e41a15e04d074"
+    },
+    {
+      "filename": "20261019171631_october_isolation_preservation_checks.sql",
+      "blob": "ed2f040c61a8fb97a38403866c75cee21a7a0bd0"
+    },
+    {
+      "filename": "20261019171650_october_isolation_activation_engine.sql",
+      "blob": "adb072d883d2a50352cc04b79c24fdabd00dd76f"
+    },
+    {
+      "filename": "20261019171658_october_isolation_rehearsal_and_status.sql",
+      "blob": "a553481e395d68e27a3cb867f25cb13c3ff89e25"
+    },
+    {
+      "filename": "20261019171802_october_isolation_guard_function.sql",
+      "blob": "4ecf98d6c2700f83164bde082d4cd1d2584f061c"
+    },
+    {
+      "filename": "20261019171843_october_isolation_guard_bindings.sql",
+      "blob": "233a69b5ac33cb03d65476c12c0a99e3f369ea70"
+    },
+    {
+      "filename": "20261020102950_reason_only_photo_skip.sql",
+      "blob": "43adced332f96c64fbb9b5c0219732233eb0b541"
+    },
+    {
+      "filename": "20261020103004_reason_only_photo_skip_downstream.sql",
+      "blob": "bcc1c9c34f79e170f0a436de63bf4ff2d1f49f30"
+    },
+    {
+      "filename": "20261020182912_rider_pickup_canonical_capture_sync.sql",
+      "blob": "48be3cf8f054b19f21c31b40b7f60faa5e46893d"
+    },
+    {
+      "filename": "20261022091717_explicit_highway_handoff_route.sql",
+      "blob": "f0376ea92551cb69ccf4d95ed9d1e8f866c6054a"
+    },
+    {
+      "filename": "20261022194038_prepublication_registration_management.sql",
+      "blob": "ee4e94e7c0fdd292e98c6f8f6f4c0136deca81e5"
+    },
+    {
+      "filename": "20261022194111_workforce_identity_safe_crud.sql",
+      "blob": "c151a5ff74d434c08c45f80ee47efc0b04a9237d"
+    },
+    {
+      "filename": "20261022194643_merchant_account_profile_preservation.sql",
+      "blob": "663f0fb65df92b17ed490a58ba8966578994cc6b"
+    },
+    {
+      "filename": "20261022195058_protect_registration_shipment_history.sql",
+      "blob": "9305c1968b906e57056f8d845cdb6ca7a259dd12"
+    },
+    {
+      "filename": "20261022215253_warehouse_reported_source_history_v211.sql",
+      "blob": "d411af6585814540addba97d329830ae4b456bf8"
+    },
+    {
+      "filename": "20261023005229_historical_finance_collection_review_v212.sql",
+      "blob": "a774a5c2d1ba996b614f3f4b3c6b14bcb27e40b2"
+    },
+    {
+      "filename": "20261023012548_finance_cod_review_actions_v213.sql",
+      "blob": "769a58ac340f3b162df006fcf5b8b569780fd4a4"
+    },
+    {
+      "filename": "20261023014628_finance_named_payment_types_v214.sql",
+      "blob": "ebadce5f951742bf12e09514ed47b48310712c2f"
+    },
+    {
+      "filename": "20261023021448_split_collection_payments_v215.sql",
+      "blob": "75994ed9a0c6d88c547f8828d2749c87f6724ac5"
+    },
+    {
+      "filename": "20261023043151_registration_save_canonical_allocator.sql",
+      "blob": "ee1a3ddef56fc61916df8183e8e22ea4215388f9"
+    },
+    {
+      "filename": "20261023043316_registration_save_allocated_source.sql",
+      "blob": "10362a8f9f9ddadf9a8865bc056a4fbc2808b7b1"
+    },
+    {
+      "filename": "20261023043905_registration_save_preserve_canonical_location.sql",
+      "blob": "695bc5d4f9025aaf8c0f489d6b4b4662e4b77eb8"
+    },
+    {
+      "filename": "20261023043914_registration_save_allocator_replay_verification.sql",
+      "blob": "695bc5d4f9025aaf8c0f489d6b4b4662e4b77eb8"
+    },
+    {
+      "filename": "20261023052437_image_tariff_weight_bands.sql",
+      "blob": "76171838d58553346842d91dc541a07dee3eb5e0"
+    },
+    {
+      "filename": "20261023071541_workforce_assignment_roster_sync.sql",
+      "blob": "e7108d3feec4fc06998e1b3e13ada925037cdf09"
+    },
+    {
+      "filename": "20261024084125_oct2026_dispatch_staff_review_rpc_v1.sql",
+      "blob": "f1def4e3f7a9e81868f30280fbca64ec32120cb1"
+    },
+    {
+      "filename": "20261024092131_oct2026_ground_recon_staff_role_read_policy_v1.sql",
+      "blob": "645f501e3fc28b22dcb794a724967d4ab02a47ce"
+    },
+    {
+      "filename": "20261024092858_oct2026_hybrid_testing_owner_attested_assumption_register_v1.sql",
+      "blob": "79c0067660a542e486f56d2cb692c0b0f55c0c51"
+    },
+    {
+      "filename": "20261024092930_oct2026_populate_owner_hybrid_attestation_v1.sql",
+      "blob": "95bec6e325ef9c93de4862bdbeefa17d8beeed5d"
+    },
+    {
+      "filename": "20261024110815_oct24_owner_11_delivered_ground_confirmation_v1.sql",
+      "blob": "363cf2bb58385cfef280d98aa3b7858afb0e70e5"
+    },
+    {
+      "filename": "20261024140536_oct2026_skf_four_pending_owner_ground_attestation_v1.sql",
+      "blob": "8da960f8089c21b3ab7380041a12c3a46d5deafe"
+    },
+    {
+      "filename": "20261024145702_oct2026_skf_pending_ops_role_read_v1.sql",
+      "blob": "bb3874dabce8ff69aae2ee1d2dc60ce579e1e5c4"
+    },
+    {
+      "filename": "20261024224727_guard_reconciliation_review_settlement_v1.sql",
+      "blob": "d399997e353a682dbdacc4a68ea7ae2b65aa246b"
+    },
+    {
+      "filename": "20261024225042_guard_finance_v48_reconciliation_v1.sql",
+      "blob": "0871e573dc4553b1f068cf63bb5b7097e06c1247"
+    },
+    {
+      "filename": "20261024225144_guard_finance_batch_reconciliation_v1.sql",
+      "blob": "380723da2626610d7bf843ecae8402a10685b690"
+    },
+    {
+      "filename": "20261024225257_guard_independent_financial_settlements_reconciliation_v1.sql",
+      "blob": "9a95f7170b35deeeb177b621d18b787fc2c40ea5"
+    },
+    {
+      "filename": "20261024230435_guard_batch_payment_reconciliation_v1.sql",
+      "blob": "d8cac7c39761ac53af22c63df5fa733c766587b7"
+    },
+    {
+      "filename": "20261029125049_mandalay_branch_controls.sql",
+      "blob": "3e383edbec6aadbbd8427d66612b41e40b6e7127"
+    },
+    {
+      "filename": "20261029183836_mandalay_yangon_weight_policy_sync.sql",
+      "blob": "adb6a030ac7b5d2897edadaa93548d05c9027bfb"
+    },
+    {
+      "filename": "20261029191139_mandalay_explicit_area_rate_selection.sql",
+      "blob": "5ae5b3e68b7db243d2358ae8cc6456c6388fef94"
+    },
+    {
+      "filename": "20261029193220_hq_daily_all_branch_finance_oversight.sql",
+      "blob": "d358644ed157c731fe4b8dd3cf866773a38a64e9"
+    },
+    {
+      "filename": "20261029200306_branch_waybill_workforce_controls.sql",
+      "blob": "faf65887ad3624fb63a3772e7fe89e45174289f4"
+    },
+    {
+      "filename": "20261029204556_branch_department_read_models.sql",
+      "blob": "bc97c4ed12177755fa7f293b6c8c57437d828ad1"
+    },
+    {
+      "filename": "20261029204608_branch_department_actions.sql",
+      "blob": "b01d446dae47bf0665d8943fdef20e14902a611c"
+    },
+    {
+      "filename": "20261029205319_branch_department_row_access.sql",
+      "blob": "cecfd9feaada2e4cf0650d0e24ee57baca7c3a80"
+    },
+    {
+      "filename": "20261029205340_branch_department_legacy_api_guard.sql",
+      "blob": "9d11215742570c7ec68aca7d6fe2de589ef33eed"
+    },
+    {
+      "filename": "20261029205410_branch_department_hr_vault_and_hq_search.sql",
+      "blob": "bdac1912e4169c602cb410350ef805ae76f09695"
+    },
+    {
+      "filename": "20261029213537_branch_warehouse_custody_helpers.sql",
+      "blob": "234624aeda9d40cbe4cc8450c1199803e4b13f91"
+    },
+    {
+      "filename": "20261029213548_branch_warehouse_scoped_reports.sql",
+      "blob": "71925c3ab8d5b19ade9059e87143a17b49e163a3"
+    },
+    {
+      "filename": "20261029213614_branch_warehouse_operational_access.sql",
+      "blob": "7ca165a85d5e4549c12ef6531a751abd9aee4e2e"
+    },
+    {
+      "filename": "20261029214027_branch_warehouse_rto_current_outcome.sql",
+      "blob": "cba84eaeb3d8af5516e3247eec66ae65e5ad1262"
+    },
+    {
+      "filename": "20261031080729_november_recoverable_isolation.sql",
+      "blob": "c0467ae9d58951f6b9c692a09263b6d79718ecd6"
+    },
+    {
+      "filename": "20261031081216_november_cutover_rollback_rehearsal.sql",
+      "blob": "93110e1686cd807a930eacd638ddda8f1d3e83a3"
+    },
+    {
+      "filename": "20261031081401_fix_cutover_rehearsal_variable.sql",
+      "blob": "2d243b9ddfa578a3fa18d919ad5f75972484c28b"
+    },
+    {
+      "filename": "20261031081631_november_retired_awb_guard.sql",
+      "blob": "f5c5a8c07ffc788f169572811d84bee02a32716c"
+    },
+    {
+      "filename": "20261031082046_november_retired_business_aliases.sql",
+      "blob": "d8807472b15fb0d4ee6fcf688c9b7d38abab39e4"
+    },
+    {
+      "filename": "20261031091649_october_preparation_window.sql",
+      "blob": "d1f95fce41b6135dc599fd67c289b3aed01a8d25"
+    },
+    {
+      "filename": "20261031095042_cs_pickup_and_private_source_isolation.sql",
+      "blob": "23979a4c5175bd3a8006eeae2e7ad9ae9cc4991e"
+    },
+    {
+      "filename": "20261031101019_registration_request_preparation_completion.sql",
+      "blob": "1e3eeee5a12f3e4af6383d4b569731de43876dda"
+    },
+    {
+      "filename": "20261031111537_canonical_pickup_merchant_options.sql",
+      "blob": "e725c1ce42cef2a26bd41fa2772c94c001c90541"
+    },
+    {
+      "filename": "20261031111904_canonical_customer_service_merchant_visibility.sql",
+      "blob": "7ed640c826e201e64527f0b25b3b2f5f59eebeef"
+    },
+    {
+      "filename": "20261102130947_role_dashboard_authoritative_delivery_counts_20261102.sql",
+      "blob": "97060637f1144b929ca36233d81b8d9f23fad9bc"
+    },
+    {
+      "filename": "20261102140145_honor_accounting_post_authority_grant_20261102.sql",
+      "blob": "7e369807504ebcf13594656c2589cb7d60d78bce"
+    },
+    {
+      "filename": "20261102195403_delivery_daily_global_four_digit_allocator_20261103.sql",
+      "blob": "2073ea81f6415187a9bb5af24a3428cfd80f82f4"
+    },
+    {
+      "filename": "20261102200656_bulk_register_shared_four_digit_delivery_allocator_20261103.sql",
+      "blob": "5412e25786eec0a5276c2584382993efb40f1481"
+    },
+    {
+      "filename": "20261103122418_field_assigned_delivery_locations_scoped_v1_20261103.sql",
+      "blob": "012f353857c5cd319d26c7886524d0dba73c6426"
+    },
+    {
+      "filename": "20261103141150_field_optin_live_position_scoped_20261103.sql",
+      "blob": "c4a0bfc983e22758f49ca5554b3b20390b711400"
+    },
+    {
+      "filename": "20261103173657_enable_revocable_data_entry_tariff_management.sql",
+      "blob": "a4ee3ab1720ad47d178054b7a4f699d669fe85d7"
+    },
+    {
+      "filename": "20261103174626_tariff_v13_authorized_read_rpc_v2.sql",
+      "blob": "48d7cc50acbeb915a263c657c6b56f504c3bbfcd"
+    },
+    {
+      "filename": "20261103182222_secure_branch_scoped_live_fleet_reader_v1.sql",
+      "blob": "52365b153fa00c87c93c56ca83061cca15e9108a"
+    },
+    {
+      "filename": "20261103182309_align_live_fleet_reader_operational_role_codes.sql",
+      "blob": "731fbb17388c7a0f87f2bd9fe1cb43c2fcb6c836"
+    },
+    {
+      "filename": "20261103184253_corporate_contract_tariffs_and_reviewable_way_snapshots_v1.sql",
+      "blob": "577d4dfeeda9a1dbdbed63c6bcddd967f110bb56"
+    },
+    {
+      "filename": "20261103184727_corporate_finance_review_action_no_auto_post_v1.sql",
+      "blob": "3816b3d8ceacd505030e01c13f229902f58c1f93"
+    },
+    {
+      "filename": "20261103184837_corporate_finance_parcel_and_thirdparty_comparison_v1.sql",
+      "blob": "276a917d12b878da9ad0bdf817e6b434b326972e"
+    },
+    {
+      "filename": "20261103184942_corporate_finance_review_immutable_history_v1.sql",
+      "blob": "e367a5ec4998b67986e723f1f8df93b81bc34176"
+    },
+    {
+      "filename": "20261103191345_rider_delivery_stop_scoped_status_v217.sql",
+      "blob": "f83bf24249e14dd20a5a6270178a6a379dd7f5e3"
+    },
+    {
+      "filename": "20261103192215_authorized_audited_operational_tariff_create_v1.sql",
+      "blob": "1482a22159371bee86947454c1dee8a6b77514bf"
+    },
+    {
+      "filename": "20261103192448_fix_generated_township_key_on_tariff_creation.sql",
+      "blob": "e471237db1cb78c556485cab550cd1fa6eec6fdd"
+    },
+    {
+      "filename": "20261103193402_avoid_rebuilding_prepared_route_on_each_rider_start_v218.sql",
+      "blob": "a8a0f68134fc7ac5b1a9354a342bb8e239910d95"
+    },
+    {
+      "filename": "20261103193426_start_delivery_honors_authoritative_stop_result_v218.sql",
+      "blob": "c0ff91462f3a4cfd6219f328459cf0c32b8295f9"
+    },
+    {
+      "filename": "20261103194059_reuse_prepared_route_for_customer_arrival_v219.sql",
+      "blob": "4e4b59e1561aea13cedc8a4178743a289cdbef1c"
+    },
+    {
+      "filename": "20261103200047_finance_weight_recalculate_cod_policy_and_audit_v2.sql",
+      "blob": "5e0358402beda02f24c0ffc1f3e8c466ffdd1845"
+    },
+    {
+      "filename": "20261103201743_finance_weight_preview_lock_if_actual_cash_recorded_v2.sql",
+      "blob": "09776787788a559891544fa06292b0987414dc96"
+    },
+    {
+      "filename": "20261103203603_royal_current_thirdparty_cs_queue_20261104.sql",
+      "blob": "68b010d7ccaf43f7634e681d88b46ab1a932463a"
+    },
+    {
+      "filename": "20261103203741_canonical_tariff_explicit_publish_to_calculation_v1.sql",
+      "blob": "b46c1bf572a7a6a5031b751237577d222f347c95"
+    },
+    {
+      "filename": "20261103205504_fix_progressive_standard_weight_bands_20261104.sql",
+      "blob": "bcf3a43d5c2ffb5a21b7437a08ca1fe75a844737"
+    },
+    {
+      "filename": "20261103221411_rider_failed_way_authoritative_status_guard_v218_revised.sql",
+      "blob": "eeaecae2c0813281e078d46d19badcdd0990be4b"
+    },
+    {
+      "filename": "20261103223139_royal_catalog_finance_sync_guard_20261104.sql",
+      "blob": "9f0a722eeb76527646b0cefe3012acca778ec139"
+    },
+    {
+      "filename": "20261103224412_data_entry_v21_include_weight_surcharge_fallback_20261104.sql",
+      "blob": "96b9ea5d867fae932d900beb7c88c7f70aace5c0"
+    },
+    {
+      "filename": "20261103225111_waybill_readiness_allocated_d_way_ids_20261104.sql",
+      "blob": "a1fe07c3fef766ac67df4db662e5ada91419e6ea"
+    },
+    {
+      "filename": "20261104085645_field_team_assigned_wayplan_readiness_scoped_v1.sql",
+      "blob": "2e9b9f5e3eb87a82714078e59e9d1f69017af23c"
+    },
+    {
+      "filename": "20261104090646_field_assigned_wayplan_readiness_without_dispatch_bypass_v1.sql",
+      "blob": "c7f0d5d17a4ca8f76db9d0f5f3c10d8c42ab31ec"
+    },
+    {
+      "filename": "20261104202701_warehouse_dispatch_replan_scan_queue_reconciliation_v212.sql",
+      "blob": "7d6c32e8bb8ba26deaecb843bdda80d6a19d9243"
+    },
+    {
+      "filename": "20261105035642_dispatch_wayplan_allow_four_digit_canonical_suffix_20261105.sql",
+      "blob": "e180c119dfadd4b8ffbda90d2e252209c7ed414c"
+    },
+    {
+      "filename": "20261105150924_finance_cod_remove_duplicate_wallet_refresh_v193.sql",
+      "blob": "129f008b662289ed13d43a3de55369c2b91bd970"
+    },
+    {
+      "filename": "20261105154233_dashboard_pickup_metrics_accuracy_20261105.sql",
+      "blob": "2e3c00d4d3f50ccf86de78e4b23bb1b49f9c3827"
+    },
+    {
+      "filename": "20261105155322_finance_cod_remittance_role_guard_v48.sql",
+      "blob": "915ca844b197b3c51b350eb81fa91a96b698f063"
+    },
+    {
+      "filename": "20261105155337_finance_cod_settlement_role_guard_v48.sql",
+      "blob": "626dc886edf30230c793477b1a103cdccd23aaaf"
+    },
+    {
+      "filename": "20261105193528_finance_cod_already_settled_guard_v214.sql",
+      "blob": "f15e901bc6c4605666a6c601a3cb674530143c16"
+    },
+    {
+      "filename": "20261106103355_finance_live_dashboard_include_today_deliveries.sql",
+      "blob": "c450feb8a70311acbd899ca217d456eaed9bd63d"
+    },
+    {
+      "filename": "20261106121839_fix_finance_settlement_pending_eligible_kpi_20261106.sql",
+      "blob": "c2e156e0adc2ce9838b95cb612b21ff491a1f18e"
+    },
+    {
+      "filename": "20261106121922_fix_finance_settlement_merchant_pending_payable_kpi_20261106.sql",
+      "blob": "2ee7900f956c55cb1c4b4be3dd242cd07f2dd5c1"
+    },
+    {
+      "filename": "20261106122057_finance_cod_case_insensitive_waybill_lookup_index_20261106.sql",
+      "blob": "371d0542e5fafd755a18d87548bc6020ba63b42d"
+    },
+    {
+      "filename": "20261106122343_finance_daily_delivery_completion_date_filter_20261106.sql",
+      "blob": "b43824352f9f8564fc8496edb78f07ca0338518d"
+    },
+    {
+      "filename": "20261106122629_finance_daily_case_insensitive_parcel_way_lookup_20261106.sql",
+      "blob": "bd881a6553c1c3c1f317278fecc17500aec44f63"
+    },
+    {
+      "filename": "20261106124912_finance_portal_center_readonly_workforce_summary_20261106.sql",
+      "blob": "f2e5e0160eb5180aa51679038a701b629bf0952c"
+    },
+    {
+      "filename": "20261106191447_rider_delivery_finance_outbox_v1_20261107.sql",
+      "blob": "a3b7aeaaffa6e6929f740f9ea3a0d66275c63423"
+    },
+    {
+      "filename": "20261106195850_delivery_finance_outbox_yangon_business_date_v2.sql",
+      "blob": "b73e52373c15af6cfad670d3a80fd83fe37f573e"
+    },
+    {
+      "filename": "20261107180752_unified_field_failure_reason_catalog_v214.sql",
+      "blob": "9c950ab10601031989de2c6849fbd2f568c2b58c"
+    },
+    {
+      "filename": "20261110235649_finance_cod_scoped_downstream_wallet_timeout_v214_20261111.sql",
+      "blob": "568e507622b031fbc4b4c93a4602c4b7a81b5572"
+    },
+    {
+      "filename": "20261111053420_mandalay_branch_team_directory_and_account_requests_v1.sql",
+      "blob": "bb743cd0f8ef9f0a9a9540a6af80f3d4eb651d29"
+    },
+    {
+      "filename": "20261111080818_mandalay_data_entry_branch_scoped_v1.sql",
+      "blob": "c223d0cba6edc74a31a5927c56b630a7c4bd6dba"
+    },
+    {
+      "filename": "20261111080917_mandalay_data_entry_v2_branch_manager_scoped_access_20261111.sql",
+      "blob": "83017b04df27250c40118fb540b7241333468844"
+    },
+    {
+      "filename": "20261122035000_dashboard_dual_settlement_reconciliation.sql",
+      "blob": "c74c508d1db0c6bf946099ea427a0a8a4c4fc755"
+    },
+    {
+      "filename": "20261122120000_warehouse_custody_monitor_v1.sql",
+      "blob": "3c8ece0979457ae4f3b6f77e815faaac77353ea5"
+    },
+    {
+      "filename": "20261125192000_provider_transfer_confirmed_routing.sql",
+      "blob": "67f7d7f90202e69ea4f14368df50e4b9b58fb30c"
+    },
+    {
+      "filename": "20261127224605_merchant_portal_britium_workflow.sql",
+      "blob": "b9152aca6f6384a52c4976dad9dc226552206591"
+    },
+    {
+      "filename": "20261130021500_cs_waybill_queue.sql",
+      "blob": "f924620b8933650633dd4676c0d28693f4d031d7"
+    },
+    {
+      "filename": "20261130034500_cs_parcel_activity_history.sql",
+      "blob": "78dc7712210c7a700627d5f0cce476c51121e2e7"
+    },
+    {
+      "filename": "20261130100300_cs_rto_rescheduled_return.sql",
+      "blob": "86a827742545ef7ed19b380cb259cde9e8f18908"
+    },
+    {
+      "filename": "20261130101500_warehouse_rescheduled_repeat_return.sql",
+      "blob": "940775ff8fe3784edb6e20b82b10f35dd68330f0"
+    },
+    {
+      "filename": "20261130103500_dispatch_command_parcel_status.sql",
+      "blob": "8eaa346263ea45711ed3026e8d46d909966ea938"
+    },
+    {
+      "filename": "20261130122830_merchant_portal_reporting.sql",
+      "blob": "853a90fdd5ed55f9de16275f6267b1999492957c"
+    },
+    {
+      "filename": "20261130124903_merchant_finance_inbox.sql",
+      "blob": "056f99b25f8794960b28691bd6963db786437db4"
+    },
+    {
+      "filename": "20261130131000_cs_redelivery_after_return.sql",
+      "blob": "bf9bc9ef00572757bae36f98b98040a5ebe77d4f"
+    },
+    {
+      "filename": "20261201021500_complete_delivered_reschedules.sql",
+      "blob": "04c660d7b8cb6da615a1b74e1994267ac420081b"
+    },
+    {
+      "filename": "20261201033000_parcel_photo_gallery.sql",
+      "blob": "e5ddff777d459e99974b0dafada84b6da9a3bed4"
+    },
+    {
+      "filename": "20261201040000_merchant_parcel_photos.sql",
+      "blob": "79b80ba08e19546ca2cd62de903db8c38b430e00"
+    },
+    {
+      "filename": "20261201043000_parcel_photo_merchant_master.sql",
+      "blob": "a641f7c3f8a13db609618dc09618743f8556a769"
+    },
+    {
+      "filename": "20261201050000_merchant_finance_multi_parcel_messages.sql",
+      "blob": "4f7a0ad1b4ddd0513343951b60b7f6b5c1f9b051"
+    },
+    {
+      "filename": "20261201053000_finance_branch_parcel_photos.sql",
+      "blob": "8679ab138d9cee8dc8830a8a4ad528d314f9423e"
+    },
+    {
+      "filename": "20261201140000_merchant_payment_transfers.sql",
+      "blob": "f43b64834c084cc25ded46b95e9f4613945e5c93"
+    },
+    {
+      "filename": "20261205011705_data_entry_optional_handoff.sql",
+      "blob": "bb49e9ee454929a151f0b1c83bcbeb3f9ffd4a83"
+    },
+    {
+      "filename": "20261205011948_royal_tariff_town_identity_and_kamamaung_rate.sql",
+      "blob": "6ca6c24d995add2752d12d9b5032bef05d5cbbc3"
+    },
+    {
+      "filename": "20261205015523_guard_delivered_wayplan_membership_and_reconcile_ttt0045.sql",
+      "blob": "167ac2f24558371d9c86437a6a603568fcc9fbcd"
+    },
+    {
+      "filename": "20261222121807_awt_registration_finance_tariff_routing_20261222.sql",
+      "blob": "39f17a9980449f7b1a71af78e7057335391b75af"
+    },
+    {
+      "filename": "20261223144454_historical_master_source_reference_only.sql",
+      "blob": "55b8696d007555a25b0833756fe398ea53fe659f"
+    },
+    {
+      "filename": "20261223150445_dashboard_cod_warehouse_evidence_reconciliation_readonly.sql",
+      "blob": "a4e9ad5575dcd02a884dd1c16fbfdaf7f6b7c8bc"
+    }
+  ],
+  "knownDrift": {
+    "rootMissingApplied": [
+      "20261115191114",
+      "20261116064100",
+      "20261116154736",
+      "20261120131428",
+      "20261121211816",
+      "20261122011306",
+      "20261122012138",
+      "20261122013758",
+      "20261122182209",
+      "20261122191347",
+      "20261122193854",
+      "20261122204039",
+      "20261124215229",
+      "20261124215954",
+      "20261125141333",
+      "20261125142822",
+      "20261125143347",
+      "20261125143649",
+      "20261125175500",
+      "20261125181537",
+      "20261125182101",
+      "20261125183117",
+      "20261125184839",
+      "20261125184851",
+      "20261126170044",
+      "20261126170406",
+      "20261126203015",
+      "20261126212528",
+      "20261126212535",
+      "20261126230512",
+      "20261126230520",
+      "20261127031013",
+      "20261127134848",
+      "20261127223040",
+      "20261127224605",
+      "20261128103925",
+      "20261128141940",
+      "20261128144736",
+      "20261128172715",
+      "20261128173139",
+      "20261128200922",
+      "20261129200041",
+      "20261130082308",
+      "20261130093901",
+      "20261130095912",
+      "20261130120734",
+      "20261130122830",
+      "20261130124903",
+      "20261130130831",
+      "20261130194922",
+      "20261130202104",
+      "20261130202910",
+      "20261130203727",
+      "20261130212602",
+      "20261201050000",
+      "20261201124608",
+      "20261201132901",
+      "20261205011705",
+      "20261205011948",
+      "20261205015523",
+      "20261205024139",
+      "20261205025909",
+      "20261205032810",
+      "20261205032950",
+      "20261205033056",
+      "20261205034213",
+      "20261205042659",
+      "20261205045816",
+      "20261205131722",
+      "20261208150812",
+      "20261208151850",
+      "20261209063803",
+      "20261209223635",
+      "20261210205226",
+      "20261210205821",
+      "20261211072230",
+      "20261212114801",
+      "20261212115050",
+      "20261212125355",
+      "20261212141605",
+      "20261212151838",
+      "20261212165321",
+      "20261212185048",
+      "20261212185359",
+      "20261212185644",
+      "20261212223230",
+      "20261213095415",
+      "20261215105435",
+      "20261215110154",
+      "20261215110430",
+      "20261215111708",
+      "20261215111928",
+      "20261215180306",
+      "20261215180341",
+      "20261215181943",
+      "20261215183643",
+      "20261215185417",
+      "20261215201835",
+      "20261215233323",
+      "20261215234943",
+      "20261216040216",
+      "20261216053812",
+      "20261216065549",
+      "20261216144401",
+      "20261216145756",
+      "20261216150411",
+      "20261216151344",
+      "20261216151922",
+      "20261216152130",
+      "20261216152659",
+      "20261216162414",
+      "20261216163931",
+      "20261216175844",
+      "20261216184013",
+      "20261216185705",
+      "20261216191848",
+      "20261216192309",
+      "20261216192429",
+      "20261216192444",
+      "20261216215346",
+      "20261216215558",
+      "20261216220456",
+      "20261216224832",
+      "20261216231344",
+      "20261217005318",
+      "20261217012028",
+      "20261217082016",
+      "20261217084652",
+      "20261217091907",
+      "20261217094740",
+      "20261217133620",
+      "20261217135549",
+      "20261217180752",
+      "20261217182413",
+      "20261217182421",
+      "20261217182719",
+      "20261217184138",
+      "20261217184724",
+      "20261217184806",
+      "20261217185147",
+      "20261217185810",
+      "20261217191650",
+      "20261217191710",
+      "20261217193609",
+      "20261217203510",
+      "20261220100045",
+      "20261223140109",
+      "20261223150445",
+      "20261223152631",
+      "20261223153224"
+    ],
+    "rootUnapplied": [],
+    "nestedMissingApplied": [
+      "20261114205835",
+      "20261115191114",
+      "20261116064100",
+      "20261116154736",
+      "20261120131428",
+      "20261121211816",
+      "20261122011306",
+      "20261122012138",
+      "20261122013758",
+      "20261122182209",
+      "20261122191347",
+      "20261122193854",
+      "20261122204039",
+      "20261124204452",
+      "20261124205317",
+      "20261124213201",
+      "20261124215229",
+      "20261124215954",
+      "20261125141333",
+      "20261125142822",
+      "20261125143347",
+      "20261125143649",
+      "20261125175500",
+      "20261125181537",
+      "20261125182101",
+      "20261125183117",
+      "20261125184839",
+      "20261125184851",
+      "20261126170044",
+      "20261126170406",
+      "20261126203015",
+      "20261126212528",
+      "20261126212535",
+      "20261126230512",
+      "20261126230520",
+      "20261127031013",
+      "20261127134848",
+      "20261127223040",
+      "20261128103925",
+      "20261128141940",
+      "20261128144736",
+      "20261128172715",
+      "20261128173139",
+      "20261128200922",
+      "20261129200041",
+      "20261130082308",
+      "20261130093901",
+      "20261130095912",
+      "20261130120734",
+      "20261130130831",
+      "20261130194922",
+      "20261130202104",
+      "20261130202910",
+      "20261130203727",
+      "20261130212602",
+      "20261201124608",
+      "20261201132901",
+      "20261205024139",
+      "20261205025909",
+      "20261205032810",
+      "20261205032950",
+      "20261205033056",
+      "20261205034213",
+      "20261205042659",
+      "20261205045816",
+      "20261205131722",
+      "20261208150812",
+      "20261208151850",
+      "20261209063803",
+      "20261209223635",
+      "20261210205226",
+      "20261210205821",
+      "20261211072230",
+      "20261212114801",
+      "20261212115050",
+      "20261212125355",
+      "20261212141605",
+      "20261212151838",
+      "20261212165321",
+      "20261212185048",
+      "20261212185359",
+      "20261212185644",
+      "20261212223230",
+      "20261213095415",
+      "20261215105435",
+      "20261215110154",
+      "20261215110430",
+      "20261215111708",
+      "20261215111928",
+      "20261215180306",
+      "20261215180341",
+      "20261215181943",
+      "20261215183643",
+      "20261215185417",
+      "20261215201835",
+      "20261215233323",
+      "20261215234943",
+      "20261216040216",
+      "20261216053812",
+      "20261216065549",
+      "20261216144401",
+      "20261216145756",
+      "20261216150411",
+      "20261216151344",
+      "20261216151922",
+      "20261216152130",
+      "20261216152659",
+      "20261216162414",
+      "20261216163931",
+      "20261216175844",
+      "20261216184013",
+      "20261216185705",
+      "20261216191848",
+      "20261216192309",
+      "20261216192429",
+      "20261216192444",
+      "20261216215346",
+      "20261216215558",
+      "20261216220456",
+      "20261216224832",
+      "20261216231344",
+      "20261217005318",
+      "20261217012028",
+      "20261217082016",
+      "20261217084652",
+      "20261217091907",
+      "20261217094740",
+      "20261217133620",
+      "20261217135549",
+      "20261217180752",
+      "20261217182413",
+      "20261217182421",
+      "20261217182719",
+      "20261217184138",
+      "20261217184724",
+      "20261217184806",
+      "20261217185147",
+      "20261217185810",
+      "20261217191650",
+      "20261217191710",
+      "20261217193609",
+      "20261217203510",
+      "20261220100045",
+      "20261220134932",
+      "20261220145203",
+      "20261223140109",
+      "20261223141937",
+      "20261223144112",
+      "20261223152631",
+      "20261223153224"
+    ],
+    "nestedUnapplied": [
+      "20261122035000",
+      "20261122120000",
+      "20261125192000",
+      "20261130021500",
+      "20261130034500",
+      "20261130100300",
+      "20261130101500",
+      "20261130103500",
+      "20261130131000",
+      "20261201021500",
+      "20261201033000",
+      "20261201040000",
+      "20261201043000",
+      "20261201053000",
+      "20261201140000"
+    ],
+    "crossDirectoryContentConflicts": [
+      "20260410000000",
+      "20260410000001",
+      "20260410000002",
+      "20260410000003",
+      "20260410000004",
+      "20260410000005",
+      "20260410000100",
+      "20260412000000",
+      "20260412000001",
+      "20260413010000",
+      "20260413013000",
+      "20260413170000",
+      "20260417000001",
+      "20260417000002",
+      "20260417000004",
+      "20260417000005",
+      "20260418235900",
+      "20260419010000",
+      "20260419010100",
+      "20260419010200",
+      "20260419062900",
+      "20260419063000",
+      "20260421194912",
+      "20260422040000",
+      "20260721093501",
+      "20260722153000",
+      "20260722154500",
+      "20260722160000",
+      "20260722163000",
+      "20260722164500",
+      "20260722170000",
+      "20260722171500",
+      "20260723100000",
+      "20260911084038",
+      "20260926025656",
+      "20261005194524",
+      "20261005195753",
+      "20261005195925",
+      "20261005201752",
+      "20261005203711",
+      "20261007090836",
+      "20261007091936",
+      "20261007150813",
+      "20261019160940"
+    ]
+  }
+}
