@@ -38,9 +38,20 @@ export function inputType(spec:SheetSpec,address:string):"number"|"date"|"text" 
  const col=address.replace(/\d+$/,"");
  return spec.numeric?.split(" ").includes(col)?"number":spec.dates?.split(" ").includes(col)?"date":"text";
 }
+const choices:Record<string,Record<string,string[]>>={
+ "Submission tracker":{L:["Recommend approval","Return for correction","Escalate / hold"],M:["Approved","Returned","Held"]},
+ "Provider receipts":{I:["Delivered","RTO","Cancelled","Pending"]},
+ "Prepaid fee claims":{F:["All paid","RTO","Other - hold"]},
+ "Evidence index":{L:["Verified","Hold","Incomplete","Not applicable"]},
+ "မေးခွန်းနှင့်အဖြေ":{K:["မဖြေကြားရသေး","စိစစ်ဆဲ","တင်ပြပြီး","မသက်ဆိုင်"],M:["မစစ်ရသေး","ပြန်လည်ပြင်ဆင်ရန်","အတည်ပြုပြီး"]},
+ "အထောက်အထား":{D:["ဘဏ်ရှင်းတမ်း","ငွေသားစာရင်း","Voucher","ကုန်သည်စာရင်း","Way / POD","လစာစာရင်း","System / GL","KBZPay","အခြား"],L:["မစစ်ရသေး","ထပ်မံလိုအပ်","အတည်ပြုပြီး"]},
+};
+export const inputOptions=(spec:SheetSpec,address:string):string[]|undefined=>choices[spec.name]?.[address.replace(/\d+$/,"")];
 export function convertInput(spec:SheetSpec,address:string,raw:string):Value {
  if(!editable(spec,address))throw Error("Source and formula cells cannot be edited.");
  if(raw.trim()==="")return null;
+ const options=inputOptions(spec,address);
+ if(options&&!options.includes(raw))throw Error("Select one of the predefined workbook values.");
  const kind=inputType(spec,address);
  if(kind==="number"){
   if(!/^-?\d+(\.\d{1,2})?$/.test(raw.trim())||!Number.isFinite(Number(raw))||Math.abs(Number(raw))>=1e14)throw Error("Enter a valid MMK number (up to two decimal places), or leave blank.");
@@ -60,6 +71,7 @@ export function validatePatch(kind:Kind,patch:unknown):asserts patch is Patch {
   const spec=specs[kind].find(s=>s.name===sheet);
   if(!spec||!cells||typeof cells!=="object"||Array.isArray(cells))throw Error("Invalid worksheet draft.");
   for(const [addr,value] of Object.entries(cells)){
+   if(inputOptions(spec,addr)&&value!==null&&!inputOptions(spec,addr)!.includes(String(value)))throw Error("Invalid predefined selection "+sheet+"!"+addr);
    if(!editable(spec,addr)||!(value===null||typeof value==="string"&&value.length<=4000||typeof value==="number"&&Number.isFinite(value)&&Math.abs(value)<1e14||typeof value==="boolean"))throw Error("Invalid or protected cell "+sheet+"!"+addr);
   }
  }

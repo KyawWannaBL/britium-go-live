@@ -10,13 +10,14 @@ const base=resolve(root,'src/components/finance');
 const read=n=>readFileSync(resolve(base,n),'utf8');
 const modelSource=read('financeAssignmentModel.ts');
 const modelUrl='data:text/javascript;base64,'+Buffer.from(ts.transpileModule(modelSource,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText).toString('base64');
-const {specs,editable,convertInput,validatePatch,uniqueWayIndex}=await import(modelUrl);
+const {specs,editable,convertInput,inputOptions,validatePatch,uniqueWayIndex}=await import(modelUrl);
 assert.equal(specs.reports.length,17);assert.equal(specs.questions.length,4);
 assert.equal(specs.questions[1].end-specs.questions[1].start+1,104);
 const daily=specs.reports.find(s=>s.name==='Daily cash and bank');
 assert.equal(editable(daily,'E8'),true);assert.equal(editable(daily,'O8'),false);assert.equal(editable(daily,'E155'),false);
 assert.equal(convertInput(daily,'E8','0'),0);assert.equal(convertInput(daily,'E8',''),null);assert.throws(()=>convertInput(daily,'E8','pending'));
 assert.throws(()=>validatePatch('reports',{'November registered Ways':{B8:'changed'}}));assert.throws(()=>validatePatch('reports',{'Daily cash and bank':{O8:12}}));
+assert.deepEqual(inputOptions(specs.reports.find(s=>s.name==="Provider receipts"),"I8"),["Delivered","RTO","Cancelled","Pending"]);assert.throws(()=>convertInput(specs.reports.find(s=>s.name==="Provider receipts"),"I8","Unknown"));
 assert.equal(uniqueWayIndex([{delivery_way_id:'A'},{delivery_way_id:' a '},{delivery_way_id:'B'}]).size,1);
 // Use a synthetic workbook—no real customer, merchant or accounting data in Git.
 const src=read('financeAssignmentWorkbook.ts');
@@ -27,6 +28,6 @@ const wb=XLSX.utils.book_new();const ws={E8:{t:'n',v:12},O8:{t:'n',f:'E8+F8',v:1
 applyPatch(wb,'reports',{'Daily cash and bank':{E8:0}});assert.equal(ws.E8.v,0);assert.equal(ws.O8.f,'E8+F8');
 const roundtrip=XLSX.read(XLSX.write(wb,{type:'buffer',bookType:'xlsx'}),{type:'buffer',cellFormula:true,sheetStubs:true});assert.equal(roundtrip.Sheets['Daily cash and bank'].O8.f,'E8+F8');
 const ui=read('FinanceAssignmentReports.tsx');assert.match(ui,/be_finance_daily_settled_events_v1/);assert.match(ui,/be_finance_cashier_daily_report_v1/);assert.match(ui,/be_finance_third_party_settlements_v1/);assert.match(ui,/be_financial_reconciliation_report_v1/);assert.doesNotMatch(ui,/be_finance_confirm_|\.update\(|\.delete\(/);
-const portal=readFileSync(resolve(root,'src/pages/FinancePortalPage.tsx'),'utf8');assert.match(portal,/id:"assignment"/);assert.match(portal,/active==="assignment"&&<FinanceAssignmentReports/);
-const migration=readFileSync(resolve(root,'supabase/migrations/20261223182117_finance_assignment_evidence_workspace_v1.sql'),'utf8');assert.match(migration,/enable row level security/g);assert.match(migration,/before insert on public.be_finance_assignment_drafts_v1/);assert.doesNotMatch(migration,/grant (update|delete|all)/i);assert.doesNotMatch(migration,/update public\.be_(data_entry|finance_settlement|journal)/i);
+const portal=readFileSync(resolve(root,'src/pages/FinancePortalPage.tsx'),'utf8');assert.match(portal,/id:"assignment"/);assert.match(portal,/active==="assignment"&&<div[^>]+><FinanceDailyTasks/);assert.match(portal,/<FinanceAssignmentReports/);
+const migration=readFileSync(resolve(root,'supabase/migrations/20261223185449_finance_assignment_evidence_workspace_v1.sql'),'utf8');assert.match(migration,/enable row level security/g);assert.match(migration,/before insert on public.be_finance_assignment_drafts_v1/);assert.doesNotMatch(migration,/grant (update|delete|all)/i);assert.doesNotMatch(migration,/update public\.be_(data_entry|finance_settlement|journal)/i);
 console.log('PASS: assignment template fields, protected source rows, zero vs missing, unique Way matching, formula export, source-only RPCs, append-only draft isolation, portal tab');

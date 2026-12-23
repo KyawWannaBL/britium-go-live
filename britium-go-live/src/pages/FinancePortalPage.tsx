@@ -14,11 +14,15 @@ import FinanceSettlementDayEvents from "@/components/finance/FinanceSettlementDa
 import ParcelPhotoGallery from "@/components/parcel/ParcelPhotoGallery";
 import DeliveryIncomeReport from "@/components/finance/DeliveryIncomeReport";
 import ThirdPartySettlementPanel from "@/components/finance/ThirdPartySettlementPanel";
+import FinanceAssignmentReports from "@/components/finance/FinanceAssignmentReports";
+import FinanceDailyTasks,{useFinanceDailyControl} from "@/components/finance/FinanceDailyTasks";
+import DocumentaryClosingWorkspace from "@/components/finance/DocumentaryClosingWorkspace";
+import FinancialCloseEvidencePanel from "@/components/finance/FinancialCloseEvidencePanel";
 import FinancialClosingProfitability from "@/components/finance/FinancialClosingProfitability";
 import PeriodReconciliationReport from "@/components/finance/PeriodReconciliationReport";
-import FinanceAssignmentReports from "@/components/finance/FinanceAssignmentReports";
 
 const sections=[
+ {id:"assignment",label:"Daily Finance Tasks & Reports",mm:"နေ့စဉ် ဘဏ္ဍာရေးတာဝန်နှင့် အစီရင်ခံစာ",icon:FileCheck2,color:"#facc15",description:"Complete opening verification and the official Finance worksheets.",action:"Complete daily tasks"},
  {id:"overview",label:"Overview",mm:"ခြုံငုံကြည့်ရှုမှု",icon:LayoutDashboard,color:"#38bdf8",description:"See today's money, Wayplans and live field-collection health.",action:"Review live position"},
  {id:"cashier",label:"Cashier Intake",mm:"ငွေလက်ခံမှတ်တမ်း",icon:WalletCards,color:"#34d399",description:"Register verified cash receipts and compare each Way ID with Data Entry.",action:"Record actual receipt"},
  {id:"field",label:"Field Settlement",mm:"တာဝန်ကျဝန်ထမ်း ငွေရှင်း",icon:ClipboardCheck,color:"#fbbf24",description:"Review Wayplan team signatures and complete authorized settlement.",action:"Sign and clear"},
@@ -26,7 +30,6 @@ const sections=[
  {id:"third-party",label:"Third-party Settlement",mm:"ပြင်ပပို့ဆောင်သူ ငွေရှင်း",icon:WalletCards,color:"#2dd4bf",description:"Reconcile provider COD, delivery charges, evidence and confirmed income.",action:"Review provider settlements"},
  {id:"income",label:"Delivery Income & GP",mm:"ပို့ဆောင်မှုဝင်ငွေ / အကြမ်းအမြတ်",icon:TrendingUp,color:"#2dd4bf",description:"Separate COD, item value, delivery income and pending third-party / gate costs with sortable exports.",action:"Review income and costs"},
  {id:"closing",label:"Financial Closing & Profitability",mm:"လစဉ်စာရင်းပိတ်နှင့် အမြတ်အရှုံး",icon:BookOpen,color:"#fbbf24",description:"Review monthly source evidence, posted GL and outstanding close requirements.",action:"Review monthly financial close"},
- {id:"assignment",label:"Finance Assignment Reports",mm:"ဘဏ္ဍာရေး တာဝန်ပေးချက်နှင့် အစီရင်ခံစာများ",icon:FileCheck2,color:"#facc15",description:"Complete official Finance evidence worksheets and the 104-question response, synchronize read-only sources and export a shared draft.",action:"Prepare assignment reports"},
  {id:"reports",label:"Reports & Audit",mm:"အစီရင်ခံစာများ",icon:FileBarChart2,color:"#67e8f9",description:"Choose report basis, timeline, worker and exception; generate Excel or PDF.",action:"Generate filtered report"},
  {id:"branches",label:"Branch Finance",mm:"ရုံးခွဲ ငွေကြေး",icon:Building2,color:"#fb923c",description:"Inspect branch cash reports, exceptions and approvals.",action:"Inspect branch position"},
  {id:"photos",label:"Parcel Photos",mm:"ပါဆယ်ဓာတ်ပုံများ",icon:Camera,color:"#38bdf8",description:"Review pickup photos and delivery proof by Way ID or merchant.",action:"Review parcel evidence"},
@@ -35,6 +38,7 @@ const sections=[
 type FinanceTab=typeof sections[number]["id"];
 const valid=(v:string|null):v is FinanceTab=>sections.some(s=>s.id===v);
 const guidance:Record<FinanceTab,{headline:string;steps:string[];note:string}>={
+ assignment:{headline:"Complete the daily checklist before any Finance activity",steps:["Review the previous day’s matched records and opening evidence","Complete the predefined checklists and independent review","Use official assignment worksheets and supporting documents"],note:"Sundays and gazetted holidays are optional; any mandatory overdue day remains locked."},
  overview:{headline:"Start with verified sources",steps:["Review live collection indicators","Inspect Wayplan and team status","Open the relevant workflow tab to act"],note:"An amount shown in the overview is not, by itself, evidence of bank receipt."},
  cashier:{headline:"Record real cash custody",steps:["Filter by Myanmar business date and worker","Select an original Way ID and verify the assigned team","Enter actual MMK, payment type and independent receipt reference","Review the difference and register the cashier entry"],note:"A cashier receipt never automatically marks COD SETTLED or the parcel DELIVERED."},
  field:{headline:"Finish accountable team settlement",steps:["Choose the settlement date","Check Rider / Driver / Helper electronic signatures","Enter the Finance signer and sign","Clear only when every required check passes"],note:"Settlement clearance is a controlled operation; it cannot substitute for physical delivery proof."},
@@ -42,7 +46,6 @@ const guidance:Record<FinanceTab,{headline:string;steps:string[];note:string}>={
  "third-party":{headline:"Reconcile verified provider settlements",steps:["Search pending or confirmed Ways","Verify delivery, provider statement and actual receipt","Confirm only eligible Ways with reconciled COD and supporting references"],note:"Opening or filtering this screen never posts a settlement."},
  income:{headline:"Review verified revenue and pending costs",steps:["Filter registration dates, merchant, service and provisional provider route","Separate COD and item value from Britium delivery revenue projection","Review missing provider and gate invoices before approving COGS or GP","Export the filtered Excel or PDF management report"],note:"Unverified cost is not zero COGS. No GP is presented until evidence is reconciled."},
  closing:{headline:"Reconcile the standalone financial close",steps:["Compare monthly source evidence with the posted general ledger","Review payroll, funding, expenses and unresolved revenue","Keep the financial period open until all evidence is complete"],note:"Historical fee potential is not earned profit. This workspace never posts a payment, expense, journal or closure."},
- assignment:{headline:"Complete the official Finance reporting assignment",steps:["Register each original Excel workbook once","Fill designated input cells and attach evidence references","Refresh relevant read-only sources; review differences independently","Save the shared draft and export Excel for independent review"],note:"Draft reporting only. No financial transactions, payment changes or approvals are made."},
  reports:{headline:"Select the correct accounting date",steps:["Use the Finance SETTLED date report for actual settlement posting days","Use the Cashier / Wayplan report for dispatch-day accountability","Set From and Through dates, then worker and discrepancy filters","Export Excel or open PDF / Print"],note:"These date bases are deliberately separate; matching the wrong dates can create false discrepancies."},
  branches:{headline:"Inspect branch finance independently",steps:["Choose the operating branch","Check reported cash and outstanding expenses","Review funding and approvals","Record unresolved differences with supporting evidence"],note:"A branch report is not a replacement for central COD reconciliation."},
  photos:{headline:"Find a parcel photo",steps:["Filter by photo date, merchant or Way ID","Open a photo to review or download it"],note:""},
@@ -51,7 +54,6 @@ const guidance:Record<FinanceTab,{headline:string;steps:string[];note:string}>={
 
 const MYANMAR_TRANSLATIONS:Record<string,string> = {
  "Finance Assignment Reports":"ဘဏ္ဍာရေး တာဝန်ပေးချက်နှင့် အစီရင်ခံစာများ",
- "Complete official Finance evidence worksheets and the 104-question response, synchronize read-only sources and export a shared draft.":"ဘဏ္ဍာရေး အထောက်အထားစာရင်းနှင့် မေးခွန်း ၁၀၄ ခု ဖြည့်စွက်၍ စနစ်စာရင်း တိုက်စစ်ပြီး Excel ထုတ်ပါ။",
  "Prepare assignment reports":"အစီရင်ခံစာ ပြုစုရန်",
  "Complete the official Finance reporting assignment":"ဘဏ္ဍာရေး တာဝန်ပေးချက် ဖြည့်စွက်ပါ",
  "Register each original Excel workbook once":"မူရင်း Excel တစ်ကြိမ်သာ မှတ်ပုံတင်ပါ",
@@ -59,6 +61,8 @@ const MYANMAR_TRANSLATIONS:Record<string,string> = {
  "Refresh relevant read-only sources; review differences independently":"သက်ဆိုင်ရာ စနစ်စာရင်းကို ဖတ်ရှု၍ ကွာခြားချက်များ စစ်ပါ",
  "Save the shared draft and export Excel for independent review":"မူကြမ်းသိမ်းပြီး လွတ်လပ်စွာ စိစစ်ရန် Excel ထုတ်ပါ",
  "Draft reporting only. No financial transactions, payment changes or approvals are made.":"အစီရင်ခံစာ မူကြမ်းသာဖြစ်ပြီး ငွေပေးချေမှု၊ အတည်ပြုမှု မပြောင်းပါ။",
+ "Daily Finance Tasks & Reports":"နေ့စဉ် ဘဏ္ဍာရေးတာဝန်နှင့် အစီရင်ခံစာ",
+ "Complete daily tasks":"နေ့စဉ် တာဝန် ပြီးစီးရန်",
  "Third-party Settlement":"ပြင်ပပို့ဆောင်သူ ငွေရှင်း",
  "Reconcile provider COD, delivery charges, evidence and confirmed income.":"ပြင်ပပို့ဆောင်သူ၏ COD၊ ပို့ခ၊ အထောက်အထားနှင့် အတည်ပြုဝင်ငွေတို့ကို စာရင်းတိုက်ပါ။",
  "Review provider settlements":"ပြင်ပပို့ဆောင်သူ ငွေရှင်းစာရင်းစစ်ရန်",
@@ -78,7 +82,14 @@ const MYANMAR_TRANSLATIONS:Record<string,string> = {
 export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}={}){
  const [params,setParams]=useSearchParams();
  const navigate=useNavigate();
- const active:FinanceTab=initialTab ?? (valid(params.get("tab"))?params.get("tab") as FinanceTab:"overview");
+ const requestedTab:FinanceTab=initialTab ?? (valid(params.get("tab"))?params.get("tab") as FinanceTab:"overview");
+ const daily=useFinanceDailyControl();
+ const locked=!daily.status||daily.status.blocked;
+ const active:FinanceTab=locked?"assignment":requestedTab;
+ const [warning,setWarning]=useState(false);
+ const assignmentDirty=useRef(false);
+ const trackAssignmentDirty=useRef((dirty:boolean)=>{assignmentDirty.current=dirty;}).current;
+ useEffect(()=>{if(daily.status?.blocked&&requestedTab!=="assignment")setWarning(true);},[daily.status?.blocked,requestedTab]);
  const [showHelp,setShowHelp]=useState(false);
  const [language,setLanguage]=useState<"en"|"my">("en");
  const tr=(v:string)=>language==="my"?(MYANMAR_TRANSLATIONS[v]||v):v;
@@ -87,8 +98,6 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
 
  const [showActions,setShowActions]=useState(true);
  const [viewKey,setViewKey]=useState(0);
- const assignmentDirty=useRef(false);
- const trackAssignmentDirty=useRef((dirty:boolean)=>{assignmentDirty.current=dirty;}).current;
  const tabsRef=useRef<Array<HTMLButtonElement|null>>([]);
  const tabStripRef=useRef<HTMLElement|null>(null);
  const moveTabs=(direction:-1|1)=>tabStripRef.current?.scrollBy({left:direction*360,behavior:"smooth"});
@@ -96,6 +105,7 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
  const current=sections.find(s=>s.id===active)!;
  const Icon=current.icon;
  const setTab=(next:FinanceTab)=>{
+  if(next!=="assignment"&&locked){setWarning(true);return;}
   if(active==="assignment"&&next!==active&&assignmentDirty.current&&!window.confirm("Leave Finance Assignment Reports without saving the draft?"))return;
   if(initialTab){navigate("/finance?tab="+next);return;}
   setParams(previous=>{const copy=new URLSearchParams(previous);copy.set("tab",next);return copy;},{replace:true});
@@ -110,6 +120,8 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
   requestAnimationFrame(()=>tabsRef.current[n]?.focus());
  };
  return <main className="min-h-screen bg-[#071827] pb-12 text-slate-100">
+  {locked&&<div role="alert" className="sticky top-0 z-30 flex flex-wrap items-center gap-3 border-b-2 border-red-500 bg-red-950 px-4 py-3 font-bold text-red-100"><AlertTriangle size={22}/><span>{daily.status?.blocked?(language==="my"?"ဘဏ္ဍာရေးလုပ်ငန်းများ ပိတ်ထားသည်။ နေ့စဉ်တာဝန် အတည်ပြုပြီးမှ ဆောင်ရွက်ပါ။":"FINANCE LOCKED — complete and independently verify daily tasks first.")+(daily.status.oldest_overdue?" • "+daily.status.oldest_overdue+" • "+daily.status.overdue_remaining+" pending":""):(language==="my"?"ဘဏ္ဍာရေး စစ်ဆေးမှု အခြေအနေကို ရယူနေသည်။":"Checking daily Finance authorization. Other tabs are locked.")}</span>{daily.error&&<span className="text-xs">{daily.error}</span>}<button type="button" className="ml-auto rounded border border-red-400 px-3 py-2 text-sm" onClick={()=>void daily.refresh()}>Refresh status</button></div>}
+  {warning&&locked&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"><div role="alertdialog" aria-modal="true" aria-label="Finance daily tasks required" className="w-full max-w-lg rounded-xl border-2 border-red-500 bg-red-950 p-6 text-red-100 shadow-2xl"><h2 className="flex items-center gap-2 text-xl font-bold"><AlertTriangle size={24}/>{language==="my"?"နေ့စဉ် တာဝန် ပြီးစီးရန်":"Daily Finance tasks required"}</h2><p className="mt-3">{language==="my"?"နေ့စဉ်တာဝန်များ အတည်ပြုပြီးမှ အခြားလုပ်ငန်းများ ဆောင်ရွက်နိုင်ပါမည်။":"You cannot open another Finance function until all mandatory daily tasks have been independently verified."}</p><button autoFocus type="button" className="mt-5 w-full rounded-lg bg-red-600 p-3 font-bold text-white" onClick={()=>{setWarning(false);if(initialTab)navigate("/finance?tab=assignment");else setParams(previous=>{const copy=new URLSearchParams(previous);copy.set("tab","assignment");return copy;},{replace:true});}}>{language==="my"?"နေ့စဉ်တာဝန်သို့":"Open daily tasks"}</button></div></div>}
   <div className="relative overflow-hidden border-b border-white/10 bg-gradient-to-br from-[#09263f] via-[#0b2336] to-[#071827]">
    <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-28 h-80 w-80 rounded-full bg-sky-500/10 blur-3xl"/>
    <div aria-hidden="true" className="pointer-events-none absolute bottom-[-100px] left-1/3 h-60 w-60 rounded-full bg-amber-400/10 blur-3xl"/>
@@ -225,14 +237,16 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
     <div><div className="flex items-center gap-2 text-sm font-semibold text-cyan-200"><RefreshCw size={17}/> {language==="my"?"ငွေလက်ခံ / ပို့ဆောင်တာဝန်ခံမှု":"Cashier / dispatch accountability"}</div><p className="mt-1 text-xs leading-relaxed text-slate-300">{language==="my"?"Wayplan အဖွဲ့၊ အမှန်တကယ်လက်ခံငွေနှင့် ပျောက်ဆုံးပြေစာများကို စစ်ပါ။ ဤရက်စွဲသည် စာရင်းသွင်းရက်နှင့် မတူပါ။":"Use for Wayplan-team matching, physically received amounts and missing receipts. It is a different date basis from settlement posting."}</p></div>
    </div>}
    <div id={"finance-panel-"+active} role="tabpanel" aria-labelledby={"finance-tab-"+active} className="animate-in fade-in slide-in-from-bottom-1 duration-300">
+    {active==="assignment"&&<div className="space-y-4"><FinanceDailyTasks language={language} onRefresh={()=>void daily.refresh()}/><FinanceAssignmentReports language={language} onDirtyChange={trackAssignmentDirty}/><FinancialCloseEvidencePanel screen="closing" initialMonth={params.get("closeMonth")} initialStream={params.get("closeWorkstream")} onOpenClosing={(month,stream)=>{if(locked)setWarning(true);else navigate("/finance?tab=closing&closeMonth="+month+"&closeWorkstream="+stream);}}/></div>}
     {active==="overview"&&<FinancePortalLivePage section="overview"/>}
     {active==="cashier"&&<DailyCashierSettlementPanel mode="finance"/>}
     {active==="field"&&<FinancePortalLivePage section="wayplans"/>}
     {active==="cod"&&<FinancePortalLivePage section="cod"/>}
     {active==="third-party"&&<ThirdPartySettlementPanel language={language}/>}
     {active==="income"&&<DeliveryIncomeReport language={language}/>}
-    {active==="assignment"&&<FinanceAssignmentReports language={language} onDirtyChange={trackAssignmentDirty}/>}
     {active==="closing"&&<PeriodReconciliationReport/>}
+    {active==="closing"&&<DocumentaryClosingWorkspace initialMonth={params.get("closeMonth")}/>}
+    {["closing","income","cod","third-party","cashier","field","reports","controls","branches"].includes(active)&&<FinancialCloseEvidencePanel key={active} screen={active} initialMonth={params.get("closeMonth")} initialStream={params.get("closeWorkstream")} onOpenClosing={(month,stream)=>navigate("/finance?tab=closing&closeMonth="+month+"&closeWorkstream="+stream)}/>}
     {active==="closing"&&<FinancialClosingProfitability/>}
     {active==="reports"&&<div className="space-y-5"><FinanceSettlementDayEvents/><DailyCashierSettlementPanel mode="finance" readOnly/></div>}
     {active==="branches"&&<BranchFinanceOversight/>}

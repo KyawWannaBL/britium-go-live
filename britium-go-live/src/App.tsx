@@ -7,6 +7,7 @@ import Sidebar from "@/components/Sidebar";
 import AppErrorBoundary from "@/components/system/AppErrorBoundary";
 import EnvironmentBadge from "@/components/system/EnvironmentBadge";
 import WarehousePendingGlobalAlert from "@/components/WarehousePendingGlobalAlert";
+import {useFinanceDailyControl} from "@/components/finance/FinanceDailyTasks";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { LanguageProvider, useLanguage } from "@/contexts/LanguageContext";
 import { normalizeRole, defaultPortalForRole } from "@/lib/portalRegistry";
@@ -244,6 +245,21 @@ function AuthLayout() {
   );
 }
 
+// Finance-specific routes cannot bypass the daily opening verification by deep link.
+function FinanceDailyRouteGate({children}:{children:ReactNode}) {
+  const {profile}=useAuth();
+  const role=normalizeRole(profile?.role);
+  const financeRoles=["finance","accountant","finance-user","finance-admin","finance-manager","finm","bil","ar","branch-finance","branch-accountant"];
+  if(!financeRoles.includes(role))return <>{children}</>;
+  return <FinanceDailyRestricted>{children}</FinanceDailyRestricted>;
+}
+function FinanceDailyRestricted({children}:{children:ReactNode}){
+ const daily=useFinanceDailyControl();
+ if(!daily.status&&!daily.error)return <PageLoader/>;
+ if(!daily.status||daily.status.blocked)return <Navigate to="/finance?tab=overview" replace/>;
+ return <>{children}</>;
+}
+
 function AppRoutes() {
   const location = useLocation();
 
@@ -269,23 +285,23 @@ function AppRoutes() {
             <Route path="/branch-team/riders" element={<BranchTeamPage />} />
             <Route path="/branch-team/drivers" element={<BranchTeamPage />} />
             <Route path="/branch-team/helpers" element={<BranchTeamPage />} />
-            <Route path="/branch-team/accounts" element={<BranchTeamPage />} />
-            <Route path="/branch-team/finance" element={<BranchTeamPage />} />
+            <Route path="/branch-team/accounts" element={<FinanceDailyRouteGate><BranchTeamPage /></FinanceDailyRouteGate>} />
+            <Route path="/branch-team/finance" element={<FinanceDailyRouteGate><BranchTeamPage /></FinanceDailyRouteGate>} />
             <Route path="/cs-command" element={<BranchDepartmentRoute module="cs"><CustomerServiceCommandCenterPage /></BranchDepartmentRoute>} />
             <Route path="/cs-portal" element={<BranchDepartmentRoute module="cs"><CustomerServicePortalPage /></BranchDepartmentRoute>} />
             <Route path="/cs-third-party" element={<ThirdPartyDeliveryConfirmationPage />} />
             <Route path="/data-entry" element={<DataEntryFinancialV2Page />} />
-            <Route path="/finance/data-entry-review" element={<FinanceDataEntryReviewPage />} />
-            <Route path="/finance/merchant-settlement" element={<MerchantSettlementPage />} />
-            <Route path="/finance/accounting" element={<AccountingPortalPage />} />
-            <Route path="/finance/accounting-master" element={<AccountingMasterWorkspacePage />} />
-            <Route path="/accounts" element={<AccountsPage />} />
+            <Route path="/finance/data-entry-review" element={<FinanceDailyRouteGate><FinanceDataEntryReviewPage /></FinanceDailyRouteGate>} />
+            <Route path="/finance/merchant-settlement" element={<FinanceDailyRouteGate><MerchantSettlementPage /></FinanceDailyRouteGate>} />
+            <Route path="/finance/accounting" element={<FinanceDailyRouteGate><AccountingPortalPage /></FinanceDailyRouteGate>} />
+            <Route path="/finance/accounting-master" element={<FinanceDailyRouteGate><AccountingMasterWorkspacePage /></FinanceDailyRouteGate>} />
+            <Route path="/accounts" element={<FinanceDailyRouteGate><AccountsPage /></FinanceDailyRouteGate>} />
             <Route path="/admin-hr" element={<BranchDepartmentRoute module="hr"><AdminHRPage /></BranchDepartmentRoute>} />
             <Route path="/analytics" element={<AnalyticsPage />} />
             <Route path="/audit-logs" element={<AuditLogsPage />} />
             <Route path="/biz-dev" element={<BranchDepartmentRoute module="bd"><BizDevPage /></BranchDepartmentRoute>} />
             <Route path="/branch-admin" element={<BranchAdminPage />} />
-            <Route path="/cod-settlement" element={<CODSettlementPage />} />
+            <Route path="/cod-settlement" element={<FinanceDailyRouteGate><CODSettlementPage /></FinanceDailyRouteGate>} />
             <Route path="/customer-portal" element={<CustomerPortalPage />} />
             <Route path="/doc-print-room" element={<DocumentPrintRoomPage />} />
             <Route path="/doc-print" element={<DocumentPrintStudioPage />} />
@@ -304,7 +320,7 @@ function AppRoutes() {
             <Route path="/pickup-form" element={<PickupFormPage />} />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/rider" element={<RiderPage />} />
-            <Route path="/rider-settlement" element={<RiderSettlementPage />} />
+            <Route path="/rider-settlement" element={<FinanceDailyRouteGate><RiderSettlementPage /></FinanceDailyRouteGate>} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/supervisor-pickup" element={<SupervisorPickupAssignmentGoLivePage />} />
             <Route path="/supervisor-portal" element={<SupervisorPickupAssignmentGoLivePage />} />

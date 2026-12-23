@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import FinancialCloseEvidencePanel from "@/components/finance/FinancialCloseEvidencePanel";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
   BarChart3,
@@ -83,6 +84,8 @@ function Field({
 }
 
 export default function AccountingPortalPage() {
+  const [closeParams]=useSearchParams();
+  const navigate=useNavigate();
   const [tab, setTab] = useState<Tab>("daily-entry");
   const [message, setMessage] = useState("");
   const [authority, setAuthority] = useState<Row | null>(null);
@@ -174,6 +177,7 @@ export default function AccountingPortalPage() {
         </section>
 
         <Message text={message} />
+        <FinancialCloseEvidencePanel screen="accounting" initialMonth={closeParams.get("closeMonth")} initialStream={closeParams.get("closeWorkstream")} onOpenClosing={(month,stream)=>navigate("/finance?tab=closing&closeMonth="+month+"&closeWorkstream="+stream)} />
 
         {tab === "daily-entry" ? <DailyFinanceEntry setMessage={setMessage} /> : null}
         {tab === "template" ? <FinanceDataEntryTemplate /> : null}

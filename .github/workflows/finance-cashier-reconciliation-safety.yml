@@ -5,12 +5,24 @@ on:
       - 'sql/finance_daily_cashier_reconciliation_v1_20261123.sql'
       - 'britium-go-live/src/components/finance/DailyCashierSettlementPanel.tsx'
       - 'britium-go-live/src/pages/FinancePortalPage.tsx'
-      - 'britium-go-live/src/components/finance/FinancialClosingProfitability.tsx'
-      - 'britium-go-live/scripts/test-financial-closing-profitability.mjs'
+      - 'britium-go-live/src/App.tsx'
       - 'britium-go-live/src/components/finance/FinanceAssignmentReports.tsx'
-      - 'britium-go-live/src/components/finance/financeAssignmentModel.ts'
-      - 'britium-go-live/src/components/finance/financeAssignmentWorkbook.ts'
+      - 'britium-go-live/src/components/finance/FinanceDailyTasks.tsx'
+      - 'britium-go-live/src/components/finance/financeAssignment*.ts'
       - 'britium-go-live/scripts/test-finance-assignment-reports.mjs'
+      - 'britium-go-live/scripts/test-finance-daily-assignment-controls.mjs'
+      - 'supabase/migrations/*finance_assignment_evidence_workspace_v1.sql'
+      - 'supabase/migrations/*finance_daily_assignment_controls_v1.sql'
+      - 'britium-go-live/src/components/finance/FinancialClosingProfitability.tsx'
+      - 'britium-go-live/src/components/finance/FinancialCloseEvidencePanel.tsx'
+      - 'britium-go-live/src/components/finance/DocumentaryClosingWorkspace.tsx'
+      - 'britium-go-live/scripts/test-documentary-closing-workspace.mjs'
+      - 'supabase/migrations/*financial_close_document*.sql'
+      - 'britium-go-live/src/pages/AccountingPortalPage.tsx'
+      - 'britium-go-live/src/pages/MerchantSettlementPage.tsx'
+      - 'britium-go-live/scripts/test-financial-close-evidence-v1.mjs'
+      - 'sql/financial_close_document_verification_v1_20261224.sql'
+      - 'britium-go-live/scripts/test-financial-closing-profitability.mjs'
       - 'britium-go-live/src/components/finance/PeriodReconciliationReport.tsx'
       - 'britium-go-live/scripts/test-period-reconciliation-report.mjs'
       - 'britium-go-live/src/pages/RiderSettlementPage.tsx'
@@ -39,5 +51,13 @@ jobs:
       - name: Verify period reconciliation filter and Excel workbook
         run: node britium-go-live/scripts/test-period-reconciliation-report.mjs
 
-      - name: Verify Finance assignment workbook and draft isolation
+      - name: Verify private financial close documents and Myanmar verification
+        run: node britium-go-live/scripts/test-financial-close-evidence-v1.mjs
+
+      - name: Verify closing cases, independent approval, reusable evidence and statement downloads
+        run: node britium-go-live/scripts/test-documentary-closing-workspace.mjs
+
+      - name: Verify official Finance assignment worksheets and protected source records
         run: node britium-go-live/scripts/test-finance-assignment-reports.mjs
+      - name: Verify Finance opening checklist, optional holidays, notices and lock routes
+        run: node britium-go-live/scripts/test-finance-daily-assignment-controls.mjs
