@@ -1,3 +1,5 @@
+import { finishGoogleSignIn, googleReturnWorkspace, startGoogleSignIn } from "@/lib/googleOAuth";
+import GoogleSignInButton from "@/components/GoogleSignInButton";
 // @ts-nocheck
 // BRITIUM_PRIMARY_FIELD_VERIFICATION_GUARD_V10_1
 import PaymentAllocationEditor from '@/components/finance/PaymentAllocationEditor';
@@ -1194,6 +1196,62 @@ function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, paylo
     return data;
   }
 
+
+  async function beginGoogle() {
+    setError(""); setSuccess(""); setLoading(true);
+    try { await startGoogleSignIn("field", supabase); }
+    catch (failure: any) { setError(failure?.message || "Google sign-in could not be started."); }
+    finally { setLoading(false); }
+  }
+
+  const googleReturnHandled = useRef(false);
+  useEffect(() => {
+    if (googleReturnWorkspace() !== "field" || googleReturnHandled.current) return;
+    googleReturnHandled.current = true;
+    void (async () => {
+      let signed = false;
+      setError(""); setSuccess(""); setLoading(true);
+      try {
+        const google = await finishGoogleSignIn("field");
+        if ((await supabase.auth.getSession()).data.session) throw new Error("Sign out of the current field account before switching.");
+        const result = await supabase.auth.setSession({ access_token: google.access_token, refresh_token: google.refresh_token });
+        if (result.error || !result.data.user?.email) throw result.error || new Error("Invalid Google session.");
+        signed = true;
+        const user = result.data.user;
+        const authEmail = user.email.trim().toLowerCase();
+        if (!/^(rider|driver|helper)_(isn|mdy)_\d{3}_uat@britiumventures\.com$/.test(authEmail)) {
+          throw new Error("Use your registered UAT field email.");
+        }
+        const assurance = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+        if (assurance.error || !assurance.data || (assurance.data.nextLevel === "aal2" && assurance.data.currentLevel !== "aal2")) {
+          throw new Error("Additional verification is required. Complete your existing MFA sign-in first.");
+        }
+        const { data: resolved, error: denied } = await supabase.rpc("be_field_team_resolve_login", { p_login: authEmail });
+        if (denied || !resolved?.ok || String(resolved.auth_user_id) !== user.id ||
+            String(resolved.email).toLowerCase() !== authEmail || !resolved.worker_code ||
+            !["rider","driver","helper"].includes(String(resolved.role).toLowerCase())) {
+          throw new Error("Google account does not match an active field assignment.");
+        }
+        if (resolved.must_change_password !== false) throw new Error("Complete your required UAT password change first.");
+        clearAllSessions();
+        const workerCode = String(resolved.worker_code);
+        let payload: any = { identity: resolved, jobs: [], notifications: [], source: "auth:google" };
+        try {
+          const loaded = await fetchRiderPayload(workerCode);
+          payload = { ...loaded, identity: { ...(loaded?.identity || {}), ...resolved, worker_code: workerCode, email: authEmail } };
+        } catch { /* authenticated field account can retry sync */ }
+        const check = await supabase.auth.getSession();
+        if (check.error || check.data.session?.user.id !== user.id) throw new Error("Field session changed. Sign in again.");
+        const fieldSession = makeSession(workerCode, { ...payload.identity, ...resolved, worker_code: workerCode, email: authEmail });
+        saveSession(fieldSession);
+        onSignedIn(fieldSession, payload);
+      } catch (failure: any) {
+        if (signed) { try { await supabase.auth.signOut({ scope: "local" }); } catch {} clearAllSessions(); }
+        setError(failure?.message || "Google sign-in could not be verified. Use your password.");
+      } finally { setLoading(false); }
+    })();
+  }, []);
+
   async function signIn(e?: React.FormEvent) {
     e?.preventDefault();
     setError("");
@@ -1475,6 +1533,7 @@ function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, paylo
                 </label>
               </>}
               <button type="submit" disabled={loading} style={buttonStyle("gold")}>{loading ? <RefreshCw size={17} className="be-spin" /> : <ShieldCheck size={17} />} {rotate ? "Change password" : "Sign in"}</button>
+              {!rotate && <GoogleSignInButton disabled={loading} onClick={() => void beginGoogle()}>Sign in with Google / Google ဖြင့် ဝင်ရောက်ရန်</GoogleSignInButton>}
             </form>
           )}
 
@@ -1993,6 +2052,7 @@ function FieldPortal() {
   // A remembered display profile is not proof of an authenticated field session.
   useEffect(() => {
     let active = true;
+    if (googleReturnWorkspace() === "field") return;
     const saved = readSavedSession();
     if (!saved?.worker_code) return;
     void (async () => {
