@@ -22,7 +22,7 @@ const name=m[1];if(!['public.be_finance_cashier_way_receipts_v1','private.be_thi
 await db.exec(sql);
 await db.exec(fs.readFileSync('supabase/migrations/20261223190958_finance_daily_business_day_0001_v2.sql','utf8'));
 
-await db.exec(fs.readFileSync('supabase/migrations/20261223200417_finance_superadmin_holiday_override_v3.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261223201046_finance_superadmin_holiday_override_v3.sql','utf8'));
 await db.exec(`update public.be_finance_daily_control_config_v1 set gate_enabled=true,starts_on='2030-04-01',work_iso_days=array[1,2,3,4,5,6]::smallint[];
 create or replace function private.be_finance_daily_business_date_v2(p_at timestamptz) returns date language sql stable strict security invoker set search_path=pg_catalog as $$select current_setting('test.business_day')::date$$;
 select set_config('test.business_day','2030-04-01',false);`);
