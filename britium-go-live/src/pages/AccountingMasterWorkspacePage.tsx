@@ -33,6 +33,76 @@ function SearchMaster({kind,value,onSelect,placeholder}:{kind:string;value:any;o
   </div>
 }
 
+// Historical source records only. This component has no posting or editing capability.
+
+type HistoricalRow = {
+  source_key: string; period: string; company: string; record_kind: string;
+  amount_mmk: number | string | null; source_ref: string; description: string; review_status: string;
+};
+const kinds: Record<string,string> = {
+  DISBURSEMENT:"Cashbook disbursement", CASH_RECEIPT:"Other cashbook receipt", MD_RECEIPT:"MD cashbook receipt",
+  PAYROLL_MD_FUNDING_SCHEDULE:"MD-confirmed payroll funding schedule", PAYROLL_CONFLICT_OPTION:"Conflicting payroll version",
+  MISSING_PAYROLL_REGISTER:"Missing payroll register", SALARY_GL_REFERENCE:"Salary GL reference (not additive)"
+};
+const companies: Record<string,string> = {EXPRESS:"Britium Express",LOGISTICS:"Britium Logistics",VENTURES:"Britium Ventures",UNALLOCATED:"Unallocated / mixed"};
+const fmt=(amount:number|string|null)=>amount==null?"Not supplied":Number(amount).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+const PAGE_SIZE=50;
+const control="min-h-10 rounded-lg border border-[#1a3a5c] bg-[#061524] px-3 text-sm text-white";
+function HistoricalFinanceRegister(){
+  const [rows,setRows]=useState<HistoricalRow[]>([]);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState("");
+  const [company,setCompany]=useState("");
+  const [kind,setKind]=useState("");
+  const [month,setMonth]=useState("");
+  const [page,setPage]=useState(0);
+  const [refresh,setRefresh]=useState(0);
+  useEffect(()=>{
+    let active=true;
+    async function load(){
+      setLoading(true);setError("");setRows([]);
+      try {
+        const result:HistoricalRow[]=[];
+        const batchSize=250;
+        for(let from=0;;from+=batchSize){
+          const {data,error}=await (supabase as any).from("be_historical_finance_reference_v1")
+            .select("source_key,period,company,record_kind,amount_mmk,source_ref,description,review_status")
+            .order("source_key",{ascending:true}).range(from,from+batchSize-1);
+          if(error)throw error;
+          if(!Array.isArray(data))throw new Error("Historical register returned an invalid response.");
+          result.push(...data);
+          if(data.length<batchSize)break;
+        }
+        if(active)setRows(result);
+      }catch(e:any){if(active)setError(e?.message||"Unable to load historical source records.");}
+      finally{if(active)setLoading(false);}
+    }
+    void load();
+    return()=>{active=false};
+  },[refresh]);
+  const filtered=useMemo(()=>rows.filter(r=>(!company||r.company===company)&&(!kind||r.record_kind===kind)&&(!month||r.period.slice(0,7)===month)).sort((a,b)=>a.period.localeCompare(b.period)||a.source_key.localeCompare(b.source_key)),[rows,company,kind,month]);
+  const sum=(k:string,c?:string)=>rows.filter(r=>r.record_kind===k&&(!c||r.company===c)).reduce((total,r)=>total+Number(r.amount_mmk||0),0);
+  const pages=Math.max(1,Math.ceil(filtered.length/PAGE_SIZE));
+  const current=Math.min(page,pages-1);
+  const cards=[["Express cashbook disbursements",sum("DISBURSEMENT","EXPRESS")],["Logistics cashbook disbursements",sum("DISBURSEMENT","LOGISTICS")],["MD-confirmed payroll funding schedule",sum("PAYROLL_MD_FUNDING_SCHEDULE")],["MD cashbook receipts (overlap / allocation review)",sum("MD_RECEIPT")]] as const;
+  return <section className="space-y-4 rounded-3xl border border-[#1a3a5c] bg-[#0b2236] p-4 sm:p-5">
+    <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-black">Historical expenses &amp; MD funding</h2><button className={control} disabled={loading} onClick={()=>setRefresh(x=>x+1)}>Refresh</button></div>
+    <p className="rounded-xl border border-amber-400/40 p-3 text-sm text-amber-200">Historical source evidence only — not posted to the ledger. Permanent owner/director equity is the confirmed MD funding classification. Britium Ventures support must be separately reconciled as parent-company investment or intercompany financing according to its actual terms; neither financing source is Express operating revenue. The company, cash route and duplicates require verification. Cashbook disbursements, MD receipts, payroll register and historical GL overlap and are NOT additive. No payment is created here. This is not a standalone or consolidated P&L.</p>
+    {loading?<p role="status">Loading historical finance records…</p>:error?<p role="alert" className="text-rose-300">{error}</p>:rows.length===0?<p role="status">No historical records are available to this account.</p>:<>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{cards.map(([label,amount])=><div key={label} className="rounded-xl border border-[#1a3a5c] bg-[#061524] p-3"><p className="text-xs text-[#9cc2d9]">{label}</p><p className="mt-2 break-words text-lg font-bold tabular-nums">{fmt(amount)} MMK</p></div>)}</div>
+      <div className="grid gap-3 sm:grid-cols-3">
+      <label className="grid gap-1 text-xs">Company<select className={control} value={company} onChange={e=>{setCompany(e.target.value);setPage(0)}}><option value="">All companies</option>{Object.entries(companies).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+      <label className="grid gap-1 text-xs">Source category<select className={control} value={kind} onChange={e=>{setKind(e.target.value);setPage(0)}}><option value="">All categories</option>{Object.entries(kinds).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+      <label className="grid gap-1 text-xs">Month<input type="month" className={control} value={month} onChange={e=>{setMonth(e.target.value);setPage(0)}}/></label></div>
+      <p role="status" className="text-sm text-[#9cc2d9]">{filtered.length} matching source records of {rows.length} imported. Amounts in MMK.</p>
+      <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left text-sm"><thead className="text-xs text-[#9cc2d9]"><tr><th className="p-2">Date</th><th className="p-2">Company</th><th className="p-2">Source category</th><th className="p-2">Description / reference</th><th className="p-2 text-right">Amount (MMK)</th><th className="p-2">Review status</th></tr></thead><tbody>
+      {filtered.slice(current*PAGE_SIZE,(current+1)*PAGE_SIZE).map(r=><tr key={r.source_key} className="border-t border-[#1a3a5c]"><td className="p-2 align-top whitespace-nowrap">{r.period}</td><td className="p-2 align-top">{companies[r.company]||r.company}</td><td className="p-2 align-top">{kinds[r.record_kind]||r.record_kind}</td><td className="p-2 align-top"><p>{r.description}</p><p className="text-xs text-[#9cc2d9]">{r.source_ref}</p></td><td className="p-2 align-top whitespace-nowrap text-right tabular-nums">{fmt(r.amount_mmk)}</td><td className="p-2 align-top text-xs text-amber-200">{r.review_status.replaceAll("_"," ")}</td></tr>)}
+      </tbody></table>{!filtered.length&&<p className="p-3">No matching source records.</p>}</div>
+      <div className="flex flex-wrap items-center justify-end gap-3"><button className={control} disabled={current===0} onClick={()=>setPage(current-1)}>Previous</button><span className="text-sm">Page {current+1} of {pages}</span><button className={control} disabled={current+1>=pages} onClick={()=>setPage(current+1)}>Next</button></div>
+    </>}
+  </section>;
+}
+
 export default function AccountingMasterWorkspacePage(){
   const {profile,user}=useAuth();
   const [postingRole,setPostingRole]=useState("");
@@ -214,7 +284,7 @@ export default function AccountingMasterWorkspacePage(){
     </section>
 
     <div className="flex flex-wrap gap-2 border-b border-[#1a3a5c] pb-3">
-      {[["journal","Journal Entry / စာရင်းသွင်း"],["assets","Company Assets / ပိုင်ဆိုင်မှု"],["openitems","AR / AP"],["history","Journal Register"],["profitloss","Income / Expense / Profit"]].map(([id,label])=><button key={id} onClick={()=>setTab(id)} className={"rounded-xl px-4 py-2.5 text-sm font-black "+(tab===id?"bg-[#f6b84b] text-[#061524]":"border border-[#1a3a5c] bg-[#0b2236]")}>{label}</button>)}
+      {[["journal","Journal Entry / စာရင်းသွင်း"],["assets","Company Assets / ပိုင်ဆိုင်မှု"],["openitems","AR / AP"],["history","Journal Register"],["profitloss","Income / Expense / Profit"],["historicalfinance","Historical Expenses & MD Funding"]].map(([id,label])=><button key={id} onClick={()=>setTab(id)} className={"rounded-xl px-4 py-2.5 text-sm font-black "+(tab===id?"bg-[#f6b84b] text-[#061524]":"border border-[#1a3a5c] bg-[#0b2236]")}>{label}</button>)}
     </div>
 
     {tab==="journal"&&<div className="grid gap-5 xl:grid-cols-[1.15fr_.85fr]">
@@ -271,6 +341,7 @@ export default function AccountingMasterWorkspacePage(){
     {([["Revenue",pl.revenue],["Direct Costs / COGS",pl.cogs],["Operating Expenses",pl.expenses],["Gross Profit",pl.gross_profit],["Net Profit",pl.net_profit]] as any[]).map(([label,amount])=><div key={label} className="rounded-xl bg-[#061524] p-4"><p className="text-xs text-[#9cc2d9]">{label}</p><p className="mt-2 text-lg font-black text-white">{money(amount)}</p></div>)}
   </div><p className="mt-3 text-xs text-[#9cc2d9]">{pl.classified_line_count===0?"No posted income or expense journals in this period. Draft entries are not counted.":String(pl.classified_line_count)+" classified journal lines included."}</p></>}
 </section>}
+    {tab==="historicalfinance"&&<HistoricalFinanceRegister/>}
     {tab==="history"&&<section className="rounded-3xl border border-[#1a3a5c] bg-[#0b2236] p-5">
       <h2 className="font-black">Manual Journal Register</h2>
       <p className="mt-1 text-xs text-[#9cc2d9]">Select a journal reference to view its saved debit and credit lines. Drafts are not posted to the General Ledger or included in profit reports. Approvers: open a DRAFT, review its lines, then choose Approve &amp; Post journal.</p>
