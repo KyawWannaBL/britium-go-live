@@ -1,6 +1,10 @@
 // @ts-nocheck
 import React, { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { finishGoogleSignIn, googleReturnWorkspace, startGoogleSignIn } from "@/lib/googleOAuth";
+import GoogleSignInButton from "@/components/GoogleSignInButton";
+import { getRiderSupabase } from "@/lib/riderPortalSupabase";
+
 import { useLanguage } from "@/contexts/LanguageContext";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import { useAuth } from "@/contexts/AuthContext";
@@ -278,6 +282,57 @@ export default function Login() {
       setLoading(false);
     }
   }
+
+
+  async function beginGoogle(field = portalType === "rider") {
+    clearMessages();
+    setLoading(true);
+    try {
+      setRememberMe(remember);
+      await startGoogleSignIn(field ? "field" : "office", field ? getRiderSupabase() : supabase);
+    } catch (failure: any) {
+      setErrorMsg(failure?.message || "Google sign-in could not be started. Use your password.");
+    } finally { setLoading(false); }
+  }
+
+  const googleReturnHandled = React.useRef(false);
+  useEffect(() => {
+    const scope = googleReturnWorkspace();
+    if (!scope || googleReturnHandled.current) return;
+    googleReturnHandled.current = true;
+    if (scope === "field") { nav("/rider-app", { replace: true }); return; }
+    if (scope === "merchant") {
+      window.location.replace("/merchant" + window.location.search);
+      return;
+    }
+    void (async () => {
+      let signed = false;
+      clearMessages();
+      setLoading(true);
+      try {
+        const session = await finishGoogleSignIn("office");
+        if ((await supabase.auth.getSession()).data.session) {
+          throw new Error("Sign out of your current workspace before switching accounts.");
+        }
+        const { data, error } = await supabase.auth.setSession({
+          access_token: session.access_token, refresh_token: session.refresh_token
+        });
+        if (error || !data.user) throw error || new Error("Google session could not be established.");
+        signed = true;
+        const prof = await loadProfile(data.user.id);
+        
+        await auth.refreshProfile();
+        setCurrentRole(prof.role);
+        setTargetPath(defaultPortalForRole(prof.role) || "/dashboard");
+        if (prof.mustChange) { setView("force_change"); return; }
+        if (!await ensureMfa(prof.role)) return;
+        await goAfterAuth(prof.role);
+      } catch (failure: any) {
+        if (signed) await supabase.auth.signOut({ scope: "local" });
+        setErrorMsg(failure?.message || "Google sign-in could not be verified. Use your password.");
+      } finally { setLoading(false); }
+    })();
+  }, []);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -763,6 +818,12 @@ export default function Login() {
                   )}
                 </button>
               </form>
+              <div className="mt-4">
+                <GoogleSignInButton disabled={loading} onClick={() => void beginGoogle()}>
+                  {t("Sign in with Google", "Google ဖြင့် ဝင်ရောက်ရန်")}
+                </GoogleSignInButton>
+                <p className="mt-2 text-center text-xs text-[#adc8da]">{t("Use your registered Britium email.", "မှတ်ပုံတင်ထားသော Britium အီးမေးလ်ကို အသုံးပြုပါ။")}</p>
+              </div>
 
               <button
                 type="button"

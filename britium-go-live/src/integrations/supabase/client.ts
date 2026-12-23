@@ -92,3 +92,6 @@ export default supabase;
 
 // Resolves Vite build error for connection status checks
 export const isSupabaseConfigured = isUatBuild ? isUatConfigured : Boolean(directSupabaseUrl && supabaseAnonKey);
+
+// Public browser OAuth connection; UAT remains bound to its isolated project.
+export const googleOAuthConfig = { url: directSupabaseUrl, anon: supabaseAnonKey, ready: isSupabaseConfigured };

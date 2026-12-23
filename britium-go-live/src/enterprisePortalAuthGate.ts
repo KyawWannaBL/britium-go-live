@@ -1,6 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 
-const PUBLIC_PATHS = new Set(["/login", "/signup", "/forgot-password"]);
+const PUBLIC_PATHS = new Set(["/login", "/signup", "/forgot-password", "/rider-app"]);
 
 function hashPath() {
   const raw = window.location.hash.replace(/^#/, "") || window.location.pathname || "/";
