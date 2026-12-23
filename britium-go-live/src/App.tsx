@@ -110,6 +110,7 @@ const safeLazy = (importPage: () => Promise<{ default: React.ComponentType }>) =
   );
 
 const LoginPage = lazy(() => import("@/pages/Login"));
+const EnterpriseUatConsent = lazy(() => import("@/pages/EnterpriseUatConsent"));
 const DashboardPage = safeLazy(() => import("@/pages/DashboardPage"));
 const AccountsPage = safeLazy(() => import("@/pages/AccountsPage"));
 const AdminHRPage = safeLazy(() => import("@/pages/AdminHRPage"));
@@ -271,6 +272,7 @@ function AppRoutes() {
         <Routes>
           <Route path="/" element={<LoginPage />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/uat-access" element={<EnterpriseUatConsent />} />
           <Route path="/signup" element={<SignupPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
 
@@ -382,3 +384,4 @@ export default function App() {
     </LanguageProvider>
   );
 }
+
