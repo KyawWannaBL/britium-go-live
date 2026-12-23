@@ -22,3 +22,8 @@ Production's migration ledger was re-read: 666 versions, with three additional m
 ## Finance assignment reports and daily task controls
 
 Production ledger re-read: 668 versions; both additive migrations are mirrored byte-for-byte in both migration folders, and no prior applied version is missing. The daily workday policy is Monday–Saturday, with published gazette holidays optional; the mandatory lock is staged inactive until the updated Finance portal is verified in production. Existing historical drift and strict-replay restriction are unchanged. Workbook source values and supporting records are private and are not committed. No parcel, payment, settlement or journal record was modified by installation.
+
+
+## Finance business-day rollover
+
+Production ledger re-read: 669 applied versions. The new code-only migration preserves all previous records and holiday rows, switches the Finance daily business date at 00:01 Myanmar time, and updates the existing named morning cron job to 17:31 UTC. Existing accounting/date-keyed source records retain their historical recorded dates. Both migration-directory blob digests match. The existing strict replay restriction remains unchanged.

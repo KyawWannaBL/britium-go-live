@@ -237,7 +237,7 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
     <div><div className="flex items-center gap-2 text-sm font-semibold text-cyan-200"><RefreshCw size={17}/> {language==="my"?"ငွေလက်ခံ / ပို့ဆောင်တာဝန်ခံမှု":"Cashier / dispatch accountability"}</div><p className="mt-1 text-xs leading-relaxed text-slate-300">{language==="my"?"Wayplan အဖွဲ့၊ အမှန်တကယ်လက်ခံငွေနှင့် ပျောက်ဆုံးပြေစာများကို စစ်ပါ။ ဤရက်စွဲသည် စာရင်းသွင်းရက်နှင့် မတူပါ။":"Use for Wayplan-team matching, physically received amounts and missing receipts. It is a different date basis from settlement posting."}</p></div>
    </div>}
    <div id={"finance-panel-"+active} role="tabpanel" aria-labelledby={"finance-tab-"+active} className="animate-in fade-in slide-in-from-bottom-1 duration-300">
-    {active==="assignment"&&<div className="space-y-4"><FinanceDailyTasks language={language} onRefresh={()=>void daily.refresh()}/><FinanceAssignmentReports language={language} onDirtyChange={trackAssignmentDirty}/><FinancialCloseEvidencePanel screen="closing" initialMonth={params.get("closeMonth")} initialStream={params.get("closeWorkstream")} onOpenClosing={(month,stream)=>{if(locked)setWarning(true);else navigate("/finance?tab=closing&closeMonth="+month+"&closeWorkstream="+stream);}}/></div>}
+    {active==="assignment"&&<div className="space-y-4"><FinanceDailyTasks language={language} businessDate={daily.status?.today} onRefresh={()=>void daily.refresh()}/><FinanceAssignmentReports language={language} onDirtyChange={trackAssignmentDirty}/><FinancialCloseEvidencePanel screen="closing" initialMonth={params.get("closeMonth")} initialStream={params.get("closeWorkstream")} onOpenClosing={(month,stream)=>{if(locked)setWarning(true);else navigate("/finance?tab=closing&closeMonth="+month+"&closeWorkstream="+stream);}}/></div>}
     {active==="overview"&&<FinancePortalLivePage section="overview"/>}
     {active==="cashier"&&<DailyCashierSettlementPanel mode="finance"/>}
     {active==="field"&&<FinancePortalLivePage section="wayplans"/>}
@@ -255,7 +255,7 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
    </div>
    <div className="mt-8 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700/70 bg-[#10293e] px-4 py-3 text-xs text-slate-400">
     <span className="flex items-center gap-2"><ShieldCheck size={15} className="text-emerald-300"/> Records are source-backed; Finance SETTLED does not prove physical custody.</span>
-    <span className="flex items-center gap-2"><CalendarRange size={15}/> Myanmar business day • UTC+06:30</span>
+    <span className="flex items-center gap-2"><CalendarRange size={15}/> Finance business day • 00:01–00:00 (Myanmar, UTC+06:30)</span>
    </div>
   </div>
  </main>;

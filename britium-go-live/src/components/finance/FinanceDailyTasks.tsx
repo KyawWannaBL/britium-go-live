@@ -2,25 +2,46 @@ import {useCallback,useEffect,useRef,useState} from "react";
 import {AlertTriangle,CheckCircle2,ClipboardList,RefreshCw,ShieldCheck} from "lucide-react";
 import {supabase} from "@/integrations/supabase/client";
 export type DailyTask={task_code:string;title_en:string;title_my:string;instructions_my:string;source_label:string;revision:number;stage:string;outcome:string|null;evidence_reference:string|null;remarks:string|null;created_at:string|null;can_verify:boolean};
-export type DailyStatus={ok:boolean;today:string;work_date:string;starts_on:string;workday:boolean;optional:boolean;holiday:string|null;can_manage_holidays:boolean;due_time:string;block_mode:string;oldest_overdue:string|null;overdue_remaining:number;blocked:boolean;can_submit:boolean;tasks:DailyTask[]};
+export type DailyStatus={ok:boolean;today:string;work_date:string;starts_on:string;business_day_start?:string;business_day_end?:string;business_timezone?:string;workday:boolean;optional:boolean;holiday:string|null;can_manage_holidays:boolean;due_time:string;block_mode:string;oldest_overdue:string|null;overdue_remaining:number;blocked:boolean;can_submit:boolean;tasks:DailyTask[]};
 const api=supabase as any;
 const errorText=(e:any)=>e?.message||String(e);
+// Myanmar is UTC+06:30. Subtract one minute to use the 00:01 business cutoff.
+export function millisecondsUntilNextFinanceDay(now=Date.now()){
+ const dayMs=86400000,shifted=now+(390-1)*60000;
+ return (Math.floor(shifted/dayMs)+1)*dayMs-shifted+250;
+}
 export function useFinanceDailyControl(){
  const [status,setStatus]=useState<DailyStatus|null>(null),[error,setError]=useState("");const seq=useRef(0);
  const refresh=useCallback(async()=>{const n=++seq.current;try{const {data,error:e}=await api.rpc("be_finance_daily_status_v1",{p_day:null});if(e||!data?.ok)throw e||new Error("Daily Finance status unavailable");if(n===seq.current){setStatus(data);setError("");}}catch(e){if(n===seq.current){setError(errorText(e));setStatus(null);}}},[]);
- useEffect(()=>{void refresh();const id=window.setInterval(()=>void refresh(),60000);const focus=()=>void refresh();window.addEventListener("focus",focus);return()=>{seq.current++;clearInterval(id);window.removeEventListener("focus",focus);};},[refresh]);
+ useEffect(()=>{
+  void refresh();const id=window.setInterval(()=>void refresh(),60000);
+  let boundaryTimer:number;const scheduleBoundary=()=>{boundaryTimer=window.setTimeout(()=>{void refresh();scheduleBoundary();},millisecondsUntilNextFinanceDay());};
+  scheduleBoundary();const focus=()=>{clearTimeout(boundaryTimer);scheduleBoundary();void refresh();};
+  window.addEventListener("focus",focus);
+  return()=>{seq.current++;clearInterval(id);clearTimeout(boundaryTimer);window.removeEventListener("focus",focus);};
+ },[refresh]);
  return {status,error,refresh};
 }
 const field="w-full rounded-lg border border-slate-500 bg-slate-950 p-2.5 text-sm text-white";
 const button="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-500 px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40";
 const outcomes=[{value:"MATCHED",en:"Reconciled / evidence checked",my:"စာရင်းတိုက်စစ်ပြီး"},{value:"NO_ACTIVITY",en:"Confirmed no activity",my:"လှုပ်ရှားမှုမရှိကြောင်း စစ်ပြီး"},{value:"EXCEPTION_OPEN",en:"Exception unresolved — remains blocked",my:"ကွာခြားချက် မဖြေရှင်းရသေး"},{value:"EXCEPTION_ESCALATED",en:"Exception escalated with reference",my:"ကွာခြားချက် တာဝန်ရှိသူထံ တင်ပြပြီး"}];
-export default function FinanceDailyTasks({language="en",onRefresh}:{language?:"en"|"my";onRefresh:()=>void}){
+export default function FinanceDailyTasks({language="en",onRefresh,businessDate}:{language?:"en"|"my";onRefresh:()=>void;businessDate?:string}){
  const t=(en:string,my:string)=>language==="my"?my:en;
  const [day,setDay]=useState(""),[data,setData]=useState<DailyStatus|null>(null),[sources,setSources]=useState<Record<string,any>>({}),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [holidayDate,setHolidayDate]=useState(""),[holidayLabel,setHolidayLabel]=useState(""),[holidaySource,setHolidaySource]=useState("");
  const [selected,setSelected]=useState<DailyTask|null>(null),[outcome,setOutcome]=useState(""),[reference,setReference]=useState(""),[remarks,setRemarks]=useState(""),[review,setReview]=useState("");const seq=useRef(0);
  const load=useCallback(async(d:string)=>{const n=++seq.current;setBusy(true);setError("");setSources({});try{const r=await api.rpc("be_finance_daily_status_v1",{p_day:d||null});if(r.error||!r.data?.ok)throw r.error||new Error("Daily task status unavailable");if(n!==seq.current)return;setData(r.data);setDay(r.data.work_date);if(r.data.workday){const s=await api.rpc("be_finance_daily_sources_v1",{p_day:r.data.work_date});if(n!==seq.current)return;if(s.error)throw s.error;setSources(s.data||{});}}catch(e){if(n===seq.current)setError(errorText(e));}finally{if(n===seq.current)setBusy(false);}},[]);
  useEffect(()=>{void load("");return()=>{seq.current++;};},[load]);
+ // Follow a business-day rollover without discarding evidence that is being edited.
+ const lastBusinessDate=useRef<string|undefined>(undefined);
+ useEffect(()=>{
+  if(!businessDate)return;
+  if(lastBusinessDate.current&&lastBusinessDate.current!==businessDate){
+   if(selected||busy)return;
+   lastBusinessDate.current=businessDate;void load("");return;
+  }
+  lastBusinessDate.current=businessDate;
+ },[businessDate,selected,busy,load]);
  function open(task:DailyTask){setSelected(task);setOutcome(task.outcome||"");setReference(task.evidence_reference||"");setRemarks(task.remarks||"");setReview("");setError("");}
  async function save(action:"SUBMIT"|"VERIFY"|"RETURN"){
   if(!selected||!data||busy||day!==data.work_date)return;if(action==="VERIFY"&&!window.confirm(t("Confirm independent evidence review?","လွတ်လပ်သော အထောက်အထားစစ်ဆေးမှု အတည်ပြုမည်လား။")))return;
@@ -30,6 +51,11 @@ export default function FinanceDailyTasks({language="en",onRefresh}:{language?:"
  const done=data?.tasks.filter(task=>task.stage==="VERIFIED").length??0,total=data?.tasks.length??0;
  return <section className="space-y-4 rounded-xl border border-sky-400/40 bg-[#0b253b] p-4" aria-label="Daily Finance Tasks">
  <div className="flex flex-wrap justify-between gap-3"><div><h2 className="flex items-center gap-2 text-xl font-bold text-sky-200"><ClipboardList size={21}/>{t("Daily Finance Tasks & Verification","နေ့စဉ် ဘဏ္ဍာရေးတာဝန်နှင့် စစ်ဆေးမှု")}</h2><p className="mt-1 text-sm text-slate-300">{t("Complete today’s opening checklist using the previous mandatory day through yesterday and current opening evidence. Other Finance screens unlock only after independent verification. These tasks never post financial transactions.","ယမန်နေ့စာရင်းနှင့် ယနေ့ အဖွင့်အထောက်အထားကို စစ်ဆေး၍ အတည်ပြုပြီးမှ အခြား ဘဏ္ဍာရေးလုပ်ငန်းများ ဆောင်ရွက်ပါ။")}</p></div><button className={button} disabled={busy} onClick={()=>{setSelected(null);void load(day);onRefresh();}}><RefreshCw size={16}/>{t("Refresh","ပြန်တင်ရန်")}</button></div>
+ <div className="rounded-lg border border-sky-500/40 bg-sky-950/40 px-3 py-2 text-sm text-sky-100">
+  {t("Finance business day (Myanmar time):","ဘဏ္ဍာရေး လုပ်ငန်းရက် (မြန်မာစံတော်ချိန်):")} <strong>{data?.business_day_start??"00:01"} AM – {data?.business_day_end==="00:00"?"12:00":data?.business_day_end??"12:00"} AM {t("the next day","နောက်နေ့")}</strong>
+  <span className="block text-xs text-slate-300">{t("The midnight minute completes the previous workday. Sunday and gazetted public holidays are optional.","သန်းခေါင် ၁၂:၀၀ မိနစ်သည် ယခင်လုပ်ငန်းရက်တွင် ပါဝင်သည်။ တနင်္ဂနွေနှင့် တရားဝင်ရုံးပိတ်ရက်များတွင် တာဝန်များ ဆန္ဒအလျောက် ဆောင်ရွက်နိုင်သည်။")}</span>
+ </div>
+ {businessDate&&data&&businessDate!==data.today&&<p role="status" className="rounded-lg bg-amber-950/60 p-2 text-amber-100">{t("A new Finance business day has opened. Finish or close the current evidence edit to load the new day.","ဘဏ္ဍာရေးလုပ်ငန်းရက်အသစ် စတင်ပါပြီ။ လက်ရှိ အထောက်အထားကို သိမ်းပါ သို့မဟုတ် ပိတ်ပါ။")}</p>}
  {data?.oldest_overdue&&<div role="alert" className="flex items-center gap-2 rounded-lg border border-red-500 bg-red-950/70 p-3 text-sm font-bold text-red-200"><AlertTriangle size={20}/>{t("Overdue tasks: ","နောက်ကျနေသော တာဝန်များ: ")}{data.overdue_remaining} · {data.oldest_overdue}<button className={button+" ml-auto"} disabled={busy} onClick={()=>{setSelected(null);void load(data.oldest_overdue!);}}>{t("Open oldest overdue day","နောက်ကျရက် ဖွင့်ရန်")}</button></div>}
  <div className="flex flex-wrap items-end gap-3"><label className="text-xs text-slate-300">{t("Workday","လုပ်ငန်းရက်")}<input className={field+" block"} type="date" min={data?.starts_on} max={data?.today} value={day} onChange={e=>{setDay(e.target.value);setSelected(null);}}/></label><button className={button} disabled={busy||!day} onClick={()=>void load(day)}>{t("Open date","ရက်စွဲဖွင့်ရန်")}</button>{data&&<span className="text-sm text-slate-200">{t("Reminder deadline (Myanmar time)","သတိပေးချိန် (မြန်မာ)")}: {data.due_time.slice(0,5)} · {done}/{total} {t("verified","အတည်ပြုပြီး")}</span>}</div>
  {error&&<p role="alert" className="rounded-lg bg-red-950 p-3 text-red-200">{error}</p>}{notice&&<p role="status" className="text-sm text-emerald-300">{notice}</p>}
