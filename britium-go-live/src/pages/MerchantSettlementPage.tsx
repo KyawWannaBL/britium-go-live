@@ -1,3 +1,4 @@
+import FinancialCloseEvidencePanel from "@/components/finance/FinancialCloseEvidencePanel";
 import {completeReport} from "@/lib/completeReport";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, FileText, RefreshCw, WalletCards } from "lucide-react";
@@ -142,6 +143,7 @@ function printSettlement(report:SettlementReport,pdf:boolean) {
 }
 
 export default function MerchantSettlementPage(){
+ const [closeEvidenceOpen,setCloseEvidenceOpen]=useState(false);
  const [data,setData]=useState<Row>({rows:[],batches:[],payments:[],wallet:{}});
  const [canonicalMerchantNames,setCanonicalMerchantNames]=useState<Record<string,string>>({});
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(""),[message,setMessage]=useState("");
@@ -428,8 +430,10 @@ export default function MerchantSettlementPage(){
     <button className={button} disabled={loading||busy} onClick={()=>{void load();void loadRequests();}}><RefreshCw size={14} className="mr-1 inline"/>Refresh</button>
     <button className={button} disabled={loading||!visibleRows.length} onClick={()=>exportRows()}><Download size={14} className="mr-1 inline"/>Export unsettled ({visibleRows.length})</button>
     <button className={button} onClick={()=>setDrawer("history")}>Settled History</button>
+    <button type="button" className={button} onClick={()=>setCloseEvidenceOpen(true)}>Financial Close Evidence</button>
    </div>
   </header>
+  {closeEvidenceOpen&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3"><section role="dialog" aria-modal="true" aria-label="Financial close evidence" className="w-full max-w-5xl max-h-[90vh] overflow-y-auto rounded-xl border border-slate-700 bg-[#0a192f] p-4"><div className="mb-3 flex justify-end"><button type="button" className={button} onClick={()=>setCloseEvidenceOpen(false)}>Close evidence</button></div><FinancialCloseEvidencePanel screen="merchant-settlement"/></section></div>}
   {activeTab==="parcels"&&<div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-700 bg-[#0a192f] px-4 py-2 text-xs">
     <label>Parcel report <select aria-label="Parcel report scope" className="rounded-lg bg-white p-2 text-slate-900" value={reportScope} onChange={e=>setReportScope(e.target.value)}>
       {scopes.map(s=><option key={s.id} value={s.id}>{s.label} ({s.source.length})</option>)}
