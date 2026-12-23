@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { finishGoogleSignIn, googleReturnWorkspace, startGoogleSignIn } from "@/lib/googleOAuth";
 import GoogleSignInButton from "@/components/GoogleSignInButton";
+import {startHandoff,UAT_ORIGIN} from "@/lib/enterprise-handoff.mjs";
 import { getRiderSupabase } from "@/lib/riderPortalSupabase";
 
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -31,6 +32,8 @@ import {
 } from "lucide-react";
 function StaffGateway({onGoogle, loading}:{onGoogle:(field:boolean)=>void;loading:boolean}) {
  const [field,setField]=useState(false);
+ const [bridgeError,setBridgeError]=useState("");
+ async function beginEnterprise(){try{if((await supabase.auth.getSession()).data.session)throw Error("Sign out of the current UAT session before switching accounts.");window.location.assign(await startHandoff(sessionStorage,window.location.origin));}catch(e){setBridgeError(e instanceof Error?e.message:"Training sign-in unavailable.");}}
  return <main style={{background:'#08243b',minHeight:'100dvh',color:'#fff',padding:'clamp(24px,6vw,90px) 6vw'}}>
  <div style={{maxWidth:940,margin:'auto'}}>
  <strong style={{color:'#ffc358',letterSpacing:2}}>BRITIUM EXPRESS　/　UAT</strong>
@@ -43,6 +46,11 @@ function StaffGateway({onGoogle, loading}:{onGoogle:(field:boolean)=>void;loadin
  ['03 · Practice guide','မြန်မာဘာသာ လေ့ကျင့်ရေးလမ်းညွှန်','Read the guide before your first shift','/uat-guide.html']
  ].map(([title,mm,detail,url])=><a key={url} href={url} style={{display:'block',padding:22,borderRadius:14,background:'white',color:'#10324c',lineHeight:1.8}}><b style={{fontSize:18}}>{title} ↗</b><p style={{margin:'14px 0',color:'#006963'}}>{mm}</p><small>{detail}</small></a>)}
  </div>
+ {window.location.origin===UAT_ORIGIN&&<div style={{marginBottom:24}}>
+  <button disabled={loading} onClick={()=>void beginEnterprise()} style={{background:'#ffc358',color:'#08243b',fontWeight:700,padding:'14px 18px',borderRadius:10}}>Sign in with existing enterprise account (Finance pilot)</button>
+  <p style={{marginTop:8}}>Selected Finance and Super Admin participants only. Enterprise MFA required.</p>
+  {bridgeError&&<p role="alert" style={{color:'#ffcb98'}}>{bridgeError}</p>}
+ </div>}
  <label style={{display:'block',marginBottom:8}}>Google workspace</label>
  <select style={{padding:8,color:'#123',marginBottom:8}} aria-label="Google workspace" value={field?'field':'office'} onChange={e=>setField(e.target.value==='field')}><option value="office">Office & Finance</option><option value="field">Field team</option></select>
  <div style={{maxWidth:320}}><GoogleSignInButton disabled={loading} onClick={()=>onGoogle(field)}>Sign in with Google / Google ဖြင့် ဝင်ရောက်ရန်</GoogleSignInButton></div>
@@ -1301,4 +1309,5 @@ export default function Login() {
     </div>
   );
 }
+
 
