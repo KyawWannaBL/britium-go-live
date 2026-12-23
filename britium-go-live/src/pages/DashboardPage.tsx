@@ -8,6 +8,35 @@ const C={panel:"#0b2236",border:"#1a3a5c",sub:"#8fb2c9",gold:"#f6b84b",green:"#3
 const money=(v:any)=>v===null||v===undefined||v===""||!Number.isFinite(Number(v))?"Not available":Number(v).toLocaleString()+" MMK";
 const num=(v:any)=>v===null||v===undefined||v===""||!Number.isFinite(Number(v))?"Not available":Number(v).toLocaleString();
 
+// CSV is read-only and spreadsheet-safe for Way IDs and other text.
+const exceptionLabels:Record<string,string>={
+  COD_AMOUNT_MISMATCH_RECORDED_EXCESS:"COD amount mismatch — recorded excess",
+  COD_AMOUNT_MISMATCH_RECORDED_SHORT:"COD amount mismatch — recorded short",
+  SETTLEMENT_SHORT_OR_MISSING:"Insufficient recorded settlement",
+  STATUS_CONFLICT:"Finance ledger status conflict",
+  FINANCE_LEDGER_MISSING:"Finance ledger missing",
+  AMBIGUOUS_MATCH:"Ambiguous Way match",
+  MATCH_REVIEW_REQUIRED:"Additional evidence review"
+};
+const caseFields=[
+  ["delivery_way_id","Way ID"],["merchant_id","Merchant code"],["exception_category","Exception category"],
+  ["parcel_cod","Parcel COD (MMK)"],["wayplan_expected","Wayplan expected (MMK)"],["wayplan_collected","Wayplan collected (MMK)"],
+  ["ledger_status","Finance ledger status"],["ledger_expected","Finance ledger expected (MMK)"],["ledger_reported","Finance ledger reported (MMK)"],
+  ["ledger_settled","Finance ledger settled (MMK)"],["recorded_variance","Ledger settled less parcel COD (MMK)"],
+  ["projected_merchant_payable","Projected merchant payable (MMK)"],["settlement_reference_present","Settlement reference recorded"]
+];
+function exportReadOnlyCsv(filename:string,headers:string[],rows:any[][]){
+  const cell=(value:any)=>{
+    let s=value==null?"":String(value);
+    if(typeof value==="string"&&/^[=+\-@\t\r]/.test(s)) s="'"+s;
+    return '"'+s.replaceAll('"','""')+'"';
+  };
+  const csv="\uFEFF"+[headers,...rows].map(row=>row.map(cell).join(",")).join("\r\n");
+  const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8;"}));
+  const link=document.createElement("a");link.href=url;link.download=filename;
+  document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
 function Card({title,value,icon:Icon,accent=C.gold,sub}:{title:string;value:any;icon:any;accent?:string;sub?:string}){
   return <div className="rounded-2xl border p-5" style={{background:C.panel,borderColor:C.border}}>
     <div className="flex items-center justify-between gap-3"><div className="text-[11px] font-black uppercase tracking-wider" style={{color:C.sub}}>{title}</div><Icon size={18} color={accent}/></div>
@@ -62,8 +91,13 @@ export default function DashboardPage(){
   const validCount=(v:unknown)=>v!==null&&v!==undefined&&v!==""&&Number.isFinite(Number(v));
   const settlementReconciles=validCount(f.settlement_rows)&&validCount(f.pending_rows)&&validCount(f.settled_rows)
     ?Number(f.settlement_rows)===Number(f.pending_rows)+Number(f.settled_rows):null;
-  const warehouseReconciles=validCount(w.rows)&&validCount(w.inbound)&&validCount(w.awaiting_return_scan)
-    ?Number(w.rows)===Number(w.inbound)+Number(w.awaiting_return_scan):null;
+  const warehouseReconciles=[w.rows,w.inbound,w.received_rows,w.awaiting_initial_receipt,w.unique_way_ids,w.missing_way_id_rows,w.duplicate_way_rows].every(validCount)
+    ?Number(w.rows)===Number(w.received_rows)+Number(w.awaiting_initial_receipt)&&Number(w.inbound)===Number(w.received_rows)&&Number(w.unique_way_ids)===Number(w.rows)&&Number(w.missing_way_id_rows)===0&&Number(w.duplicate_way_rows)===0:null;
+  const codCases=Array.isArray(financeStages?.cross_ledger_cases)?financeStages.cross_ledger_cases:null;
+  const categoryCounts=codCases?.reduce((acc:any,c:any)=>{const key=c.exception_category||"MATCH_REVIEW_REQUIRED";acc[key]=(acc[key]||0)+1;return acc;},{});
+  const whReviewWays=Array.isArray(w.dispatch_evidence_review_ways)?w.dispatch_evidence_review_ways:null;
+  const exportFinanceCases=()=>{if(!codCases)return;exportReadOnlyCsv("Britium_COD_Exceptions.csv",caseFields.map(x=>x[1]),codCases.map(c=>caseFields.map(([k])=>c[k])));};
+  const exportWarehouseReview=()=>{if(!whReviewWays)return;exportReadOnlyCsv("Britium_Warehouse_Dispatch_Evidence_Review.csv",["Way ID","Evidence review"],whReviewWays.map((way:any)=>[way,"Delivered status; dispatch scan, prior dispatch timestamp and confirmed provider settlement not found in checked sources"]));};
   const snapshotAge=data?.as_of?Math.floor((Date.now()-new Date(data.as_of).getTime())/60000):null;
   const metricMeta="Metrics retain their server-defined scope. 'Today' means Myanmar business date; unlabeled inventory counts are current/cumulative.";
 
@@ -117,6 +151,24 @@ export default function DashboardPage(){
         {Number(merchant.other||0)>0&&<Card title="Other Merchant Statuses" value={num(merchant.other)} icon={DollarSign} accent={C.red} sub="Review unclassified merchant statuses"/>}
       </div>
       <div role="status" className={"mt-3 rounded-xl border p-3 text-sm "+(Number(financeStages?.cod_settled_waiting_merchant_remittance||0)>0?"border-amber-600/60 bg-amber-950/30 text-amber-200":"border-slate-700 bg-[#0b2236] text-slate-300")}><strong>Cross-ledger exception:</strong> {financeStages?num(financeStages.cod_settled_waiting_merchant_remittance)+" COD-settled way(s) still marked waiting COD remittance in the merchant projection. Review evidence before changing a status.":financeStageError||"Loading settlement reconciliation."}</div>
+      {codCases&&<div className="mt-3 rounded-xl border p-3" style={{borderColor:C.border,background:C.panel}}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h4 className="font-bold">COD exception evidence review</h4>
+          <button disabled={!codCases.length} onClick={exportFinanceCases} className="rounded-lg border border-sky-800 px-3 py-2 text-xs font-bold text-sky-200 disabled:opacity-50">Download COD exception CSV</button>
+        </div>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          {Object.entries(exceptionLabels).filter(([key])=>Number(categoryCounts?.[key]||0)>0).map(([key,label])=>
+            <div key={key} className="rounded-lg border border-slate-700 p-3"><div className="text-xs text-slate-300">{label}</div><div className="mt-1 text-xl font-bold text-amber-200">{num(categoryCounts[key])}</div></div>)}
+        </div>
+        <p className="mt-2 text-xs text-amber-200">Read-only review. Amounts are recorded ledger values, not confirmed bank receipts. A settled COD status does not authorize merchant payout. Resolve the listed evidence differences before any payment approval.</p>
+        {codCases.length>0&&<details className="mt-3"><summary className="cursor-pointer text-sm font-bold text-sky-200">View {num(codCases.length)} affected Ways</summary>
+          <div className="mt-2 max-h-[55vh] overflow-auto rounded-lg border border-slate-700">
+            <table className="w-full text-left text-xs"><thead className="sticky top-0 bg-[#102e45]"><tr>{caseFields.map(([k,label])=><th key={k} className="whitespace-nowrap p-2">{label}</th>)}</tr></thead>
+              <tbody>{codCases.map(c=><tr key={c.delivery_way_id} className="border-t border-slate-700">{caseFields.map(([k])=><td key={k} className="whitespace-nowrap p-2">{k==="exception_category"?(exceptionLabels[c[k]]||c[k]):k==="settlement_reference_present"?(c[k]?"Yes":"No"):["parcel_cod","wayplan_expected","wayplan_collected","ledger_expected","ledger_reported","ledger_settled","recorded_variance","projected_merchant_payable"].includes(k)?money(c[k]):String(c[k]??"Not available")}</td>)}</tr>)}</tbody>
+            </table>
+          </div>
+        </details>}
+      </div>}
       <p role="status" className={"mt-2 text-xs "+(merchantReconciles===true?"text-emerald-300":"text-amber-300")}>Merchant queue reconciliation: {merchantReconciles===true?"PASS — all merchant stages accounted for":merchantReconciles===false?"MISMATCH — check merchant projection stages":"Unavailable — merchant stage source not loaded"}.</p>
       <h3 className="mb-2 mt-6 font-extrabold text-slate-200">03 · Finance Projections (Not Confirmed Cash)</h3>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -135,11 +187,27 @@ export default function DashboardPage(){
         <Card title="Awaiting Return Scan" value={num(w.awaiting_return_scan)} icon={Warehouse} accent={C.red}/>
         <Card title="Ready for Wayplan" value={num(w.ready_for_wayplan)} icon={Truck} accent={C.blue}/>
         <Card title="Received (Cumulative)" value={num(w.inbound)} icon={Warehouse} accent={C.blue}/>
+        <Card title="Awaiting Initial Receipt" value={num(w.awaiting_initial_receipt)} icon={Warehouse} accent={C.gold} sub="No inbound receipt timestamp"/>
+        <Card title="Distinct Way IDs" value={num(w.unique_way_ids)} icon={Warehouse} accent={C.blue}/>
         <Card title="Dispatch Scanned" value={num(w.dispatch)} icon={Truck} accent={C.green}/>
         <Card title="Return Scans" value={num(w.returns)} icon={Warehouse} accent={C.red}/>
       </div>
       <p className="mt-2 text-xs" style={{color:C.sub}}>Warehouse source: operational scan lifecycle snapshot (cumulative). Received, dispatch scans and return scans are different milestones; do not add them as if mutually exclusive.</p>
-      <p className={"mt-2 text-xs "+(warehouseReconciles===true?"text-emerald-300":"text-amber-300")}>Warehouse inventory check: {warehouseReconciles===true?"PASS — Received + awaiting return scan equals warehouse rows":warehouseReconciles===false?"Review needed — scan categories are not an exact partition":"Not checked — metrics unavailable"}.</p>
+      <p role="status" className={"mt-2 text-xs "+(warehouseReconciles===true?"text-emerald-300":"text-amber-300")}>Warehouse inventory check: {warehouseReconciles===true?"PASS — received and awaiting initial receipt account for all unique warehouse Ways":warehouseReconciles===false?"REVIEW — receipt counts, duplicate or missing Way IDs do not reconcile":"Not checked — metrics unavailable"}.</p>
+      {validCount(w.received_awaiting_return)&&<p className="mt-1 text-xs text-slate-300">{num(w.received_awaiting_return)} already-received Ways are awaiting return scan; they are not additional inventory. Duplicate Way rows: {num(w.duplicate_way_rows)} · Missing Way IDs: {num(w.missing_way_id_rows)} · Dispatch scan without inbound receipt: {num(w.dispatch_without_inbound)}.</p>}
+      {validCount(w.delivered_without_physical_dispatch)&&<div className="mt-3 rounded-xl border p-3" style={{borderColor:C.border,background:C.panel}}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h4 className="font-bold">Dispatch evidence review</h4>
+          <button disabled={!whReviewWays?.length} onClick={exportWarehouseReview} className="rounded-lg border border-sky-800 px-3 py-2 text-xs font-bold text-sky-200 disabled:opacity-50">Download dispatch evidence CSV</button>
+        </div>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Card title="Delivered without physical dispatch scan" value={num(w.delivered_without_physical_dispatch)} icon={Warehouse} accent={C.gold}/>
+          <Card title="Prior dispatch timestamp found" value={num(w.delivered_legacy_dispatch_evidence)} icon={Warehouse} accent={C.blue}/>
+          <Card title="Confirmed provider settlement found" value={num(w.delivered_provider_receipt_evidence)} icon={Warehouse} accent={C.blue}/>
+          <Card title="Evidence follow-up required" value={num(w.delivered_dispatch_evidence_review)} icon={Warehouse} accent={C.red}/>
+        </div>
+        <p className="mt-2 text-xs text-slate-300">Return history without a physical dispatch scan: {num(w.returns_without_physical_dispatch)}; without any prior dispatch timestamp: {num(w.returns_without_any_dispatch_evidence)}. Alternative evidence may reflect provider or branch workflows. This is a documentary check, not a physical stock count. No scan history is synthesized.</p>
+      </div>}
     </section>}
 
     {hrView&&<section className="mt-5">
