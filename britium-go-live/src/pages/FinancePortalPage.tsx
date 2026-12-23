@@ -1,11 +1,24 @@
-// Live wrapper for Finance Portal.
-// Backend source is loaded inside EnterpriseLiveCenterPages through:
-// supabase.rpc("be_finance_portal_center")
-
-import {FinancePortalLivePage} from './EnterpriseLiveCenterPages';
-import BranchFinanceOversight from '@/components/finance/BranchFinanceOversight';
-import {CorporateFinanceReviewPanel} from '@/components/tariff/CorporateTariffPanel';
-import RiderWeightAmendmentReviews from '@/components/finance/RiderWeightAmendmentReviews';
+import {useState,useEffect} from "react";
+import {useSearchParams} from "react-router-dom";
+import {useLanguage} from "@/contexts/LanguageContext";
+import {FinancePortalLivePage} from "./EnterpriseLiveCenterPages";
+import BranchFinanceOversight from "@/components/finance/BranchFinanceOversight";
+import {CorporateFinanceReviewPanel} from "@/components/tariff/CorporateTariffPanel";
+import RiderWeightAmendmentReviews from "@/components/finance/RiderWeightAmendmentReviews";
+import FinanceDailyTasks,{useFinanceDailyControl} from "@/components/finance/FinanceDailyTasks";
+import FinanceAssignmentReports from "@/components/finance/FinanceAssignmentReports";
 export default function FinancePortalPage(){
- return <><BranchFinanceOversight/><RiderWeightAmendmentReviews/><CorporateFinanceReviewPanel/><FinancePortalLivePage/></>;
+ const daily=useFinanceDailyControl();
+ const {lang}=useLanguage(),language=lang==="en"?"en":"my";
+ const [params,setParams]=useSearchParams();
+ const [dirty,setDirty]=useState(false);
+ const locked=!daily.status||daily.status.blocked;
+ const assignment=locked||params.get("tab")==="assignment";
+ useEffect(()=>{if(locked&&params.get("tab")!=="assignment")setParams({tab:"assignment"},{replace:true});},[locked,params,setParams]);
+ return <div className="space-y-4 text-white">
+ <div className="rounded-lg border border-amber-400 bg-amber-950 p-3 text-amber-100 font-bold">UAT / SANDBOX ONLY — training records. Do not enter actual customer, bank or merchant evidence.</div>
+ {locked&&<div role="alert" className="rounded-lg border-2 border-red-500 bg-red-950 p-4 font-bold text-red-100">{language==="en"?"FINANCE LOCKED — complete and independently verify daily tasks first.":"နေ့စဉ် ဘဏ္ဍာရေးတာဝန် အတည်ပြုပြီးမှ အခြားလုပ်ငန်း ဆောင်ရွက်ပါ။"} {daily.status?.overdue_remaining??""} {daily.error&&<span>{daily.error}</span>} <button className="ml-2 rounded border px-2 py-1" onClick={()=>void daily.refresh()}>Refresh</button></div>}
+ <nav className="flex flex-wrap gap-2"><button className={"rounded-lg px-4 py-2 font-bold "+(assignment?"bg-sky-700":"bg-slate-800")} onClick={()=>setParams({tab:"assignment"})}>Daily Tasks & Reports</button><button className={"rounded-lg px-4 py-2 font-bold disabled:opacity-40 "+(!assignment?"bg-sky-700":"bg-slate-800")} disabled={locked} onClick={()=>{if(!dirty||window.confirm("Discard unsaved practice report edits?"))setParams({tab:"overview"});}}>Finance functions</button></nav>
+ {assignment?<><FinanceDailyTasks language={language} businessDate={daily.status?.today} onRefresh={()=>void daily.refresh()}/><FinanceAssignmentReports language={language} onDirtyChange={setDirty}/></>:<><BranchFinanceOversight/><RiderWeightAmendmentReviews/><CorporateFinanceReviewPanel/><FinancePortalLivePage/></>}
+ </div>;
 }
