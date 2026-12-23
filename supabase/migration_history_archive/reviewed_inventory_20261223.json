@@ -1,7 +1,7 @@
 {
   "format": 1,
   "reviewedDate": "2026-12-23",
-  "source": "Production Supabase migration version ledger; inventory reconciled against GitHub main 4236745294d7c06d00ab0a6b6c2938b4a83ec5d4 plus historical source migration on PR 411. Version identifiers and Git blob digests only; no SQL or source records exported.; 2026-12-23: production ledger re-read after the additive financial close migration, whose identical code-only SQL is mirrored in both directories.; 2026-12-23: re-read production ledger; independently applied financial reconciliation report migration is the only additional version, with identical code-only SQL mirrored in both directories.; production re-read after all three additive Financial Closing documentary migrations; live ledger re-read following the two additive Finance Assignment/Daily controls migrations (staged lock inactive). No historical version changed.; production ledger re-read after the additive 00:01 Myanmar Finance business-day function / reminder schedule update. Prior applied versions remain intact.",
+  "source": "Production Supabase migration version ledger; inventory reconciled against GitHub main 4236745294d7c06d00ab0a6b6c2938b4a83ec5d4 plus historical source migration on PR 411. Version identifiers and Git blob digests only; no SQL or source records exported.; 2026-12-23: production ledger re-read after the additive financial close migration, whose identical code-only SQL is mirrored in both directories.; 2026-12-23: re-read production ledger; independently applied financial reconciliation report migration is the only additional version, with identical code-only SQL mirrored in both directories.; production re-read after all three additive Financial Closing documentary migrations; live ledger re-read following the two additive Finance Assignment/Daily controls migrations (staged lock inactive). No historical version changed.; production ledger re-read after the additive 00:01 Myanmar Finance business-day function / reminder schedule update. Prior applied versions remain intact.; production ledger re-read after the additive historical monthly verification task centre migration: one applied version added, identical Git blob in both directories, no prior versions removed.",
   "production": [
     "20260410000000",
     "20260410000001",
@@ -671,7 +671,8 @@
     "20261223183812",
     "20261223185449",
     "20261223185508",
-    "20261223190958"
+    "20261223190958",
+    "20261223195956"
   ],
   "root": [
     {
@@ -2749,6 +2750,10 @@
     {
       "filename": "20261223190958_finance_daily_business_day_0001_v2.sql",
       "blob": "de700327e201b4fe337eb36585bcb10392c8cd8a"
+    },
+    {
+      "filename": "20261223195956_financial_close_documentary_task_centre_v1.sql",
+      "blob": "6aed5090d8eba51b0e11ddad25915b457f4108e0"
     }
   ],
   "nested": [
@@ -4887,6 +4892,10 @@
     {
       "filename": "20261223190958_finance_daily_business_day_0001_v2.sql",
       "blob": "de700327e201b4fe337eb36585bcb10392c8cd8a"
+    },
+    {
+      "filename": "20261223195956_financial_close_documentary_task_centre_v1.sql",
+      "blob": "6aed5090d8eba51b0e11ddad25915b457f4108e0"
     }
   ],
   "knownDrift": {
