@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const read=(p)=>readFileSync(new URL(p,import.meta.url),"utf8");
+const page=read("../src/pages/FinancePortalPage.tsx");
+for(const name of ["DocumentaryClosingWorkspace","PeriodReconciliationReport","FinancialCloseEvidencePanel","FinancialClosingProfitability","FinancePortalLivePage","BranchFinanceOversight","RiderWeightAmendmentReviews","CorporateFinanceReviewPanel"])assert.ok(page.includes("<"+name),name);
+assert.match(page,/UAT Sandbox — training only/);
+assert.match(page,/next\.set\("tab","closing"\)/);
+const client=read("../src/integrations/supabase/client.ts");
+assert.match(client,/const UAT_PROJECT_REF = "hgijdyfwmvskchsruknp"/);
+assert.match(client,/directSupabaseUrl !== UAT_PROJECT_URL/);
+assert.doesNotMatch(client,/dltavabvjwocknkyvwgz/);
+console.log("PASS: existing UAT Finance operations preserved, four closing components reachable and dedicated UAT client guard preserved");
