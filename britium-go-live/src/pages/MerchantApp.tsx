@@ -1,4 +1,7 @@
-import { lazy, Suspense, useState, type FormEvent, type ReactNode } from "react";
+import { lazy, Suspense, useState, useEffect, useRef, type FormEvent, type ReactNode } from "react";
+import { finishGoogleSignIn, googleReturnWorkspace, startGoogleSignIn } from "@/lib/googleOAuth";
+import GoogleSignInButton from "@/components/GoogleSignInButton";
+
 import { useAuth, getErrorMessage } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { supabase } from "@/integrations/supabase/client";
@@ -46,6 +49,21 @@ export default function MerchantApp() {
     catch (failure) { setError(getErrorMessage(failure)); }
     finally { setBusy(false); }
   }
+
+  const googleReturnHandled = useRef(false);
+  useEffect(() => {
+    if (googleReturnWorkspace() !== "merchant" || googleReturnHandled.current) return;
+    googleReturnHandled.current = true;
+    void perform(async () => {
+      const google = await finishGoogleSignIn("merchant");
+      if ((await supabase.auth.getSession()).data.session) {
+        throw new Error("Sign out before switching merchant accounts.");
+      }
+      const result = await supabase.auth.setSession({ access_token: google.access_token, refresh_token: google.refresh_token });
+      if (result.error || !result.data.user) throw result.error || new Error("Google session unavailable.");
+      await refreshProfile();
+    });
+  }, []);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -107,6 +125,9 @@ export default function MerchantApp() {
           </label>}
           <button className={buttonStyle} disabled={busy} type="submit">{busy ? t("Please wait…", "ခဏစောင့်ပါ…")
             : session ? t("Change password", "စကားဝှက် ပြောင်းရန်") : t("Sign in", "ဝင်ရောက်ရန်")}</button>
+          {!session && <GoogleSignInButton disabled={busy} onClick={() => void perform(() => startGoogleSignIn("merchant", supabase))}>
+            {t("Sign in with Google", "Google ဖြင့် ဝင်ရောက်ရန်")}
+          </GoogleSignInButton>}
           {session
             ? <button type="button" disabled={busy} className="text-sm underline" onClick={() => void perform(signOut)}>{t("Switch account", "အကောင့် ပြောင်းရန်")}</button>
             : <a className="block text-sm text-[#d5e8f5] underline" href="/#/forgot-password">{t("Forgot password?", "စကားဝှက် မေ့နေပါသလား။")}</a>}
