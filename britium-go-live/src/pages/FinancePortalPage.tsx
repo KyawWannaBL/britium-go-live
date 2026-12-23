@@ -14,6 +14,7 @@ import FinanceSettlementDayEvents from "@/components/finance/FinanceSettlementDa
 import ParcelPhotoGallery from "@/components/parcel/ParcelPhotoGallery";
 import DeliveryIncomeReport from "@/components/finance/DeliveryIncomeReport";
 import ThirdPartySettlementPanel from "@/components/finance/ThirdPartySettlementPanel";
+import FinancialClosingProfitability from "@/components/finance/FinancialClosingProfitability";
 
 const sections=[
  {id:"overview",label:"Overview",mm:"ခြုံငုံကြည့်ရှုမှု",icon:LayoutDashboard,color:"#38bdf8",description:"See today's money, Wayplans and live field-collection health.",action:"Review live position"},
@@ -22,6 +23,7 @@ const sections=[
  {id:"cod",label:"COD Review",mm:"COD စိစစ်ခြင်း",icon:FileCheck2,color:"#a78bfa",description:"Filter the Way-level COD queue, resolve exceptions and export selected rows.",action:"Review Way-level COD"},
  {id:"third-party",label:"Third-party Settlement",mm:"ပြင်ပပို့ဆောင်သူ ငွေရှင်း",icon:WalletCards,color:"#2dd4bf",description:"Reconcile provider COD, delivery charges, evidence and confirmed income.",action:"Review provider settlements"},
  {id:"income",label:"Delivery Income & GP",mm:"ပို့ဆောင်မှုဝင်ငွေ / အကြမ်းအမြတ်",icon:TrendingUp,color:"#2dd4bf",description:"Separate COD, item value, delivery income and pending third-party / gate costs with sortable exports.",action:"Review income and costs"},
+ {id:"closing",label:"Financial Closing & Profitability",mm:"လစဉ်စာရင်းပိတ်နှင့် အမြတ်အရှုံး",icon:BookOpen,color:"#fbbf24",description:"Review monthly source evidence, posted GL and outstanding close requirements.",action:"Review monthly financial close"},
  {id:"reports",label:"Reports & Audit",mm:"အစီရင်ခံစာများ",icon:FileBarChart2,color:"#67e8f9",description:"Choose report basis, timeline, worker and exception; generate Excel or PDF.",action:"Generate filtered report"},
  {id:"branches",label:"Branch Finance",mm:"ရုံးခွဲ ငွေကြေး",icon:Building2,color:"#fb923c",description:"Inspect branch cash reports, exceptions and approvals.",action:"Inspect branch position"},
  {id:"photos",label:"Parcel Photos",mm:"ပါဆယ်ဓာတ်ပုံများ",icon:Camera,color:"#38bdf8",description:"Review pickup photos and delivery proof by Way ID or merchant.",action:"Review parcel evidence"},
@@ -36,6 +38,7 @@ const guidance:Record<FinanceTab,{headline:string;steps:string[];note:string}>={
  cod:{headline:"Resolve Way-level COD discrepancies",steps:["Filter the COD queue by status, merchant or Way ID","Compare expected collection, recorded payment and evidence","Use Finance Review only with authorized evidence","Export the filtered queue as PDF or Excel"],note:"Exports represent the currently loaded and filtered COD queue; confirm the count before using."},
  "third-party":{headline:"Reconcile verified provider settlements",steps:["Search pending or confirmed Ways","Verify delivery, provider statement and actual receipt","Confirm only eligible Ways with reconciled COD and supporting references"],note:"Opening or filtering this screen never posts a settlement."},
  income:{headline:"Review verified revenue and pending costs",steps:["Filter registration dates, merchant, service and provisional provider route","Separate COD and item value from Britium delivery revenue projection","Review missing provider and gate invoices before approving COGS or GP","Export the filtered Excel or PDF management report"],note:"Unverified cost is not zero COGS. No GP is presented until evidence is reconciled."},
+ closing:{headline:"Reconcile the standalone financial close",steps:["Compare monthly source evidence with the posted general ledger","Review payroll, funding, expenses and unresolved revenue","Keep the financial period open until all evidence is complete"],note:"Historical fee potential is not earned profit. This workspace never posts a payment, expense, journal or closure."},
  reports:{headline:"Select the correct accounting date",steps:["Use the Finance SETTLED date report for actual settlement posting days","Use the Cashier / Wayplan report for dispatch-day accountability","Set From and Through dates, then worker and discrepancy filters","Export Excel or open PDF / Print"],note:"These date bases are deliberately separate; matching the wrong dates can create false discrepancies."},
  branches:{headline:"Inspect branch finance independently",steps:["Choose the operating branch","Check reported cash and outstanding expenses","Review funding and approvals","Record unresolved differences with supporting evidence"],note:"A branch report is not a replacement for central COD reconciliation."},
  photos:{headline:"Find a parcel photo",steps:["Filter by photo date, merchant or Way ID","Open a photo to review or download it"],note:""},
@@ -182,6 +185,7 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
       ["field","Clear team settlement","Signatures · Wayplan · authorization",ClipboardCheck,"#fbbf24"],
       ["cod","Review COD differences","Expected vs collected · exceptions",AlertTriangle,"#a78bfa"],
       ["third-party","Review provider settlements","Provider · COD · settlement evidence",WalletCards,"#2dd4bf"],
+      ["closing","Review monthly financial close","Monthly P&L evidence · funding · close checks",BookOpen,"#fbbf24"],
       ["reports","Download daily report","Date range · worker · PDF / Excel",FileBarChart2,"#67e8f9"]
      ] as const).map(([tab,title,subtitle,QuickIcon,color])=><button key={tab} type="button" onClick={()=>setTab(tab)} className="group flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-3 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-sky-300 hover:bg-sky-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400">
       <span className="rounded-lg p-2.5" style={{backgroundColor:color+"1c",color}}><QuickIcon size={19}/></span>
@@ -211,6 +215,7 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
     {active==="cod"&&<FinancePortalLivePage section="cod"/>}
     {active==="third-party"&&<ThirdPartySettlementPanel language={language}/>}
     {active==="income"&&<DeliveryIncomeReport language={language}/>}
+    {active==="closing"&&<FinancialClosingProfitability/>}
     {active==="reports"&&<div className="space-y-5"><FinanceSettlementDayEvents/><DailyCashierSettlementPanel mode="finance" readOnly/></div>}
     {active==="branches"&&<BranchFinanceOversight/>}
     {active==="photos"&&<ParcelPhotoGallery translate={tr}/>}
