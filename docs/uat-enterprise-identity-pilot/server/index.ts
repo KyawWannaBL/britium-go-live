@@ -41,13 +41,22 @@ Deno.serve(async(req)=>{
     return {
      assurance:async()=>{const {data,error}=await auth.mfa.getAuthenticatorAssuranceLevel();if(error)throw Error("MFA unavailable");return data;},
      verifiedTotpFactor:async()=>{const {data,error}=await auth.mfa.listFactors();if(error)throw Error("MFA unavailable");return data.totp.find(x=>x.status==="verified")?.id;},
-     challenge:async(factorId:string)=>{const {data,error}=await auth.mfa.challenge({factorId});if(error)throw Error("MFA unavailable");return data.id;},
-     verify:async(factorId:string,challengeId:string,code:string)=>{const {error}=await auth.mfa.verify({factorId,challengeId,code});if(error)throw Error("MFA failed");},
+     challengeAndVerify:async(factorId:string,code:string)=>{
+      const {error}=await auth.mfa.challengeAndVerify({factorId,code});
+      if(error){
+       const code=error.code==="mfa_verification_failed"?"MFA_CODE_REJECTED":error.code==="mfa_ip_address_mismatch"||error.code==="mfa_challenge_expired"?"MFA_RETRY_NATIVE_CHALLENGE":"MFA_UNAVAILABLE";
+       throw Object.assign(Error("MFA failed"),{code});
+      }
+     },
      session:async()=>{const {data,error}=await auth.getSession();if(error)throw Error("invalid local session");return data.session;}
     };
    }
   };
   const result=body?.ticket?await finishSecureExchange(body,deps,service):await startSecureExchange(body,deps,service);
   return respond(result);
- }catch{return respond({error:"Training sign-in unavailable. Restart sign-in or contact your administrator."},403);}
+ }catch(e){
+  const code=(e as {code?:string})?.code;
+  const allowed=["MFA_TICKET_EXPIRED","MFA_CODE_REJECTED","MFA_RETRY_NATIVE_CHALLENGE","MFA_UNAVAILABLE"];
+  return respond({error:"Training sign-in unavailable. Restart sign-in or contact your administrator.",code:allowed.includes(code??"")?code:"SIGNIN_RESTART_REQUIRED"},403);
+ }
 });
