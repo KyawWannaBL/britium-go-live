@@ -249,10 +249,10 @@ function AuthLayout() {
 function FinanceDailyRouteGate({children}:{children:ReactNode}) {
   const {profile}=useAuth();
   const {pathname}=useLocation();
-  const financePaths=["/finance/data-entry-review","/finance/merchant-settlement","/finance/accounting","/finance/accounting-master","/cod-settlement","/rider-settlement","/branch-team/finance","/branch-team/accounts","/accounts"];
+  const allowedDuringLock=["/finance","/finance/third-party-settlement","/profile","/settings"];
   const role=normalizeRole(profile?.role);
   const financeRoles=["finance","accountant","finance-user","finance-admin","finance-manager","finm","bil","ar","branch-finance","branch-accountant"];
-  if(!financePaths.includes(pathname)||!financeRoles.includes(role))return <>{children}</>;
+  if(allowedDuringLock.includes(pathname)||!financeRoles.includes(role))return <>{children}</>;
   return <FinanceDailyRestricted>{children}</FinanceDailyRestricted>;
 }
 function FinanceDailyRestricted({children}:{children:ReactNode}){
