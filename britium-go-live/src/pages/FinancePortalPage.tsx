@@ -15,6 +15,7 @@ import ParcelPhotoGallery from "@/components/parcel/ParcelPhotoGallery";
 import DeliveryIncomeReport from "@/components/finance/DeliveryIncomeReport";
 import ThirdPartySettlementPanel from "@/components/finance/ThirdPartySettlementPanel";
 import FinancialCloseEvidencePanel from "@/components/finance/FinancialCloseEvidencePanel";
+import DocumentaryClosingWorkspace from "@/components/finance/DocumentaryClosingWorkspace";
 import FinancialClosingProfitability from "@/components/finance/FinancialClosingProfitability";
 import PeriodReconciliationReport from "@/components/finance/PeriodReconciliationReport";
 
@@ -217,6 +218,7 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
     {active==="cod"&&<FinancePortalLivePage section="cod"/>}
     {active==="third-party"&&<ThirdPartySettlementPanel language={language}/>}
     {active==="income"&&<DeliveryIncomeReport language={language}/>}
+    {active==="closing"&&<DocumentaryClosingWorkspace initialMonth={params.get("closeMonth")}/>}
     {active==="closing"&&<PeriodReconciliationReport/>}
     {["closing","income","cod","third-party","cashier","field","reports","controls","branches"].includes(active)&&<FinancialCloseEvidencePanel key={active} screen={active} initialMonth={params.get("closeMonth")} initialStream={params.get("closeWorkstream")} onOpenClosing={(month,stream)=>navigate("/finance?tab=closing&closeMonth="+month+"&closeWorkstream="+stream)}/>}
     {active==="closing"&&<FinancialClosingProfitability/>}
