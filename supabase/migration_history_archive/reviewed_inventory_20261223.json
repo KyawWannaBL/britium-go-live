@@ -1,7 +1,7 @@
 {
   "format": 1,
   "reviewedDate": "2026-12-23",
-  "source": "Production Supabase migration version ledger; inventory reconciled against GitHub main 4236745294d7c06d00ab0a6b6c2938b4a83ec5d4 plus historical source migration on PR 411. Version identifiers and Git blob digests only; no SQL or source records exported.; 2026-12-23: production ledger re-read after the additive financial close migration, whose identical code-only SQL is mirrored in both directories.; 2026-12-23: re-read production ledger; independently applied financial reconciliation report migration is the only additional version, with identical code-only SQL mirrored in both directories.; production re-read after all three additive Financial Closing documentary migrations",
+  "source": "Production Supabase migration version ledger; inventory reconciled against GitHub main 4236745294d7c06d00ab0a6b6c2938b4a83ec5d4 plus historical source migration on PR 411. Version identifiers and Git blob digests only; no SQL or source records exported.; 2026-12-23: production ledger re-read after the additive financial close migration, whose identical code-only SQL is mirrored in both directories.; 2026-12-23: re-read production ledger; independently applied financial reconciliation report migration is the only additional version, with identical code-only SQL mirrored in both directories.; production re-read after all three additive Financial Closing documentary migrations; live ledger re-read following the two additive Finance Assignment/Daily controls migrations (staged lock inactive). No historical version changed.",
   "production": [
     "20260410000000",
     "20260410000001",
@@ -668,7 +668,9 @@
     "20261223173925",
     "20261223182658",
     "20261223183338",
-    "20261223183812"
+    "20261223183812",
+    "20261223185449",
+    "20261223185508"
   ],
   "root": [
     {
@@ -2734,6 +2736,14 @@
     {
       "filename": "20261223183812_financial_close_document_link_v1.sql",
       "blob": "2038dd9ff397e6250293b6a1a9a64868698801b7"
+    },
+    {
+      "filename": "20261223185449_finance_assignment_evidence_workspace_v1.sql",
+      "blob": "45b28d6853fede15254a7bd12b99346cd43a3a03"
+    },
+    {
+      "filename": "20261223185508_finance_daily_assignment_controls_v1.sql",
+      "blob": "b27e4dc404a05b0d698e944cd0ab7f01356b10c3"
     }
   ],
   "nested": [
@@ -4860,6 +4870,14 @@
     {
       "filename": "20261223183812_financial_close_document_link_v1.sql",
       "blob": "2038dd9ff397e6250293b6a1a9a64868698801b7"
+    },
+    {
+      "filename": "20261223185449_finance_assignment_evidence_workspace_v1.sql",
+      "blob": "45b28d6853fede15254a7bd12b99346cd43a3a03"
+    },
+    {
+      "filename": "20261223185508_finance_daily_assignment_controls_v1.sql",
+      "blob": "b27e4dc404a05b0d698e944cd0ab7f01356b10c3"
     }
   ],
   "knownDrift": {

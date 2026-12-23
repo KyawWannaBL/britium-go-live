@@ -7,6 +7,7 @@ import Sidebar from "@/components/Sidebar";
 import AppErrorBoundary from "@/components/system/AppErrorBoundary";
 import EnvironmentBadge from "@/components/system/EnvironmentBadge";
 import WarehousePendingGlobalAlert from "@/components/WarehousePendingGlobalAlert";
+import {useFinanceDailyControl} from "@/components/finance/FinanceDailyTasks";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { LanguageProvider, useLanguage } from "@/contexts/LanguageContext";
 import { normalizeRole, defaultPortalForRole } from "@/lib/portalRegistry";
@@ -238,10 +239,27 @@ function AuthLayout() {
   return (
     <AppShell>
       <Suspense fallback={<PageLoader />}>
-        <Outlet />
+        <FinanceDailyRouteGate><Outlet /></FinanceDailyRouteGate>
       </Suspense>
     </AppShell>
   );
+}
+
+// Finance-specific routes cannot bypass the daily opening verification by deep link.
+function FinanceDailyRouteGate({children}:{children:ReactNode}) {
+  const {profile}=useAuth();
+  const {pathname}=useLocation();
+  const allowedDuringLock=["/finance","/finance/third-party-settlement","/profile","/settings"];
+  const role=normalizeRole(profile?.role);
+  const financeRoles=["finance","accountant","finance-user","finance-admin","finance-manager","finm","bil","ar","branch-finance","branch-accountant"];
+  if(allowedDuringLock.includes(pathname)||!financeRoles.includes(role))return <>{children}</>;
+  return <FinanceDailyRestricted>{children}</FinanceDailyRestricted>;
+}
+function FinanceDailyRestricted({children}:{children:ReactNode}){
+ const daily=useFinanceDailyControl();
+ if(!daily.status&&!daily.error)return <PageLoader/>;
+ if(!daily.status||daily.status.blocked)return <Navigate to="/finance?tab=overview" replace/>;
+ return <>{children}</>;
 }
 
 function AppRoutes() {

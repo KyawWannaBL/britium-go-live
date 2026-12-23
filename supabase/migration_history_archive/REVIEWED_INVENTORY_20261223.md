@@ -17,3 +17,8 @@ The additive `20261223173925_financial_reconciliation_report_v1.sql` is the only
 ## Documentary closing integration
 
 Production's migration ledger was re-read: 666 versions, with three additional migrations for documentary review, document verification and verified-document reuse. The source SQL matches the applied migration statements; each migration is mirrored byte-for-byte in the two active migration directories. Existing known discrepancies and strict replay restrictions remain unchanged. Only code and audit metadata are committed; documentary case data and evidence stay private. These workflows do not post journals, create merchant payments, mutate parcels or lock accounting periods.
+
+
+## Finance assignment reports and daily task controls
+
+Production ledger re-read: 668 versions; both additive migrations are mirrored byte-for-byte in both migration folders, and no prior applied version is missing. The daily workday policy is Monday–Saturday, with published gazette holidays optional; the mandatory lock is staged inactive until the updated Finance portal is verified in production. Existing historical drift and strict-replay restriction are unchanged. Workbook source values and supporting records are private and are not committed. No parcel, payment, settlement or journal record was modified by installation.
