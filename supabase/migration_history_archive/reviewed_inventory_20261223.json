@@ -1,7 +1,7 @@
 {
   "format": 1,
   "reviewedDate": "2026-12-23",
-  "source": "Production Supabase migration version ledger; inventory reconciled against GitHub main 4236745294d7c06d00ab0a6b6c2938b4a83ec5d4 plus historical source migration on PR 411. Version identifiers and Git blob digests only; no SQL or source records exported.; 2026-12-23: production ledger re-read after the additive financial close migration, whose identical code-only SQL is mirrored in both directories.",
+  "source": "Production Supabase migration version ledger; inventory reconciled against GitHub main 4236745294d7c06d00ab0a6b6c2938b4a83ec5d4 plus historical source migration on PR 411. Version identifiers and Git blob digests only; no SQL or source records exported.; 2026-12-23: production ledger re-read after the additive financial close migration, whose identical code-only SQL is mirrored in both directories.; 2026-12-23: re-read production ledger; independently applied financial reconciliation report migration is the only additional version, with identical code-only SQL mirrored in both directories.",
   "production": [
     "20260410000000",
     "20260410000001",
@@ -664,7 +664,8 @@
     "20261223150445",
     "20261223152631",
     "20261223153224",
-    "20261223172145"
+    "20261223172145",
+    "20261223173925"
   ],
   "root": [
     {
@@ -2714,6 +2715,10 @@
     {
       "filename": "20261223172145_financial_closing_profitability_v1.sql",
       "blob": "d228628906e2594452edc61b5cf020c7964fc5d4"
+    },
+    {
+      "filename": "20261223173925_financial_reconciliation_report_v1.sql",
+      "blob": "b00c2bcfee7808ff6fd198cabeeb58406b15f020"
     }
   ],
   "nested": [
@@ -4824,6 +4829,10 @@
     {
       "filename": "20261223172145_financial_closing_profitability_v1.sql",
       "blob": "d228628906e2594452edc61b5cf020c7964fc5d4"
+    },
+    {
+      "filename": "20261223173925_financial_reconciliation_report_v1.sql",
+      "blob": "b00c2bcfee7808ff6fd198cabeeb58406b15f020"
     }
   ],
   "knownDrift": {
