@@ -36,3 +36,6 @@ export const supabase = createClient(directSupabaseUrl, supabaseAnonKey, {
 
 export default supabase;
 export const isSupabaseConfigured = true;
+
+// Public browser OAuth connection; UAT remains bound to its isolated project.
+export const googleOAuthConfig = { url: directSupabaseUrl, anon: supabaseAnonKey, ready: isSupabaseConfigured };

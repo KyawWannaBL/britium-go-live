@@ -1,62 +1,10 @@
-import {getRiderSupabase} from "@/lib/riderPortalSupabase";
-
-const trainingOrigin="https://britium-go-live-git-uat-mandala-bd230c-britium-ventures-website.vercel.app";
-function StaffGateway({onGoogle}:{onGoogle:(credential:string,nonce:string,field:boolean)=>Promise<void>}) {
- const slot=React.useRef<HTMLDivElement>(null)
- const [field,setField]=useState(false)
- const [status,setStatus]=useState("Google sign-in is not enabled. Use your UAT password.")
- const clientId=String(import.meta.env.VITE_UAT_GOOGLE_CLIENT_ID||'').trim()
- const ready=[trainingOrigin,"https://uat.britiumexpress.com"].includes(location.origin)&&clientId.endsWith('.apps.googleusercontent.com')
- const callback=React.useRef(onGoogle)
- callback.current=onGoogle
- useEffect(()=>{
-  if(!ready)return
-  let active=true
-  const mount=slot.current!
-  mount.replaceChildren()
-  async function setup(){
-   setStatus("Checking Google sign-in…")
-   const result=await fetch('https://hgijdyfwmvskchsruknp.supabase.co/auth/v1/settings',{headers:{apikey:import.meta.env.VITE_SUPABASE_ANON_KEY}})
-   if(!result.ok||!(await result.json()).external?.google)throw Error()
-   if(!(window as any).google?.accounts?.id)await new Promise<void>((resolve,reject)=>{
-    const script=document.createElement('script')
-    script.src='https://accounts.google.com/gsi/client'
-    script.onload=()=>resolve();script.onerror=reject;document.head.append(script)
-   })
-   const nonce=crypto.randomUUID()+crypto.randomUUID()
-   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(nonce))),n=>n.toString(16).padStart(2,'0')).join('')
-   if(!active)return
-   const id=(window as any).google.accounts.id
-   id.initialize({client_id:clientId,nonce:hash,auto_select:false,callback:(response:{credential:string})=>{
-    if(!active||!response.credential)return
-    active=false;mount.replaceChildren();setStatus("Reload to retry Google sign-in.")
-    void callback.current(response.credential,nonce,field)
-   }})
-   id.renderButton(mount,{theme:'outline',size:'large'})
-   setStatus("Use your registered training email only.")
-  }
-  setup().catch(()=>{if(active)setStatus("Google unavailable. Use your UAT password.")})
-  return ()=>{active=false;mount.replaceChildren()}
- },[field,ready])
- return <main style={{background:'#08243b',minHeight:'100dvh',color:'#fff',padding:'clamp(24px,6vw,90px) 6vw'}}>
- <div style={{maxWidth:940,margin:'auto'}}>
- <strong style={{color:'#ffc358',letterSpacing:2}}>BRITIUM EXPRESS　/　UAT</strong>
- <h1 style={{fontSize:'clamp(28px,5vw,48px)',fontWeight:700,margin:'14px 0'}}>Staff training centre</h1>
- <p>မိမိတာဝန်နှင့် ကိုက်ညီသော ဝင်ပေါက်ကို ရွေးပါ။ လေ့ကျင့်ရေးအကောင့်ဖြင့် ဝင်ပြီး Team shift ကိုနှိပ်ပါ။</p>
- <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(240px,100%),1fr))',gap:16,margin:'28px 0'}}>
- {[
- ['01 · Office & Finance','ရုံးချုပ်၊ ဌာနခွဲ၊ ဂိုဒေါင်နှင့် ငွေစာရင်း','Data Entry · CS · Warehouse · Operations · Finance · Trainers','#/login'],
- ['02 · Field team','ပစ္စည်းယူခြင်းနှင့် ပို့ဆောင်ခြင်း','Rider · Driver · Helper','#/rider-app'],
- ['03 · Practice guide','မြန်မာဘာသာ လေ့ကျင့်ရေးလမ်းညွှန်','Read the guide before your first shift','/uat-guide.html']
- ].map(([title,mm,detail,url])=><a key={url} href={url} style={{display:'block',padding:22,borderRadius:14,background:'white',color:'#10324c',lineHeight:1.8}}><b style={{fontSize:18}}>{title} ↗</b><p style={{margin:'14px 0',color:'#006963'}}>{mm}</p><small>{detail}</small></a>)}
- </div>
- {ready&&<select style={{padding:8,color:'#123',marginBottom:8}} aria-label="Google workspace" value={field?'field':'office'} onChange={e=>setField(e.target.value==='field')}><option value="office">Google · Office</option><option value="field">Google · Field team</option></select>}
- <div ref={slot}/><p style={{marginTop:10,color:'#d2e4ed'}}>{status}</p>
- </div></main>
-}
 // @ts-nocheck
 import React, { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { finishGoogleSignIn, googleReturnWorkspace, startGoogleSignIn } from "@/lib/googleOAuth";
+import GoogleSignInButton from "@/components/GoogleSignInButton";
+import { getRiderSupabase } from "@/lib/riderPortalSupabase";
+
 import { useLanguage } from "@/contexts/LanguageContext";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import { useAuth } from "@/contexts/AuthContext";
@@ -81,6 +29,27 @@ import {
   ShieldCheck,
   UserPlus,
 } from "lucide-react";
+function StaffGateway({onGoogle, loading}:{onGoogle:(field:boolean)=>void;loading:boolean}) {
+ const [field,setField]=useState(false);
+ return <main style={{background:'#08243b',minHeight:'100dvh',color:'#fff',padding:'clamp(24px,6vw,90px) 6vw'}}>
+ <div style={{maxWidth:940,margin:'auto'}}>
+ <strong style={{color:'#ffc358',letterSpacing:2}}>BRITIUM EXPRESS　/　UAT</strong>
+ <h1 style={{fontSize:'clamp(28px,5vw,48px)',fontWeight:700,margin:'14px 0'}}>Staff training centre</h1>
+ <p>မိမိတာဝန်နှင့် ကိုက်ညီသော ဝင်ပေါက်ကို ရွေးပါ။ လေ့ကျင့်ရေးအကောင့်ဖြင့် ဝင်ပြီး Team shift ကိုနှိပ်ပါ။</p>
+ <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(240px,100%),1fr))',gap:16,margin:'28px 0'}}>
+ {[
+ ['01 · Office & Finance','ရုံးချုပ်၊ ဌာနခွဲ၊ ဂိုဒေါင်နှင့် ငွေစာရင်း','Data Entry · CS · Warehouse · Operations · Finance · Trainers','#/login'],
+ ['02 · Field team','ပစ္စည်းယူခြင်းနှင့် ပို့ဆောင်ခြင်း','Rider · Driver · Helper','#/rider-app'],
+ ['03 · Practice guide','မြန်မာဘာသာ လေ့ကျင့်ရေးလမ်းညွှန်','Read the guide before your first shift','/uat-guide.html']
+ ].map(([title,mm,detail,url])=><a key={url} href={url} style={{display:'block',padding:22,borderRadius:14,background:'white',color:'#10324c',lineHeight:1.8}}><b style={{fontSize:18}}>{title} ↗</b><p style={{margin:'14px 0',color:'#006963'}}>{mm}</p><small>{detail}</small></a>)}
+ </div>
+ <label style={{display:'block',marginBottom:8}}>Google workspace</label>
+ <select style={{padding:8,color:'#123',marginBottom:8}} aria-label="Google workspace" value={field?'field':'office'} onChange={e=>setField(e.target.value==='field')}><option value="office">Office & Finance</option><option value="field">Field team</option></select>
+ <div style={{maxWidth:320}}><GoogleSignInButton disabled={loading} onClick={()=>onGoogle(field)}>Sign in with Google / Google ဖြင့် ဝင်ရောက်ရန်</GoogleSignInButton></div>
+ <p style={{marginTop:10,color:'#d2e4ed'}}>Use your registered UAT email. If Google is unavailable, use your UAT password.</p>
+ </div></main>
+}
+
 const REMEMBER_ME_KEY = "britium_remember_me";
 
 const SUPABASE_CONFIGURED = isSupabaseConfigured;
@@ -357,6 +326,58 @@ export default function Login() {
     return true;
   }
 
+
+  async function beginGoogle(field = portalType === "rider") {
+    clearMessages();
+    setLoading(true);
+    try {
+      setRememberMe(remember);
+      await startGoogleSignIn(field ? "field" : "office", field ? getRiderSupabase() : supabase);
+    } catch (failure: any) {
+      setErrorMsg(failure?.message || "Google sign-in could not be started. Use your password.");
+    } finally { setLoading(false); }
+  }
+
+  const googleReturnHandled = React.useRef(false);
+  useEffect(() => {
+    const scope = googleReturnWorkspace();
+    if (!scope || googleReturnHandled.current) return;
+    googleReturnHandled.current = true;
+    if (scope === "field") { nav("/rider-app", { replace: true }); return; }
+    if (scope === "merchant") {
+      window.location.replace("/merchant" + window.location.search);
+      return;
+    }
+    void (async () => {
+      let signed = false;
+      clearMessages();
+      setLoading(true);
+      try {
+        const session = await finishGoogleSignIn("office");
+        if ((await supabase.auth.getSession()).data.session) {
+          throw new Error("Sign out of your current workspace before switching accounts.");
+        }
+        const { data, error } = await supabase.auth.setSession({
+          access_token: session.access_token, refresh_token: session.refresh_token
+        });
+        if (error || !data.user) throw error || new Error("Google session could not be established.");
+        signed = true;
+        const prof = await loadProfile(data.user.id);
+        if (["rider", "driver", "helper"].includes(prof.role)) throw new Error("Use the Field team entrance for rider, driver or helper access.");
+        await auth.refreshProfile();
+        setCurrentRole(prof.role);
+        setTargetPath(defaultPortalForRole(prof.role) || "/dashboard");
+        setPendingPasswordChange(prof.mustChange);
+        if (!await ensureMfa(prof.role)) return;
+        if (prof.mustChange) { setView("force_change"); return; }
+        await goAfterAuth(prof.role);
+      } catch (failure: any) {
+        if (signed) await supabase.auth.signOut({ scope: "local" });
+        setErrorMsg(failure?.message || "Google sign-in could not be verified. Use your password.");
+      } finally { setLoading(false); }
+    })();
+  }, []);
+
   async function handleLogin(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     // Browser autofill may update the visible controls without firing React change events.
@@ -548,38 +569,8 @@ export default function Login() {
   }
 
 
-  async function googleLogin(credential:string,nonce:string,field:boolean){
-    const client=field?getRiderSupabase():supabase
-    let signed=false
-    try{
-      clearMessages()
-      if((await client.auth.getSession()).data.session)throw Error("Sign out of the current workspace before switching accounts.")
-      setLoading(true)
-      const result=await client.auth.signInWithIdToken({provider:"google",token:credential,nonce})
-      if(result.error||!result.data.user?.email)throw Error("Google sign-in failed. Use the UAT password.")
-      signed=true
-      const user=result.data.user
-      if(field){
-        const aal=await client.auth.mfa.getAuthenticatorAssuranceLevel()
-        if(aal.error||!aal.data||aal.data.nextLevel!==aal.data.currentLevel)throw Error("Use Field team sign-in to complete MFA.")
-        const {data:f,error}=await client.rpc('be_field_team_resolve_login',{p_login:user.email})
-        if(error||!f?.ok||!f.worker_code||f.auth_user_id!==user.id||f.must_change_password!==false)throw Error("Complete Field team password sign-in and check your assignment first.")
-        localStorage.setItem('britium_rider_portal_session_v4',JSON.stringify({worker_code:f.worker_code,normalizedLogin:f.worker_code,login:f.worker_code}))
-        nav('/rider-app',{replace:true});return
-      }
-      const prof=await loadProfile(user.id)
-      if(prof.mustChange||['rider','driver','helper'].includes(prof.role))throw Error("Use the correct password entrance and complete first login.")
-      await auth.refreshProfile()
-      setCurrentRole(prof.role);setTargetPath(defaultPortalForRole(prof.role)||'/dashboard')
-      setPendingPasswordChange(false)
-      if(await ensureMfa(prof.role))await goAfterAuth(prof.role)
-    }catch(e:any){
-      if(signed)await client.auth.signOut({scope:'local'})
-      setErrorMsg(e.message||'Use your UAT password.')
-    }finally{setLoading(false)}
-  }
   if(view==='login'&&loc.pathname==='/'&&import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/,'')==='https://hgijdyfwmvskchsruknp.supabase.co'){
-    return <>{errorMsg&&<div role="alert" style={{padding:16,background:'#fff2cd',color:'#532'}}>{errorMsg}</div>}{loading&&<p>Checking your account…</p>}<StaffGateway onGoogle={googleLogin}/></>
+    return <>{errorMsg&&<div role="alert" style={{padding:16,background:'#fff2cd',color:'#532'}}>{errorMsg}</div>}{loading&&<p>Checking your account…</p>}<StaffGateway onGoogle={field=>void beginGoogle(field)} loading={loading}/></>
   }
   if(view==="forgot" && import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/,'')==="https://hgijdyfwmvskchsruknp.supabase.co"){
     return <main style={{background:'#071e32',color:'#eff8ff',minHeight:'100dvh',padding:'80px 6vw'}}>
@@ -924,6 +915,12 @@ export default function Login() {
                   )}
                 </button>
               </form>
+              <div className="mt-4">
+                <GoogleSignInButton disabled={loading} onClick={() => void beginGoogle()}>
+                  {t("Sign in with Google", "Google ဖြင့် ဝင်ရောက်ရန်")}
+                </GoogleSignInButton>
+                <p className="mt-2 text-center text-xs text-[#adc8da]">{t("Use your registered Britium email.", "မှတ်ပုံတင်ထားသော Britium အီးမေးလ်ကို အသုံးပြုပါ။")}</p>
+              </div>
 
               <button
                 type="button"
