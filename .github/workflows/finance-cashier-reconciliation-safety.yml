@@ -18,6 +18,8 @@ on:
       - 'britium-go-live/src/components/finance/FinancialClosingProfitability.tsx'
       - 'britium-go-live/src/components/finance/FinancialCloseEvidencePanel.tsx'
       - 'britium-go-live/src/components/finance/DocumentaryClosingWorkspace.tsx'
+      - 'britium-go-live/src/components/finance/MonthlyVerificationTasks.tsx'
+      - 'britium-go-live/scripts/test-monthly-verification-tasks.mjs'
       - 'britium-go-live/scripts/test-documentary-closing-workspace.mjs'
       - 'supabase/migrations/*financial_close_document*.sql'
       - 'britium-go-live/src/pages/AccountingPortalPage.tsx'
@@ -66,3 +68,6 @@ jobs:
 
       - name: Verify Finance 00:01 Myanmar cutoff, exact settlement timestamp range, and holiday controls
         run: node britium-go-live/scripts/test-finance-daily-business-day-0001.mjs
+
+      - name: Verify 30-month task register, independent verification and no ledger mutations
+        run: node britium-go-live/scripts/test-monthly-verification-tasks.mjs
