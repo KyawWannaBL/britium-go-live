@@ -1,7 +1,7 @@
 {
   "format": 1,
   "reviewedDate": "2026-12-23",
-  "source": "Production Supabase migration version ledger; inventory reconciled against GitHub main 4236745294d7c06d00ab0a6b6c2938b4a83ec5d4 plus historical source migration on PR 411. Version identifiers and Git blob digests only; no SQL or source records exported.; 2026-12-23: production ledger re-read after the additive financial close migration, whose identical code-only SQL is mirrored in both directories.; 2026-12-23: re-read production ledger; independently applied financial reconciliation report migration is the only additional version, with identical code-only SQL mirrored in both directories.",
+  "source": "Production Supabase migration version ledger; inventory reconciled against GitHub main 4236745294d7c06d00ab0a6b6c2938b4a83ec5d4 plus historical source migration on PR 411. Version identifiers and Git blob digests only; no SQL or source records exported.; 2026-12-23: production ledger re-read after the additive financial close migration, whose identical code-only SQL is mirrored in both directories.; 2026-12-23: re-read production ledger; independently applied financial reconciliation report migration is the only additional version, with identical code-only SQL mirrored in both directories.; production re-read after all three additive Financial Closing documentary migrations",
   "production": [
     "20260410000000",
     "20260410000001",
@@ -665,7 +665,10 @@
     "20261223152631",
     "20261223153224",
     "20261223172145",
-    "20261223173925"
+    "20261223173925",
+    "20261223182658",
+    "20261223183338",
+    "20261223183812"
   ],
   "root": [
     {
@@ -2719,6 +2722,18 @@
     {
       "filename": "20261223173925_financial_reconciliation_report_v1.sql",
       "blob": "b00c2bcfee7808ff6fd198cabeeb58406b15f020"
+    },
+    {
+      "filename": "20261223182658_financial_close_documentary_workflow_v1.sql",
+      "blob": "5db1f5a0d1352f0b8e822fd503bd7736f602540c"
+    },
+    {
+      "filename": "20261223183338_financial_close_document_verification_v1_20261224.sql",
+      "blob": "811b08a2a6c74a36250fe9fe8b770e4b489b89aa"
+    },
+    {
+      "filename": "20261223183812_financial_close_document_link_v1.sql",
+      "blob": "2038dd9ff397e6250293b6a1a9a64868698801b7"
     }
   ],
   "nested": [
@@ -4833,6 +4848,18 @@
     {
       "filename": "20261223173925_financial_reconciliation_report_v1.sql",
       "blob": "b00c2bcfee7808ff6fd198cabeeb58406b15f020"
+    },
+    {
+      "filename": "20261223182658_financial_close_documentary_workflow_v1.sql",
+      "blob": "5db1f5a0d1352f0b8e822fd503bd7736f602540c"
+    },
+    {
+      "filename": "20261223183338_financial_close_document_verification_v1_20261224.sql",
+      "blob": "811b08a2a6c74a36250fe9fe8b770e4b489b89aa"
+    },
+    {
+      "filename": "20261223183812_financial_close_document_link_v1.sql",
+      "blob": "2038dd9ff397e6250293b6a1a9a64868698801b7"
     }
   ],
   "knownDrift": {

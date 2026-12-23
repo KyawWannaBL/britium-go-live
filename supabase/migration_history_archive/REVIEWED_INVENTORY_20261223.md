@@ -13,3 +13,7 @@ The additive `20261223172145_financial_closing_profitability_v1.sql` was applied
 ## Period reconciliation follow-up
 
 The additive `20261223173925_financial_reconciliation_report_v1.sql` is the only additional live ledger version (663 total). Both SQL blob digests were checked and are identical. Existing known discrepancy counts are unchanged, and strict replay remains intentionally blocked. The restricted report is read-only and contains no private financial values or records in source code.
+
+## Documentary closing integration
+
+Production's migration ledger was re-read: 666 versions, with three additional migrations for documentary review, document verification and verified-document reuse. The source SQL matches the applied migration statements; each migration is mirrored byte-for-byte in the two active migration directories. Existing known discrepancies and strict replay restrictions remain unchanged. Only code and audit metadata are committed; documentary case data and evidence stay private. These workflows do not post journals, create merchant payments, mutate parcels or lock accounting periods.

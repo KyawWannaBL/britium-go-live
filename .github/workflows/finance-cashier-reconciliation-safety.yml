@@ -7,6 +7,9 @@ on:
       - 'britium-go-live/src/pages/FinancePortalPage.tsx'
       - 'britium-go-live/src/components/finance/FinancialClosingProfitability.tsx'
       - 'britium-go-live/src/components/finance/FinancialCloseEvidencePanel.tsx'
+      - 'britium-go-live/src/components/finance/DocumentaryClosingWorkspace.tsx'
+      - 'britium-go-live/scripts/test-documentary-closing-workspace.mjs'
+      - 'supabase/migrations/*financial_close_document*.sql'
       - 'britium-go-live/src/pages/AccountingPortalPage.tsx'
       - 'britium-go-live/src/pages/MerchantSettlementPage.tsx'
       - 'britium-go-live/scripts/test-financial-close-evidence-v1.mjs'
@@ -42,3 +45,6 @@ jobs:
 
       - name: Verify private financial close documents and Myanmar verification
         run: node britium-go-live/scripts/test-financial-close-evidence-v1.mjs
+
+      - name: Verify closing cases, independent approval, reusable evidence and statement downloads
+        run: node britium-go-live/scripts/test-documentary-closing-workspace.mjs
