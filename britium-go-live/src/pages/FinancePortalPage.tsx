@@ -15,6 +15,7 @@ import ParcelPhotoGallery from "@/components/parcel/ParcelPhotoGallery";
 import DeliveryIncomeReport from "@/components/finance/DeliveryIncomeReport";
 import ThirdPartySettlementPanel from "@/components/finance/ThirdPartySettlementPanel";
 import FinancialClosingProfitability from "@/components/finance/FinancialClosingProfitability";
+import PeriodReconciliationReport from "@/components/finance/PeriodReconciliationReport";
 
 const sections=[
  {id:"overview",label:"Overview",mm:"ခြုံငုံကြည့်ရှုမှု",icon:LayoutDashboard,color:"#38bdf8",description:"See today's money, Wayplans and live field-collection health.",action:"Review live position"},
@@ -215,6 +216,7 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
     {active==="cod"&&<FinancePortalLivePage section="cod"/>}
     {active==="third-party"&&<ThirdPartySettlementPanel language={language}/>}
     {active==="income"&&<DeliveryIncomeReport language={language}/>}
+    {active==="closing"&&<PeriodReconciliationReport/>}
     {active==="closing"&&<FinancialClosingProfitability/>}
     {active==="reports"&&<div className="space-y-5"><FinanceSettlementDayEvents/><DailyCashierSettlementPanel mode="finance" readOnly/></div>}
     {active==="branches"&&<BranchFinanceOversight/>}

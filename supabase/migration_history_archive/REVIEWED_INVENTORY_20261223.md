@@ -9,3 +9,7 @@ Before replay, reset, push, or ledger repair, run `node scripts/verify-root-supa
 ## Financial close follow-up
 
 The additive `20261223172145_financial_closing_profitability_v1.sql` was applied independently to production and the live version ledger was re-read: the only additional version is this migration. Its code-only SQL is identical in both directories. All previous known discrepancy counts remain unchanged; the strict replay gate remains blocked. The new schema is read-only for application users and contains no private evidence in source code.
+
+## Period reconciliation follow-up
+
+The additive `20261223173925_financial_reconciliation_report_v1.sql` is the only additional live ledger version (663 total). Both SQL blob digests were checked and are identical. Existing known discrepancy counts are unchanged, and strict replay remains intentionally blocked. The restricted report is read-only and contains no private financial values or records in source code.
