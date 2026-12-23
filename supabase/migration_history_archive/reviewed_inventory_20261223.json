@@ -1,7 +1,7 @@
 {
   "format": 1,
   "reviewedDate": "2026-12-23",
-  "source": "Production Supabase migration version ledger; inventory reconciled against GitHub main 4236745294d7c06d00ab0a6b6c2938b4a83ec5d4 plus historical source migration on PR 411. Version identifiers and Git blob digests only; no SQL or source records exported.; 2026-12-23: production ledger re-read after the additive financial close migration, whose identical code-only SQL is mirrored in both directories.; 2026-12-23: re-read production ledger; independently applied financial reconciliation report migration is the only additional version, with identical code-only SQL mirrored in both directories.; production re-read after all three additive Financial Closing documentary migrations; live ledger re-read following the two additive Finance Assignment/Daily controls migrations (staged lock inactive). No historical version changed.",
+  "source": "Production Supabase migration version ledger; inventory reconciled against GitHub main 4236745294d7c06d00ab0a6b6c2938b4a83ec5d4 plus historical source migration on PR 411. Version identifiers and Git blob digests only; no SQL or source records exported.; 2026-12-23: production ledger re-read after the additive financial close migration, whose identical code-only SQL is mirrored in both directories.; 2026-12-23: re-read production ledger; independently applied financial reconciliation report migration is the only additional version, with identical code-only SQL mirrored in both directories.; production re-read after all three additive Financial Closing documentary migrations; live ledger re-read following the two additive Finance Assignment/Daily controls migrations (staged lock inactive). No historical version changed.; production ledger re-read after the additive 00:01 Myanmar Finance business-day function / reminder schedule update. Prior applied versions remain intact.",
   "production": [
     "20260410000000",
     "20260410000001",
@@ -670,7 +670,8 @@
     "20261223183338",
     "20261223183812",
     "20261223185449",
-    "20261223185508"
+    "20261223185508",
+    "20261223190958"
   ],
   "root": [
     {
@@ -2744,6 +2745,10 @@
     {
       "filename": "20261223185508_finance_daily_assignment_controls_v1.sql",
       "blob": "b27e4dc404a05b0d698e944cd0ab7f01356b10c3"
+    },
+    {
+      "filename": "20261223190958_finance_daily_business_day_0001_v2.sql",
+      "blob": "de700327e201b4fe337eb36585bcb10392c8cd8a"
     }
   ],
   "nested": [
@@ -4878,6 +4883,10 @@
     {
       "filename": "20261223185508_finance_daily_assignment_controls_v1.sql",
       "blob": "b27e4dc404a05b0d698e944cd0ab7f01356b10c3"
+    },
+    {
+      "filename": "20261223190958_finance_daily_business_day_0001_v2.sql",
+      "blob": "de700327e201b4fe337eb36585bcb10392c8cd8a"
     }
   ],
   "knownDrift": {

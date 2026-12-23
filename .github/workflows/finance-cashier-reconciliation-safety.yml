@@ -13,6 +13,8 @@ on:
       - 'britium-go-live/scripts/test-finance-daily-assignment-controls.mjs'
       - 'supabase/migrations/*finance_assignment_evidence_workspace_v1.sql'
       - 'supabase/migrations/*finance_daily_assignment_controls_v1.sql'
+      - 'supabase/migrations/*finance_daily_business_day_0001_v2.sql'
+      - 'britium-go-live/scripts/test-finance-daily-business-day-0001.mjs'
       - 'britium-go-live/src/components/finance/FinancialClosingProfitability.tsx'
       - 'britium-go-live/src/components/finance/FinancialCloseEvidencePanel.tsx'
       - 'britium-go-live/src/components/finance/DocumentaryClosingWorkspace.tsx'
@@ -61,3 +63,6 @@ jobs:
         run: node britium-go-live/scripts/test-finance-assignment-reports.mjs
       - name: Verify Finance opening checklist, optional holidays, notices and lock routes
         run: node britium-go-live/scripts/test-finance-daily-assignment-controls.mjs
+
+      - name: Verify Finance 00:01 Myanmar cutoff, exact settlement timestamp range, and holiday controls
+        run: node britium-go-live/scripts/test-finance-daily-business-day-0001.mjs
