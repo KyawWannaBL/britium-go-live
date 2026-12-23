@@ -1,7 +1,7 @@
 {
   "format": 1,
   "reviewedDate": "2026-12-23",
-  "source": "Production Supabase migration version ledger; inventory reconciled against GitHub main 4236745294d7c06d00ab0a6b6c2938b4a83ec5d4 plus historical source migration on PR 411. Version identifiers and Git blob digests only; no SQL or source records exported.; 2026-12-23: production ledger re-read after the additive financial close migration, whose identical code-only SQL is mirrored in both directories.; 2026-12-23: re-read production ledger; independently applied financial reconciliation report migration is the only additional version, with identical code-only SQL mirrored in both directories.",
+  "source": "Production Supabase migration version ledger; inventory reconciled against GitHub main 4236745294d7c06d00ab0a6b6c2938b4a83ec5d4 plus historical source migration on PR 411. Version identifiers and Git blob digests only; no SQL or source records exported.; 2026-12-23: production ledger re-read after the additive financial close migration, whose identical code-only SQL is mirrored in both directories.; 2026-12-23: re-read production ledger; independently applied financial reconciliation report migration is the only additional version, with identical code-only SQL mirrored in both directories.; 2026-12-24 (Myanmar): production ledger re-read, exact same 663 versions. The proposed Finance assignment migration is NOT applied; its identical SHA is independently recorded in both repository candidate inventories.",
   "production": [
     "20260410000000",
     "20260410000001",
@@ -2719,6 +2719,10 @@
     {
       "filename": "20261223173925_financial_reconciliation_report_v1.sql",
       "blob": "b00c2bcfee7808ff6fd198cabeeb58406b15f020"
+    },
+    {
+      "filename": "20261223182117_finance_assignment_evidence_workspace_v1.sql",
+      "blob": "45b28d6853fede15254a7bd12b99346cd43a3a03"
     }
   ],
   "nested": [
@@ -4833,6 +4837,10 @@
     {
       "filename": "20261223173925_financial_reconciliation_report_v1.sql",
       "blob": "b00c2bcfee7808ff6fd198cabeeb58406b15f020"
+    },
+    {
+      "filename": "20261223182117_finance_assignment_evidence_workspace_v1.sql",
+      "blob": "45b28d6853fede15254a7bd12b99346cd43a3a03"
     }
   ],
   "knownDrift": {
@@ -4988,7 +4996,9 @@
       "20261223152631",
       "20261223153224"
     ],
-    "rootUnapplied": [],
+    "rootUnapplied": [
+      "20261223182117"
+    ],
     "nestedMissingApplied": [
       "20261114205835",
       "20261115191114",
@@ -5156,7 +5166,8 @@
       "20261201040000",
       "20261201043000",
       "20261201053000",
-      "20261201140000"
+      "20261201140000",
+      "20261223182117"
     ],
     "crossDirectoryContentConflicts": [
       "20260410000000",

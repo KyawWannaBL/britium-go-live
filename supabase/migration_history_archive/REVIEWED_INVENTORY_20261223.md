@@ -13,3 +13,7 @@ The additive `20261223172145_financial_closing_profitability_v1.sql` was applied
 ## Period reconciliation follow-up
 
 The additive `20261223173925_financial_reconciliation_report_v1.sql` is the only additional live ledger version (663 total). Both SQL blob digests were checked and are identical. Existing known discrepancy counts are unchanged, and strict replay remains intentionally blocked. The restricted report is read-only and contains no private financial values or records in source code.
+
+## Finance assignment reporting proposal (24 December 2026, Myanmar)
+
+The production version ledger was independently re-read and matched all 663 previously reviewed version identifiers exactly. `20261223182117_finance_assignment_evidence_workspace_v1.sql` is explicitly **unapplied** and is an additive proposal, not an authorized replay. Both repository paths have the same independently checked Git blob digest `45b28d6853fede15254a7bd12b99346cd43a3a03`; the candidate is added to both unapplied lists, leaving all previously recorded drift unchanged. No live data or migration ledger was modified. Strict replay remains blocked; production deployment requires a separate approved migration and refreshed ledger review.
