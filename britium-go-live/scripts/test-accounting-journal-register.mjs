@@ -165,7 +165,7 @@ test('historical finance source register loads all pages, separates companies, a
     await act(async()=>tab.props.onClick());
     const text=()=>JSON.stringify(view.toJSON());
     assert.deepEqual(ranges,[[0,249],[250,499]]);
-    assert.match(text(),/251 imported/);
+    assert.ok(view.root.findAllByProps({role:"status"}).some(node=>node.children.join("").includes("251 imported")));
     assert.match(text(),/2,500.00/);
     assert.match(text(),/99.00/);
     assert.match(text(),/not posted to the ledger/i);
