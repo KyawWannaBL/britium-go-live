@@ -18,6 +18,6 @@ assert.match(sql,/be_finance_daily_holidays_v1/);assert.match(sql,/be_finance_da
 assert.match(sql,/be_accounting_manual_journal_drafts_v1/);assert.match(sql,/be_finance_predispatch_reviews_v1/);
 assert.doesNotMatch(sql,/\b(?:insert into|update|delete from|truncate)\s+(?:public|private)\.(?:be_finance_settlement_payments_v3|be_finance_cashier_way_receipts_v1|be_journal_entries|be_third_party_way_settlements)\b/i);
 assert.match(portal,/locked\?"assignment":requestedTab/);assert.match(portal,/role="alertdialog"/);assert.match(portal,/next!=="assignment"&&locked/);
-for(const p of ['MerchantSettlementPage','AccountingPortalPage','AccountingMasterWorkspacePage','FinanceDataEntryReviewPage','CODSettlementPage'])assert.ok(app.includes('<FinanceDailyRouteGate><'+p+' />'));
+assert.match(app,/<FinanceDailyRouteGate><Outlet \/><\/FinanceDailyRouteGate>/);for(const p of ['/finance/merchant-settlement','/finance/accounting','/finance/accounting-master','/finance/data-entry-review','/cod-settlement'])assert.ok(app.includes('"'+p+'"'));
 assert.match(ui,/be_finance_daily_status_v1/);assert.match(ui,/be_finance_daily_task_save_v1/);assert.match(ui,/be_finance_daily_add_holiday_v1/);assert.match(ui,/be_finance_daily_sources_v1/);assert.match(ui,/setInterval/);
 console.log('PASS: mandatory calendar check, optional holidays, independent verification, inactive staged migration, source-only reconciliation, daily notifications and route guards.');
