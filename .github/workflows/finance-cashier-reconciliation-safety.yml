@@ -7,6 +7,10 @@ on:
       - 'britium-go-live/src/pages/FinancePortalPage.tsx'
       - 'britium-go-live/src/components/finance/FinancialClosingProfitability.tsx'
       - 'britium-go-live/scripts/test-financial-closing-profitability.mjs'
+      - 'britium-go-live/src/components/finance/FinanceAssignmentReports.tsx'
+      - 'britium-go-live/src/components/finance/financeAssignmentModel.ts'
+      - 'britium-go-live/src/components/finance/financeAssignmentWorkbook.ts'
+      - 'britium-go-live/scripts/test-finance-assignment-reports.mjs'
       - 'britium-go-live/src/components/finance/PeriodReconciliationReport.tsx'
       - 'britium-go-live/scripts/test-period-reconciliation-report.mjs'
       - 'britium-go-live/src/pages/RiderSettlementPage.tsx'
@@ -34,3 +38,6 @@ jobs:
 
       - name: Verify period reconciliation filter and Excel workbook
         run: node britium-go-live/scripts/test-period-reconciliation-report.mjs
+
+      - name: Verify Finance assignment workbook and draft isolation
+        run: node britium-go-live/scripts/test-finance-assignment-reports.mjs
