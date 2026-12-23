@@ -7,6 +7,8 @@ on:
       - 'britium-go-live/src/pages/FinancePortalPage.tsx'
       - 'britium-go-live/src/components/finance/FinancialClosingProfitability.tsx'
       - 'britium-go-live/scripts/test-financial-closing-profitability.mjs'
+      - 'britium-go-live/src/components/finance/PeriodReconciliationReport.tsx'
+      - 'britium-go-live/scripts/test-period-reconciliation-report.mjs'
       - 'britium-go-live/src/pages/RiderSettlementPage.tsx'
       - 'britium-go-live/src/pages/RiderFieldPortalApp.tsx'
       - 'britium-go-live/scripts/test-finance-daily-cashier-reconciliation.mjs'
@@ -29,3 +31,6 @@ jobs:
         run: node britium-go-live/scripts/test-finance-daily-cashier-reconciliation.mjs
       - name: Verify financial close reference-only controls
         run: node britium-go-live/scripts/test-financial-closing-profitability.mjs
+
+      - name: Verify period reconciliation filter and Excel workbook
+        run: node britium-go-live/scripts/test-period-reconciliation-report.mjs
