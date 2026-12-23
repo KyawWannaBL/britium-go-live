@@ -6,10 +6,17 @@ on:
       - 'supabase/migrations/**'
       - 'supabase/migration_history_archive/**'
       - 'scripts/verify-root-supabase-migrations.mjs'
+      - 'scripts/migration-history-audit-core.mjs'
+      - 'scripts/test-migration-history-audit.mjs'
       - 'britium-go-live/supabase/migration_history_archive/**'
       - 'britium-go-live/scripts/verify-supabase-migration-ledger.mjs'
       - '.github/workflows/supabase-migration-history-audit.yml'
   workflow_dispatch:
+    inputs:
+      strict_replay:
+        description: 'Require zero version/content divergence before migration replay (currently blocked)'
+        type: boolean
+        default: false
 jobs:
   validate-version-history:
     runs-on: ubuntu-latest
@@ -18,7 +25,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify applied migration version set
+      - name: Test audit integrity and strict-replay guard
+        run: node scripts/test-migration-history-audit.mjs
+      - name: Verify exact reviewed root and nested migration inventories
         run: node britium-go-live/scripts/verify-supabase-migration-ledger.mjs
-      - name: Verify repository-root Supabase Preview version set
-        run: node scripts/verify-root-supabase-migrations.mjs
+      - name: Strict migration replay precheck (manual)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.strict_replay }}
+        run: node scripts/verify-root-supabase-migrations.mjs --strict-replay
