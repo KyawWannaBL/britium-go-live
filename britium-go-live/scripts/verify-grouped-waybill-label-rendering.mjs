@@ -24,7 +24,7 @@ try{
  +'import {localBarcodeUrl,localQrUrl,prepareWaybillCodes} from "../src/lib/waybillLocalCodes";\n'
  +'import {renderAuthorizedPrint} from "../src/lib/authorizedPrintPreview";\n'
  +'import {normalizeWarehouseScan} from "../src/lib/warehouseScan";\n'
- +'import {BarcodeFormat,MultiFormatReader,RGBLuminanceSource,HybridBinarizer,BinaryBitmap,DecodeHintType} from "@zxing/library";\n'
+ +'import {BarcodeFormat,QRCodeReader,Code128Reader,RGBLuminanceSource,HybridBinarizer,BinaryBitmap,DecodeHintType} from "@zxing/library";\n'
  +pure+'\n'
  +'async function run(label: Label){\n'
  +'const paper:Paper="4x6";const page=paperSize(paper);const layout=layoutFor(paper,label);const docType:DocType="WAYBILL";\n'
@@ -32,14 +32,14 @@ try{
  +'const rows=Array.from({length:label==="4x6"?26:8},(_,i)=>{const n=label==="4x6"?i+1:i+27;const id="D1225-"+(n<=26?"MMA":"KSC")+"-"+String(n).padStart(4,"0");return {waybill_no:id,source_waybill_no:id,merchant_name:"Synthetic UAT only",recipient_name:"TEST — NOT A SHIPMENT",recipient_phone:"000000000",item_price:10000+n,delivery_fee:4000,cod_amount:14000+n,actual_collect:14000+n,township:"Insein",recipient_address:"Synthetic software test",created_at:"2026-12-25"};});\n'
  +'await prepareWaybillCodes(rows.map(r=>r.waybill_no));await renderAuthorizedPrint(window,buildPrintHtml(rows),rows.length);\n'
  +'const labels=Array.from(document.querySelectorAll("article.be-label"));if(labels.length!==rows.length)throw Error("Label count mismatch");\n'
- +'const decode=(img:HTMLImageElement,format:BarcodeFormat)=>{const canvas=document.createElement("canvas");const r=img.getBoundingClientRect();canvas.width=Math.ceil(r.width*4);canvas.height=Math.ceil(r.height*4);const ctx=canvas.getContext("2d")!;ctx.fillStyle="white";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.imageSmoothingEnabled=false;ctx.drawImage(img,0,0,canvas.width,canvas.height);const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;const luma=new Uint8ClampedArray(canvas.width*canvas.height);for(let i=0;i<luma.length;i++)luma[i]=(pixels[i*4]*306+pixels[i*4+1]*601+pixels[i*4+2]*117)>>10;const reader=new MultiFormatReader();reader.setHints(new Map([[DecodeHintType.POSSIBLE_FORMATS,[format]],[DecodeHintType.TRY_HARDER,true]]));return reader.decode(new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(luma,canvas.width,canvas.height)))).getText();};\n'
+ +'const decode=(img:HTMLImageElement,format:BarcodeFormat)=>{const canvas=document.createElement("canvas");const r=img.getBoundingClientRect();canvas.width=Math.ceil(r.width*4);canvas.height=Math.ceil(r.height*4);const ctx=canvas.getContext("2d")!;ctx.fillStyle="white";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.imageSmoothingEnabled=false;ctx.drawImage(img,0,0,canvas.width,canvas.height);const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;const luma=new Uint8ClampedArray(canvas.width*canvas.height);for(let i=0;i<luma.length;i++)luma[i]=(pixels[i*4]*306+pixels[i*4+1]*601+pixels[i*4+2]*117)>>10;const reader=format===BarcodeFormat.QR_CODE?new QRCodeReader():new Code128Reader();const bitmap=new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(luma,canvas.width,canvas.height)));try{return reader.decode(bitmap,new Map([[DecodeHintType.TRY_HARDER,true]])).getText();}catch(e){const dark=luma.filter(v=>v<128).length;let sample="";for(let y=0;y<25;y++){for(let x=0;x<25;x++){sample+=luma[Math.min(canvas.height-1,Math.floor((y+.5)*canvas.height/25))*canvas.width+Math.min(canvas.width-1,Math.floor((x+.5)*canvas.width/25))]<128?"#":".";}sample+="/";}throw Error("Digital decode "+String(format)+" raster="+canvas.width+"x"+canvas.height+" natural="+img.naturalWidth+"x"+img.naturalHeight+" dark="+dark+" of "+luma.length+" pixel_sample="+sample+" decoder="+String(e?.message||e));}};\n'
  +'let qr=0,bar=0;const actual:string[]=[];for(let i=0;i<labels.length;i++){const el=labels[i];const id=rows[i].waybill_no;if(!el.textContent?.includes(id))throw Error("Printed ID missing");const q=decode(el.querySelector("img.qr")!,BarcodeFormat.QR_CODE);if(q!==id||normalizeWarehouseScan(q)!==id)throw Error("QR mismatch "+id);qr++;if(label==="4x3"){const c=decode(el.querySelector("img.barcode")!,BarcodeFormat.CODE_128);if(c!==id||normalizeWarehouseScan(c)!==id)throw Error("Code128 mismatch "+id);bar++;}actual.push(id);}\n'
  +'let bad=0;for(const x of ["https://example.invalid/path","javascript:alert(1)","A B"]){try{normalizeWarehouseScan(x);}catch{bad++;}}if(bad!==3)throw Error("Malformed scans were not rejected");\n'
  +'(window as any).__WAYID_PRINT_TEST={ok:true,qr,bar,labels:labels.length,actual,pages:document.querySelectorAll(".sheet").length,bad};}\n'
  +'run(new URLSearchParams(location.search).get("layout")==="compact"?"4x3":"4x6").catch(e=>{(window as any).__WAYID_PRINT_TEST={ok:false,error:String(e?.message||e)};});';
  await fs.writeFile(path.join(dir,"fixture.tsx"),harness);
  await fs.writeFile(path.join(dir,"index.html"),'<!doctype html><meta charset="utf-8"><title>Synthetic Way ID print acceptance</title><body><script type="module" src="./fixture.tsx"></script></body>');
- server=await createServer({root,configFile:false,server:{host:"127.0.0.1",port:43931,strictPort:true},logLevel:"error"});
+ server=await createServer({root,configFile:false,server:{host:"127.0.0.1",port:43931,strictPort:true},logLevel:"error",optimizeDeps:{noDiscovery:true,include:["react","jsbarcode","@zxing/library"]}});
  await server.listen();
  let executable=process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
  let launchArgs=["--no-sandbox","--disable-dev-shm-usage"];
@@ -70,5 +70,5 @@ try{
   await p.close();
  }
  console.log("WAYID_PRINT_RENDERER_ACCEPTANCE_PASS (synthetic, virtual PDF, no physical hardware)");
-}catch(e){console.error("WAYID_PRINT_RENDERER_ACCEPTANCE_FAIL: "+String(e?.message??e).slice(0,500));process.exitCode=1;}
+}catch(e){console.error("WAYID_PRINT_RENDERER_ACCEPTANCE_FAIL: "+String(e?.message??e).slice(0,1800));process.exitCode=1;}
 finally{await browser?.close().catch(()=>{});await server?.close().catch(()=>{});await fs.rm(dir,{force:true,recursive:true});}
