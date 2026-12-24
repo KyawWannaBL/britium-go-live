@@ -10,7 +10,7 @@ const steps = [
  ["KS Way + bank","COD Gap Ways, KS Bank Ref Check, Merchant Payments Master, KS Provider Review — Way ID and unique bank/batch evidence."],
  ["KS payable","KS Source Trace I:M, O:Q — opening + accrued − paid + approved signed adjustment."],
  ["KS custody","KS COD Review rows 26–36 — reconcile actual collection, BE fee retained, merchant payments and independently held cash."],
- ["BV loan principal","Loan Evidence 110M — BV principal is not BE expenditure or injection; verify actual date and cutoff."],
+ ["BV loan principal","Loan evidence worksheet — BV principal is not BE expenditure or injection; verify actual date and cutoff."],
  ["P&L / GL review","Actual PL Close Inputs and GL Posting Review — earned fees, expenses, assets and entity allocation; exclude financing and merchant principal."],
 ] as const;
 const cashFields: ReadonlyArray<readonly [keyof CashFlows,string]> = [
@@ -42,7 +42,7 @@ export default function FinanceCloseGuide(){
    const x=Number(v); return Number.isFinite(x) && (id==="ksAdjustment" || x>=0)?x:null;
  }
  function field(id:string,title:string){return <label key={id} style={{display:"grid",gap:4,fontSize:13}}>{title}
-   <input style={inputStyle} aria-label={title} type="number" step="0.01" min={id==="ksAdjustment"?undefined:0} value={values[id]??""} placeholder="Unknown — blank; verified zero — 0" onChange={e=>{setValues(a=>({...a,[id]:e.target.value}));setChecks({});setFundingReview(false);setKsReview(false);}} /></label>}
+   <input style={inputStyle} aria-label={title} type="number" step="0.01" min={id==="ksAdjustment"?undefined:0} value={values[id]??""} placeholder="Unknown — blank; verified zero — 0" onChange={e=>{setValues(a=>({...a,[id]:e.target.value}));if(cashFields.some(([key])=>key===id)){setChecks({});setFundingReview(false);}else if(fundingFields.some(([key])=>key===id)){setFundingReview(false);}else if(ksFields.some(([key])=>key===id)){setKsReview(false);}else{setFeeIncremental(false);setNoOverlap(false);}}} /></label>}
  function flag(id:string,label:string){return <label style={{display:"block",margin:"8px 0"}}><input type="checkbox" checked={!!checks[id]} onChange={e=>{setChecks(a=>({...a,[id]:e.target.checked}));setFundingReview(false);}}/> {label}</label>}
  const allCash=cashFields.every(([id])=>n(id)!==null);
  const cash=allCash?calculateClose(Object.fromEntries(cashFields.map(([id])=>[id,n(id)])) as CashFlows):null;
