@@ -73,6 +73,6 @@ export default function WayIdStagingPanel({pickupDate, onFinalized}: {pickupDate
   </div>
   {message&&<p role="status">{message}</p>}
   {error&&<p role="alert" className="text-rose-300">{error}</p>}
-  <WayIdGroupingConfirmation open={open} busy={busy} eligibleCount={preview?.eligible_count||0} protectedCount={0} onChoose={choice=>void choose(choice)} onCancel={()=>setOpen(false)}/>
+  <WayIdGroupingConfirmation open={open} busy={busy} eligibleCount={preview?.eligible_count||0} onChoose={choice=>void choose(choice)} onCancel={()=>setOpen(false)}/>
  </section>
 }
