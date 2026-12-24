@@ -2,7 +2,7 @@ import {useCallback,useEffect,useRef,useState} from "react";
 import {AlertTriangle,CheckCircle2,ClipboardList,RefreshCw,ShieldCheck} from "lucide-react";
 import {supabase} from "@/integrations/supabase/client";
 export type DailyTask={task_code:string;title_en:string;title_my:string;instructions_my:string;source_label:string;revision:number;stage:string;outcome:string|null;evidence_reference:string|null;remarks:string|null;created_at:string|null;can_verify:boolean};
-export type DailyStatus={ok:boolean;today:string;work_date:string;starts_on:string;business_day_start?:string;business_day_end?:string;business_timezone?:string;workday:boolean;optional:boolean;holiday:string|null;can_manage_holidays:boolean;due_time:string;block_mode:string;oldest_overdue:string|null;overdue_remaining:number;blocked:boolean;can_submit:boolean;tasks:DailyTask[]};
+export type DailyStatus={ok:boolean;today:string;work_date:string;starts_on:string;business_day_start?:string;business_day_end?:string;business_timezone?:string;workday:boolean;optional:boolean;holiday:string|null;can_manage_holidays:boolean;due_time:string;block_mode:string;oldest_overdue:string|null;overdue_remaining:number;blocked:boolean;enforcement_mode?:"TRAINING"|"SCHEDULED"|"ACTIVE";enforcement_starts_on?:string|null;next_enforcement_date?:string|null;can_activate_enforcement?:boolean;enforcement_required?:boolean;can_submit:boolean;tasks:DailyTask[]};
 const api=supabase as any;
 const errorText=(e:any)=>e?.message||String(e);
 // Myanmar is UTC+06:30. Subtract one minute to use the 00:01 business cutoff.
@@ -17,8 +17,8 @@ export function useFinanceDailyControl(){
   void refresh();const id=window.setInterval(()=>void refresh(),60000);
   let boundaryTimer:number;const scheduleBoundary=()=>{boundaryTimer=window.setTimeout(()=>{void refresh();scheduleBoundary();},millisecondsUntilNextFinanceDay());};
   scheduleBoundary();const focus=()=>{clearTimeout(boundaryTimer);scheduleBoundary();void refresh();};
-  window.addEventListener("focus",focus);
-  return()=>{seq.current++;clearInterval(id);clearTimeout(boundaryTimer);window.removeEventListener("focus",focus);};
+  window.addEventListener("focus",focus);window.addEventListener("britium-finance-control-changed",focus);
+  return()=>{seq.current++;clearInterval(id);clearTimeout(boundaryTimer);window.removeEventListener("focus",focus);window.removeEventListener("britium-finance-control-changed",focus);};
  },[refresh]);
  return {status,error,refresh};
 }
@@ -64,7 +64,39 @@ function HolidayManager({today,language,onRegistered,busy}:{today:string;languag
   </details>
  </section>;
 }
-const outcomes=[{value:"MATCHED",en:"Reconciled / evidence checked",my:"စာရင်းတိုက်စစ်ပြီး"},{value:"NO_ACTIVITY",en:"Confirmed no activity",my:"လှုပ်ရှားမှုမရှိကြောင်း စစ်ပြီး"},{value:"EXCEPTION_OPEN",en:"Exception unresolved — remains blocked",my:"ကွာခြားချက် မဖြေရှင်းရသေး"},{value:"EXCEPTION_ESCALATED",en:"Exception escalated with reference",my:"ကွာခြားချက် တာဝန်ရှိသူထံ တင်ပြပြီး"}];
+function FinanceEnforcementSetup({data,language,busy,onActivated}:{data:DailyStatus;language:"en"|"my";busy:boolean;onActivated:()=>Promise<void>}){
+ const t=(en:string,my:string)=>language==="my"?my:en;
+ const [startDate,setStartDate]=useState(data.next_enforcement_date||data.today),[reason,setReason]=useState(""),[acknowledged,setAcknowledged]=useState(false),[saving,setSaving]=useState(false),[err,setErr]=useState("");
+ const inFlight=useRef(false);
+ const training=data.enforcement_mode==="TRAINING",scheduled=data.enforcement_mode==="SCHEDULED";
+ const valid=training&&!!data.can_activate_enforcement&&startDate>=data.today&&reason.trim().length>=8&&acknowledged;
+ async function activate(){
+  if(!valid||busy||inFlight.current)return;
+  if(!window.confirm(t("Activate mandatory Finance controls from "+startDate+" (Myanmar time)? From that date, Finance staff must complete independent daily verification before restricted transactions. Earlier training dates will never create overdue locks.",""+startDate+" (မြန်မာစံတော်ချိန်) မှစ၍ နေ့စဉ် ဘဏ္ဍာရေးစစ်ဆေးမှု မဖြစ်မနေ စတင်မည်လား။ ယခင်သင်တန်းရက်များကို နောက်ကျတာဝန်အဖြစ် မပိတ်ပါ။")))return;
+  inFlight.current=true;setSaving(true);setErr("");
+  try{
+   const r=await api.rpc("be_finance_daily_activate_enforcement_v4",{p_start_date:startDate,p_reason:reason.trim()});
+   if(r.error||!r.data?.ok)throw r.error||new Error("Activation failed");
+   await onActivated();
+   window.dispatchEvent(new Event("britium-finance-control-changed"));
+  }catch(e){setErr(errorText(e));}finally{setSaving(false);inFlight.current=false;}
+ }
+ return <section aria-label="Finance daily control activation" className={"rounded-xl border p-4 space-y-3 "+(training||scheduled?"border-emerald-500/60 bg-emerald-950/40":"border-sky-500/60 bg-sky-950/40")}>
+  <h3 className="font-bold text-lg">{training?t("Training mode — no Finance lock","သင်တန်းကာလ — ဘဏ္ဍာရေးလုပ်ငန်းများ မပိတ်ထားပါ"):scheduled?t("Mandatory enforcement scheduled","မဖြစ်မနေ စစ်ဆေးမှု စတင်ရက် သတ်မှတ်ပြီး"):t("Mandatory daily controls active","မဖြစ်မနေ နေ့စဉ်စစ်ဆေးမှု စတင်ပြီး")}</h3>
+  <p className="text-sm text-slate-200">{training?t("Staff can learn the checklist and submit genuine business evidence for independent review. Use UAT, not production, for simulated practice records. Normal authorized Finance functions remain available. Incomplete training tasks will not block work.","တာဝန်များ လေ့လာ၍ လုပ်ငန်းအထောက်အထားမှန်များကို သီးခြားစစ်ဆေးရန် တင်ပြနိုင်ပါသည်။ သင်တန်းအတွက် ဖန်တီးထားသော အချက်အလက်များကို UAT တွင်သာ အသုံးပြုပါ။ ပုံမှန် ခွင့်ပြုထားသော ဘဏ္ဍာရေးလုပ်ငန်းများ ဆောင်ရွက်နိုင်ပြီး သင်တန်းတာဝန် မပြီးစီးမှုကြောင့် မပိတ်ပါ။"):scheduled?t("Normal authorized Finance functions remain available until "+data.enforcement_starts_on+" (Myanmar business date). Earlier practice dates do not become overdue.",""+data.enforcement_starts_on+" (မြန်မာလုပ်ငန်းရက်) မတိုင်မီ ပုံမှန်လုပ်ငန်းများ ဆောင်ရွက်နိုင်ပါသည်။ ယခင်သင်တန်းရက်များ နောက်ကျတာဝန် မဖြစ်ပါ။"):t("Mandatory checklist enforcement begins on "+data.enforcement_starts_on+". The existing independent-review rule, holiday exceptions and payment approvals remain in effect.",""+data.enforcement_starts_on+" မှစ၍ မဖြစ်မနေ နေ့စဉ်စစ်ဆေးမှု စတင်ပါသည်။")}</p>
+  {training&&data.can_activate_enforcement&&<div className="rounded-lg border border-sky-500/50 bg-slate-950/60 p-3 space-y-3">
+   <h4 className="font-semibold text-sky-200">{t("Super Admin — start mandatory controls when staff are ready","Super Admin — ဝန်ထမ်းများ အသင့်ဖြစ်မှ စတင်ရန်")}</h4>
+   <label className="block text-sm">{t("Effective business date (Myanmar time)","စတင်မည့်လုပ်ငန်းရက် (မြန်မာစံတော်ချိန်)")}<input type="date" className={field+" mt-1"} min={data.today} value={startDate} disabled={saving} onChange={e=>setStartDate(e.target.value)}/></label>
+   <label className="block text-sm">{t("Staff briefing / training completion reference","ဝန်ထမ်းရှင်းလင်းပွဲ / သင်တန်းပြီးစီးမှု မှတ်တမ်း")}<textarea className={field+" mt-1"} maxLength={500} minLength={8} value={reason} disabled={saving} onChange={e=>setReason(e.target.value)}/></label>
+   <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={acknowledged} disabled={saving} onChange={e=>setAcknowledged(e.target.checked)}/>{t("I confirm staff have been notified and trained, and I approve mandatory enforcement from the selected date.","ဝန်ထမ်းများကို အသိပေး သင်ကြားပြီးဖြစ်၍ ရွေးချယ်ထားသောရက်မှ စတင်ရန် အတည်ပြုပါသည်။")}</label>
+   {startDate===data.today&&<p className="text-sm text-amber-200">{t("Selecting today may lock incomplete mandatory Finance tasks immediately.","ယနေ့ကို ရွေးပါက မပြီးစီးသေးသော ဘဏ္ဍာရေးတာဝန်များ ချက်ချင်းပိတ်နိုင်ပါသည်။")}</p>}
+   <button type="button" disabled={!valid||busy||saving} onClick={()=>void activate()} className={button+" bg-sky-700"}>{saving?t("Saving…","မှတ်တမ်းတင်နေသည်…"):t("Start mandatory Finance controls","မဖြစ်မနေ ဘဏ္ဍာရေးစစ်ဆေးမှု စတင်ရန်")}</button>
+   {err&&<p role="alert" className="text-sm text-red-300">{err}</p>}
+  </div>}
+ </section>;
+}
+
+const outcomes=[{value:"MATCHED",en:"Reconciled / evidence checked",my:"စာရင်းတိုက်စစ်ပြီး"},{value:"NO_ACTIVITY",en:"Confirmed no activity",my:"လှုပ်ရှားမှုမရှိကြောင်း စစ်ပြီး"},{value:"EXCEPTION_OPEN",en:"Exception unresolved — cannot be verified",my:"ကွာခြားချက် မဖြေရှင်းရသေး"},{value:"EXCEPTION_ESCALATED",en:"Exception escalated with reference",my:"ကွာခြားချက် တာဝန်ရှိသူထံ တင်ပြပြီး"}];
 export default function FinanceDailyTasks({language="en",onRefresh,businessDate}:{language?:"en"|"my";onRefresh:()=>void;businessDate?:string}){
  const t=(en:string,my:string)=>language==="my"?my:en;
  const [day,setDay]=useState(""),[data,setData]=useState<DailyStatus|null>(null),[sources,setSources]=useState<Record<string,any>>({}),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
@@ -88,7 +120,7 @@ export default function FinanceDailyTasks({language="en",onRefresh,businessDate}
  }
  const done=data?.tasks.filter(task=>task.stage==="VERIFIED").length??0,total=data?.tasks.length??0;
  return <section className="space-y-4 rounded-xl border border-sky-400/40 bg-[#0b253b] p-4" aria-label="Daily Finance Tasks">
- <div className="flex flex-wrap justify-between gap-3"><div><h2 className="flex items-center gap-2 text-xl font-bold text-sky-200"><ClipboardList size={21}/>{t("Daily Finance Tasks & Verification","နေ့စဉ် ဘဏ္ဍာရေးတာဝန်နှင့် စစ်ဆေးမှု")}</h2><p className="mt-1 text-sm text-slate-300">{t("Complete today’s opening checklist using the previous mandatory day through yesterday and current opening evidence. Other Finance screens unlock only after independent verification. These tasks never post financial transactions.","ယမန်နေ့စာရင်းနှင့် ယနေ့ အဖွင့်အထောက်အထားကို စစ်ဆေး၍ အတည်ပြုပြီးမှ အခြား ဘဏ္ဍာရေးလုပ်ငန်းများ ဆောင်ရွက်ပါ။")}</p></div><button className={button} disabled={busy} onClick={()=>{setSelected(null);void load(day);onRefresh();}}><RefreshCw size={16}/>{t("Refresh","ပြန်တင်ရန်")}</button></div>
+ <div className="flex flex-wrap justify-between gap-3"><div><h2 className="flex items-center gap-2 text-xl font-bold text-sky-200"><ClipboardList size={21}/>{t("Daily Finance Tasks & Verification","နေ့စဉ် ဘဏ္ဍာရေးတာဝန်နှင့် စစ်ဆေးမှု")}</h2><p className="mt-1 text-sm text-slate-300">{t("Review today’s opening checklist using the prior business-day records and current opening evidence. Mandatory blocking starts only after Super Admin activation. Checklist review never posts financial transactions.","ယမန်နေ့စာရင်းနှင့် ယနေ့ အဖွင့်အထောက်အထားကို စစ်ဆေးပါ။ Super Admin စတင်သတ်မှတ်ပြီးမှ မဖြစ်မနေ စစ်ဆေးမှု သတ်မှတ်ပါမည်။")}</p></div><button className={button} disabled={busy} onClick={()=>{setSelected(null);void load(day);onRefresh();}}><RefreshCw size={16}/>{t("Refresh","ပြန်တင်ရန်")}</button></div>
  <div className="rounded-lg border border-sky-500/40 bg-sky-950/40 px-3 py-2 text-sm text-sky-100">
   {t("Finance business day (Myanmar time):","ဘဏ္ဍာရေး လုပ်ငန်းရက် (မြန်မာစံတော်ချိန်):")} <strong>{data?.business_day_start??"00:01"} AM – {data?.business_day_end==="00:00"?"12:00":data?.business_day_end??"12:00"} AM {t("the next day","နောက်နေ့")}</strong>
   <span className="block text-xs text-slate-300">{t("The midnight minute completes the previous workday. Sundays, gazetted holidays and company-approved holidays are optional.","သန်းခေါင် ၁၂:၀၀ မိနစ်သည် ယခင်လုပ်ငန်းရက်တွင် ပါဝင်သည်။ တနင်္ဂနွေနှင့် အစိုးရ သို့မဟုတ် ကုမ္ပဏီအတည်ပြု ရုံးပိတ်ရက်များတွင် တာဝန်များ ဆန္ဒအလျောက် ဆောင်ရွက်နိုင်သည်။")}</span>
@@ -98,9 +130,10 @@ export default function FinanceDailyTasks({language="en",onRefresh,businessDate}
  <div className="flex flex-wrap items-end gap-3"><label className="text-xs text-slate-300">{t("Workday","လုပ်ငန်းရက်")}<input className={field+" block"} type="date" min={data?.starts_on} max={data?.today} value={day} onChange={e=>{setDay(e.target.value);setSelected(null);}}/></label><button className={button} disabled={busy||!day} onClick={()=>void load(day)}>{t("Open date","ရက်စွဲဖွင့်ရန်")}</button>{data&&<span className="text-sm text-slate-200">{t("Reminder deadline (Myanmar time)","သတိပေးချိန် (မြန်မာ)")}: {data.due_time.slice(0,5)} · {done}/{total} {t("verified","အတည်ပြုပြီး")}</span>}</div>
  {error&&<p role="alert" className="rounded-lg bg-red-950 p-3 text-red-200">{error}</p>}{notice&&<p role="status" className="text-sm text-emerald-300">{notice}</p>}
  {data?.optional&&<p className="rounded-lg border border-emerald-500/60 bg-emerald-950 p-3 text-sm text-emerald-100">{t("Optional day — no new lock: ","ရွေးချယ်နိုင်သောရက် — ပိတ်ပင်မှုအသစ်မရှိ: ")}{data.holiday||t("Sunday","တနင်္ဂနွေ")}</p>}
+ {data?.enforcement_mode&&<FinanceEnforcementSetup data={data} language={language} busy={busy} onActivated={async()=>{setSelected(null);await load("");onRefresh();}}/>}
  {data?.can_manage_holidays&&<HolidayManager today={data.today} language={language} busy={busy} onRegistered={async()=>{await load(day);onRefresh();}}/>}
  {data&&!data.workday?<p className="rounded-lg border border-slate-600 p-3">{t("No checklist is required on this date. New daily controls begin ","ယနေ့ တာဝန်မလိုအပ်ပါ။ စနစ်စတင်ရက် ")}{data.starts_on}.</p>:data&&<div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">{data.tasks.map(task=>{
-  const source=sources[task.task_code],verified=task.stage==="VERIFIED",pending=task.stage==="PENDING"||task.stage==="RETURNED"||task.outcome==="EXCEPTION_OPEN",optionalPending=data.optional&&task.stage==="PENDING";
+  const source=sources[task.task_code],verified=task.stage==="VERIFIED",pending=task.stage==="PENDING"||task.stage==="RETURNED"||task.outcome==="EXCEPTION_OPEN",optionalPending=(data.optional||data.enforcement_required===false)&&task.stage==="PENDING";
   return <article key={task.task_code} className={"rounded-xl border p-3 "+(verified?"border-emerald-500/60 bg-emerald-950/30":optionalPending?"border-slate-500 bg-slate-900/30":pending?"border-red-500/60 bg-red-950/20":"border-amber-400/50 bg-amber-950/20")}><div className="flex items-start justify-between gap-2"><h3 className="font-bold">{language==="my"?task.title_my:task.title_en}</h3><span className={"whitespace-nowrap rounded px-2 py-1 text-[11px] font-bold "+(verified?"bg-emerald-600":optionalPending?"bg-slate-700":"bg-red-800")}>{verified?t("Verified","အတည်ပြုပြီး"):task.stage==="SUBMITTED"?t("Review pending","စစ်ရန်ကျန်"):task.stage==="RETURNED"?t("Returned","ပြန်ပြင်ရန်"):optionalPending?t("Optional","ရွေးချယ်နိုင်"):t("Incomplete","မပြီးသေး")}</span></div><p className="mt-2 text-xs text-slate-300">{task.instructions_my}</p><p className="mt-2 text-xs text-sky-200">{task.source_label}</p>{source&&<p className="mt-2 rounded bg-slate-950/50 p-2 text-xs">{sources.source_from} – {sources.source_date}<br/>{t("Opening reconciliation source records","အဖွင့်စာရင်း")}: {source.records??"—"} {source.amount_mmk!=null?` · ${Number(source.amount_mmk).toLocaleString()} MMK`:""}<span className="block text-slate-400">{t("Reference only; not bank evidence.","ရည်ညွှန်းရန်သာ၊ ဘဏ်အထောက်အထားမဟုတ်။")}</span></p>}{task.evidence_reference&&<p className="mt-2 break-all text-xs text-slate-200">{t("Evidence","အထောက်အထား")}: {task.evidence_reference}</p>}<button className={button+" mt-3 w-full "+(verified?"bg-emerald-900/30":"bg-sky-800")} disabled={busy||day!==data.work_date} onClick={()=>open(task)}>{verified?<CheckCircle2 size={15}/>:<ShieldCheck size={15}/>} {verified?t("View verified record","မှတ်တမ်းကြည့်ရန်"):t("Open task","တာဝန်ဖွင့်ရန်")}</button></article>;
  })}</div>}
  {selected&&<div role="dialog" aria-modal="false" className="rounded-xl border-2 border-sky-400 bg-slate-900 p-4"><div className="flex justify-between gap-2"><h3 className="font-bold text-sky-200">{language==="my"?selected.title_my:selected.title_en}</h3><button className={button} onClick={()=>setSelected(null)}>{t("Close","ပိတ်ရန်")}</button></div><p className="my-2 text-sm text-slate-300">{selected.instructions_my}</p>
