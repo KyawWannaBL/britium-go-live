@@ -4,7 +4,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import {execFileSync} from "node:child_process";
-import {createServer} from "vite";
+import {build} from "vite";
+import http from "node:http";
+import {createRequire} from "node:module";
+import {pathToFileURL} from "node:url";
 import {chromium} from "playwright-core";
 const root=process.cwd();
 const dir=path.join(root,".wayid-label-acceptance");
@@ -39,25 +42,30 @@ try{
  +'run(new URLSearchParams(location.search).get("layout")==="compact"?"4x3":"4x6").catch(e=>{(window as any).__WAYID_PRINT_TEST={ok:false,error:String(e?.message||e)};});';
  await fs.writeFile(path.join(dir,"fixture.tsx"),harness);
  await fs.writeFile(path.join(dir,"index.html"),'<!doctype html><meta charset="utf-8"><title>Synthetic Way ID print acceptance</title><body><script type="module" src="./fixture.tsx"></script></body>');
- server=await createServer({root,configFile:false,server:{host:"127.0.0.1",port:43931,strictPort:true},logLevel:"error",optimizeDeps:{noDiscovery:true,include:["react","jsbarcode","@zxing/library"]}});
- await server.listen();
  let executable=process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
  let launchArgs=["--no-sandbox","--disable-dev-shm-usage"];
+ if(!executable){try{await fs.access("/usr/bin/chromium");executable="/usr/bin/chromium";}catch{}}
  if(!executable){
-  try{await fs.access("/usr/bin/chromium");executable="/usr/bin/chromium";}catch{}
- }
- if(!executable){
-  execFileSync("npm",["install","--no-save","--package-lock=false","--ignore-scripts","--no-audit","--no-fund","@sparticuz/chromium"],{stdio:"inherit",timeout:240000});
-  const {default:c}=await import("@sparticuz/chromium");
+  const chromeDir=path.join(dir,"browser-dependency");await fs.mkdir(chromeDir,{recursive:true});
+  await fs.writeFile(path.join(chromeDir,"package.json"),'{"private":true}');
+  execFileSync("npm",["install","--prefix",chromeDir,"--no-save","--ignore-scripts","--no-audit","--no-fund","@sparticuz/chromium"],{stdio:"inherit",timeout:240000});
+  const req=createRequire(path.join(chromeDir,"package.json"));
+  const {default:c}=await import(pathToFileURL(req.resolve("@sparticuz/chromium")).href);
   executable=await c.executablePath();launchArgs=[...c.args,...launchArgs];
  }
+ const out=path.join(dir,"dist");
+ await build({root:dir,configFile:false,base:"./",logLevel:"error",build:{outDir:out,emptyOutDir:true}});
+ server=http.createServer(async (req,res)=>{
+  try{const url=new URL(req.url||"/","http://127.0.0.1:43931");const target=path.resolve(out,"."+ (url.pathname==="/"?"/index.html":url.pathname));if(!target.startsWith(out+path.sep)){res.writeHead(404).end();return;}const body=await fs.readFile(target);res.setHeader("Content-Type",target.endsWith(".js")?"text/javascript":target.endsWith(".css")?"text/css":"text/html");res.end(body);}catch{res.writeHead(404).end();}
+ });
+ await new Promise((resolve,reject)=>{server.once("error",reject);server.listen(43931,"127.0.0.1",resolve);});
  browser=await chromium.launch({executablePath:executable,args:launchArgs,headless:true});
  const ctx=await browser.newContext({viewport:{width:1200,height:900},deviceScaleFactor:2});
  await ctx.route("**/*",route=>{const u=new URL(route.request().url());return u.origin==="http://127.0.0.1:43931"||u.protocol==="data:"?route.continue():route.abort();});
  for(const [layout,qr,bar,sheets] of [["full",26,0,26],["compact",8,8,4]]){
   const p=await ctx.newPage();
-  await p.goto("http://127.0.0.1:43931/.wayid-label-acceptance/index.html?layout="+layout);
-  await p.waitForFunction(()=>Boolean(window.__WAYID_PRINT_TEST),undefined,{timeout:90000});
+  p.on("pageerror",e=>console.error("Fixture error: "+String(e.message).slice(0,300)));await p.goto("http://127.0.0.1:43931/index.html?layout="+layout);
+  await p.waitForFunction(()=>Boolean(window.__WAYID_PRINT_TEST),undefined,{timeout:35000});
   const result=await p.evaluate(()=>window.__WAYID_PRINT_TEST);
   assert.equal(result.ok,true,result.error);
   assert.equal(result.qr,qr);assert.equal(result.bar,bar);assert.equal(result.pages,sheets);assert.equal(result.bad,3);
@@ -71,4 +79,4 @@ try{
  }
  console.log("WAYID_PRINT_RENDERER_ACCEPTANCE_PASS (synthetic, virtual PDF, no physical hardware)");
 }catch(e){console.error("WAYID_PRINT_RENDERER_ACCEPTANCE_FAIL: "+String(e?.message??e).slice(0,1800));process.exitCode=1;}
-finally{await browser?.close().catch(()=>{});await server?.close().catch(()=>{});await fs.rm(dir,{force:true,recursive:true});}
+finally{await browser?.close().catch(()=>{});if(server)await new Promise(resolve=>server.close(resolve));await fs.rm(dir,{force:true,recursive:true});}
