@@ -18,6 +18,7 @@ import FinanceAssignmentReports from "@/components/finance/FinanceAssignmentRepo
 import FinanceDailyTasks,{useFinanceDailyControl} from "@/components/finance/FinanceDailyTasks";
 import DocumentaryClosingWorkspace from "@/components/finance/DocumentaryClosingWorkspace";
 import MonthlyVerificationTasks from "@/components/finance/MonthlyVerificationTasks";
+import FinanceCloseVerification from "@/components/finance/FinanceCloseVerification";
 import FinancialCloseEvidencePanel from "@/components/finance/FinancialCloseEvidencePanel";
 import FinancialClosingProfitability from "@/components/finance/FinancialClosingProfitability";
 import PeriodReconciliationReport from "@/components/finance/PeriodReconciliationReport";
@@ -247,6 +248,7 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
     {active==="cod"&&<FinancePortalLivePage section="cod"/>}
     {active==="third-party"&&<ThirdPartySettlementPanel language={language}/>}
     {active==="income"&&<DeliveryIncomeReport language={language}/>}
+    {active==="closing"&&<FinanceCloseVerification/>}
     {active==="closing"&&<MonthlyVerificationTasks initialMonth={params.get("closeMonth")} onMonthChange={(month)=>navigate("/finance?tab=closing&closeMonth="+month)} onEvidence={(month,stream)=>{navigate("/finance?tab=closing&closeMonth="+month+"&closeWorkstream="+stream);setTimeout(()=>document.getElementById("closing-evidence-panel")?.scrollIntoView({behavior:"smooth",block:"start"}),150);}}/>}
     {active==="closing"&&<PeriodReconciliationReport/>}
     {active==="closing"&&<DocumentaryClosingWorkspace key={params.get("closeMonth")??"current"} initialMonth={params.get("closeMonth")}/>}
