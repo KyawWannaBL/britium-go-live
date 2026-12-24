@@ -2509,7 +2509,7 @@ export default function DataEntryFinancialV2Page() {
   const registrationMutations=useRef(new Set<string>());
   async function deleteRegistration(index:number,reason:string){
     const row=rows[index];const explanation=text(reason).trim();
-    if(!row||groupingLocked(row)||!row.registrationExists||row.waybillPublished||row.checking||explanation.length<3)return;
+    if(!row||(row.grouping&&(!row.grouping.owned||row.grouping.status==="FINALIZED"))||!row.registrationExists||row.waybillPublished||row.checking||explanation.length<3)return;
     const key=row.pickup_id+":"+row.parcel_sequence;
     if(registrationMutations.current.has(key))return;
     registrationMutations.current.add(key);updateRow(index,{checking:true,message:""});
