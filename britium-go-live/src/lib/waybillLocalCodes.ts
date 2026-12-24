@@ -22,11 +22,23 @@ export function localBarcodeUrl(value: string) {
 }
 export function localQrUrl(value: string) {
   return memo("qr:"+value,()=>{
-    const matrix=new QRCodeWriter().encode(value,BarcodeFormat.QR_CODE,132,132,new Map());
+    // Render one vector unit per QR module, including the encoder quiet zone.
+    // Never tile a pre-scaled pixel matrix: fractional label scaling can open
+    // antialiased seams inside finder patterns and defeat warehouse scanners.
+    const matrix=new QRCodeWriter().encode(value,BarcodeFormat.QR_CODE,0,0,new Map());
     const width=matrix.getWidth(),height=matrix.getHeight();
     let path="";
-    for(let y=0;y<height;y++) for(let x=0;x<width;x++) if(matrix.get(x,y)) path+="M"+x+" "+y+"h1v1h-1z";
-    return data('<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'"><rect width="100%" height="100%" fill="white"/><path d="'+path+'" fill="black"/></svg>');
+    for(let y=0;y<height;y++){
+      let x=0;
+      while(x<width){
+        if(!matrix.get(x,y)){x++;continue;}
+        const start=x;
+        while(x<width&&matrix.get(x,y))x++;
+        const run=x-start;
+        path+="M"+start+" "+y+"h"+run+"v1h-"+run+"z";
+      }
+    }
+    return data('<svg xmlns="http://www.w3.org/2000/svg" width="132" height="132" viewBox="0 0 '+width+' '+height+'" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="white"/><path d="'+path+'" fill="black"/></svg>');
   });
 }
 export async function prepareWaybillCodes(ids: string[]) {

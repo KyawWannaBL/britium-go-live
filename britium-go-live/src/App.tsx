@@ -138,6 +138,7 @@ const DriverPage = safeLazy(() => import("@/pages/DriverPage"));
 const ExceptionsPage = safeLazy(() => import("@/pages/ExceptionsPage"));
 const ExecutiveOpsPage = safeLazy(() => import("@/pages/ExecutiveOpsPage"));
 const FinancePortalPage = safeLazy(() => import("@/pages/FinancePortalPage"));
+const FinanceCloseVerificationPage = safeLazy(() => import("@/components/finance/FinanceCloseVerification"));
 const ForgotPasswordPage = safeLazy(() => import("@/pages/ForgotPasswordPage"));
 const GoLiveControlPanel = safeLazy(() => import("@/pages/GoLiveControlPanel"));
 const GoLiveTemplateCenterPage = safeLazy(() => import("@/pages/GoLiveTemplateCenterPage"));
@@ -233,7 +234,7 @@ function AuthLayout() {
     const way = location.pathname === "/cs-portal" ? new URLSearchParams(location.search).get("way") : null;
     return <Navigate to="/" replace state={way ? { from: "/cs-portal?way=" + encodeURIComponent(way) } : undefined} />;
   }
-  if (!profile?.authorized || !canRoleOpenPath(profile.role, location.pathname)) {
+  if (!profile?.authorized || (location.pathname !== "/finance/close-verification" && !canRoleOpenPath(profile.role, location.pathname))) {
     return <Navigate to={defaultPortalForRole(profile?.role)} replace />;
   }
 
@@ -313,6 +314,8 @@ function AppRoutes() {
             <Route path="/exceptions" element={<ExceptionsPage />} />
             <Route path="/exec-ops" element={<ExecutiveOpsPage />} />
             <Route path="/finance" element={<FinancePortalPage />} />
+            {/* Scoped verification data requires server-side assignment and active registry access. */}
+            <Route path="/finance/close-verification" element={<FinanceCloseVerificationPage />} />
             <Route path="/finance/third-party-settlement" element={<FinancePortalPage initialTab="third-party" />} />
             <Route path="/go-live-control" element={<GoLiveControlPanel />} />
             <Route path="/invoice-studio" element={<InvoiceStudioPage />} />
