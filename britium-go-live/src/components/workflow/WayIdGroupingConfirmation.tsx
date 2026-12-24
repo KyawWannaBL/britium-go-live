@@ -4,7 +4,7 @@ type Props = {
   open: boolean;
   busy?: boolean;
   eligibleCount: number;
-  protectedCount: number;
+  protectedCount?: number;
   onChoose: (choice: "ARRANGE" | "KEEP") => void;
   onCancel: () => void;
 };
@@ -36,11 +36,11 @@ export default function WayIdGroupingConfirmation({
       <p id="wayid-group-description" className="mt-2 text-sm text-slate-200">
         Waybill မထုတ်မီ သက်ဆိုင်ရာ Merchant အလိုက် Way ID နံပါတ်များကို အစဉ်လိုက် ပြန်လည်စီစဉ်လိုပါသလား။
       </p>
-      <p className="mt-3 text-sm">Eligible: {eligibleCount} · Protected (unchanged): {protectedCount}</p>
+      <p className="mt-3 text-sm">Pending registrations: {eligibleCount}{protectedCount === undefined ? '' : ' · Protected (unchanged): ' + protectedCount}</p>
       <p className="mt-2 text-sm text-amber-200">Already issued, scanned, or financially linked Ways remain unchanged. If the server cannot safely regroup, generation must stop rather than silently use a different sequence.</p>
       <div className="mt-5 flex flex-wrap justify-end gap-2">
         <button type="button" disabled={busy} onClick={onCancel} className="rounded-md px-3 py-2 text-sm underline">Cancel</button>
-        <button type="button" disabled={busy} onClick={() => onChoose("KEEP")} className="rounded-md border border-slate-400 px-3 py-2 font-semibold">NO — Keep Existing</button>
+        <button type="button" disabled={busy || eligibleCount < 1} onClick={() => onChoose("KEEP")} className="rounded-md border border-slate-400 px-3 py-2 font-semibold">NO — Keep Registration Order</button>
         <button type="button" disabled={busy || eligibleCount < 1} onClick={() => onChoose("ARRANGE")} className="rounded-md bg-emerald-700 px-3 py-2 font-semibold text-white">YES — Arrange</button>
       </div>
     </dialog>
