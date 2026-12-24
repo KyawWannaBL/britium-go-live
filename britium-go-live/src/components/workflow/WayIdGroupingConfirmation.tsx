@@ -5,6 +5,7 @@ type Props = {
   busy?: boolean;
   eligibleCount: number;
   protectedCount?: number;
+  groups?: { merchant_code:string; count:number }[];
   onChoose: (choice: "ARRANGE" | "KEEP") => void;
   onCancel: () => void;
 };
@@ -12,10 +13,10 @@ type Props = {
 /**
  * Presentation component for the final, authoritative server-side preflight.
  * Callers must not show success until the server confirms an atomic commit.
- * Not mounted in the live registration workflow in this draft.
+ * Only shown after the server has calculated the authorized date-wide group.
  */
 export default function WayIdGroupingConfirmation({
-  open, busy = false, eligibleCount, protectedCount, onChoose, onCancel,
+  open, busy = false, eligibleCount, protectedCount, groups, onChoose, onCancel,
 }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -37,6 +38,7 @@ export default function WayIdGroupingConfirmation({
         Waybill မထုတ်မီ သက်ဆိုင်ရာ Merchant အလိုက် Way ID နံပါတ်များကို အစဉ်လိုက် ပြန်လည်စီစဉ်လိုပါသလား။
       </p>
       <p className="mt-3 text-sm">Pending registrations: {eligibleCount}{protectedCount === undefined ? '' : ' · Protected (unchanged): ' + protectedCount}</p>
+      {groups?.length?<ul className="mt-2 max-h-28 overflow-y-auto rounded border border-slate-600 p-2 text-sm">{groups.map(g=><li key={g.merchant_code}>{g.merchant_code}: {g.count}</li>)}</ul>:null}
       <p className="mt-2 text-sm text-amber-200">Already issued, scanned, or financially linked Ways remain unchanged. If the server cannot safely regroup, generation must stop rather than silently use a different sequence.</p>
       <div className="mt-5 flex flex-wrap justify-end gap-2">
         <button type="button" disabled={busy} onClick={onCancel} className="rounded-md px-3 py-2 text-sm underline">Cancel</button>

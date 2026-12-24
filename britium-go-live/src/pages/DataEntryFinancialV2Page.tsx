@@ -3,6 +3,8 @@ import { registrationAddress, showRegistrationHighwayOptions, type RegistrationA
 import { HANDOFF_FIELDS, handoffOptionLabel, loadRegistrationHandoffOptions, type RegistrationHandoff, type RegistrationHandoffOptions } from "@/lib/registrationHandoff";
 import { additionalCbmCharge, hasRegistrationCollectionInputs, readRegistrationPricingAudit, registrationCollectionPricing, writeRegistrationPricingAudit, type RegistrationCollectionInputs } from "@/lib/registrationCollectionPricing";
 import { registrationMerchantCode, registrationOfficialWayId } from "@/lib/dataEntryRegistrationIdentity";
+import WayIdStagingPanel, {type WayIdStagingPanelHandle} from "@/components/workflow/WayIdStagingPanel";
+import {readGroupingPickupState, groupingDisposition, groupingProvisionalReference, stageGroupingEditor, type GroupingStage, type GroupingPickupState} from "@/lib/wayIdGroupingClient";
 import RegistrationLocationCombobox from "@/components/workflow/RegistrationLocationCombobox";
 import { findLocationChoice, regionChoices, townshipChoices, wardsForTownship } from "@/lib/dataEntryLocationChoices";
 import { lookupRegistrationRecipient, joinRegistrationPhones, parseRegistrationPhones, primaryRegistrationPhone } from "@/lib/dataEntryRecipientHistory";
@@ -152,6 +154,9 @@ type Pickup = {
 type RegistrationGridTarget = { pickup_id:string; parcel_sequence:number; delivery_way_id:string };
 
 type ParcelRow = {
+  groupingManaged?: boolean;
+  grouping?: GroupingStage;
+  groupingDirty?: boolean;
   registrationExists?: boolean;
   registrationVersion?: string;
   waybillPublished?: boolean;
@@ -228,6 +233,16 @@ type ParcelRow = {
   historyMatchedAt?: string;
 };
 
+function groupingLocked(row:ParcelRow) {
+  return Boolean(row.grouping && (!row.grouping.owned || row.grouping.status==="FINALIZED"));
+}
+function groupingStatusLabel(row:ParcelRow) {
+  if(row.saved)return "REGISTERED";
+  if(row.grouping?.status==="FINALIZED")return "FINALIZED — REFRESH";
+  if(row.grouping?.status==="RESERVED")return row.groupingDirty?"RESERVED — UNSAVED CORRECTION":"RESERVED — AWAITING CONFIRMATION";
+  if(row.grouping?.status==="STAGED")return row.groupingDirty?"STAGED — UNSAVED CHANGES":row.grouping.owned?"STAGED":"STAGED BY OTHER STAFF";
+  return row.skipped?"PENDING":"DRAFT";
+}
 type ImportedLocationUpdate = {
   pickupId: string;
   parcelSequence: number;
@@ -649,6 +664,7 @@ function mergePickupEvidence(previous:Partial<ParcelRow>, fresh:ParcelRow):Parce
     } : {}),
     pickup_id:fresh.pickup_id,parcel_sequence:fresh.parcel_sequence,delivery_way_id:fresh.delivery_way_id,
     registrationExists:fresh.registrationExists,registrationVersion:fresh.registrationVersion,waybillPublished:fresh.waybillPublished,
+    groupingManaged:fresh.groupingManaged,grouping:fresh.grouping,
     proof_url:fresh.proof_url,proof_ref:fresh.proof_ref,photo_status:fresh.photo_status,
     photoReviewed:fresh.photoReviewed,photoReviewStatus:fresh.photoReviewStatus,
     photoRejectionReason:fresh.photoRejectionReason,photoRejectionNote:fresh.photoRejectionNote,
@@ -995,8 +1011,8 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
   const photoReady = Boolean(!photoRequired || row.photoReviewed || row.isAdditionalRegistration || row.photoUnavailableAcknowledged || row.photoTemporaryWaiver);
   const locationReady = Boolean(!route.mapRequired || row.locationStatus==="SYNCED");
   const merchantMissing = consolidatedPickup && !originalMerchantReference(row.sourceMerchantCode) && !originalMerchantReference(row.sourceMerchantName);
-  const saveBlocked = row.waybillPublished || busy || row.checking || row.skipped || row.calculating || row.calculationFailed || row.calculation?.validation_status === "ERROR" || merchantMissing || !photoReady || !routeReady(row,tariffOptions);
-  const statusText = row.saved ? "REGISTERED" : row.skipped ? "PENDING" : row.calculating ? "CALCULATING" : "DRAFT";
+  const saveBlocked = groupingLocked(row)||row.waybillPublished || busy || row.checking || row.skipped || row.calculating || row.calculationFailed || row.calculation?.validation_status === "ERROR" || merchantMissing || !photoReady || !routeReady(row,tariffOptions);
+  const statusText = row.calculating?"CALCULATING":groupingStatusLabel(row);
   const statusClass = row.saved
     ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-200"
     : row.skipped
@@ -1024,7 +1040,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
         </div>
       </div>
 
-      <fieldset disabled={row.waybillPublished || busy || row.skipped || row.checking} className="min-w-0">
+      <fieldset disabled={groupingLocked(row)||row.waybillPublished || busy || row.skipped || row.checking} className="min-w-0">
         <div className={fullMode?"space-y-4 p-4":"flex flex-col gap-3 p-3"}>
           <details open={fullMode || !photoReady} className={`order-1 rounded-xl border ${fullMode?"border-[#8d7b55] bg-[#bfb6a2]":"border-[#31506a] bg-[#071b2b]"}`}>
             <summary className="cursor-pointer list-none px-3 py-3 text-[10px] font-black uppercase tracking-[0.14em] text-cyan-200">
@@ -1095,7 +1111,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
                               <Field label="Remarks"><BufferedDataEntryInput multiline rows={2} className={inputClass} value={row.remarks} onCommit={(value)=>updateRow(index,{remarks:value})}/></Field>
                               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                                 <button type="button" data-address-action onClick={()=>validateInput(index)} disabled={busy||row.checking||row.calculating} className="rounded-lg border border-[#2a5272] px-3 py-2 text-[10px] font-black text-white disabled:opacity-40">CHECK INPUT</button>
-                                <button type="button" data-address-action onClick={()=>void saveDraft(index)} disabled={busy||row.checking||row.calculating||row.saved} className="rounded-lg border border-[#2a5272] px-3 py-2 text-[10px] font-black text-white disabled:opacity-40">SAVE DRAFT</button>
+                                <button type="button" data-address-action onClick={()=>void saveDraft(index)} disabled={busy||row.checking||row.calculating||row.saved||!!row.grouping} className="rounded-lg border border-[#2a5272] px-3 py-2 text-[10px] font-black text-white disabled:opacity-40">SAVE DRAFT</button>
                                 <button type="button" onClick={()=>{setPhotoPreviewOpen(false);setPhotoRotation(0);}} className="rounded-lg bg-[#f6b84b] px-3 py-2 text-[10px] font-black text-[#061524]">DONE / CLOSE</button>
                               </div>
                             </div>
@@ -1495,26 +1511,26 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
       {row.message ? <div className="mx-4 mb-3 rounded-lg border border-[#3aa7de]/30 bg-[#061524] p-3 text-[11px] text-[#9fd7f6]">{row.message}</div>:null}
 
       <div className={`sticky bottom-0 z-10 border-t p-3 backdrop-blur ${fullMode?"border-[#9c8d6c] bg-[#bfb6a2]/95":"border-[#31506a] bg-[#0b2236]/95"}`}>
-        {consolidatedPickup && <OriginalMerchantField row={row} disabled={row.waybillPublished || busy || row.skipped || row.checking || row.calculating}
+        {consolidatedPickup && <OriginalMerchantField row={row} disabled={groupingLocked(row)||row.grouping?.status==="RESERVED"||row.waybillPublished || busy || row.skipped || row.checking || row.calculating}
           onSelect={(sourceMerchantCode,sourceMerchantName)=>updateRow(index,{sourceMerchantCode,sourceMerchantName})}/>}
         {fullMode?<div data-operator-workflow-v86="true" className="mb-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
           <button type="button" data-address-action onClick={()=>validateInput(index)} disabled={busy || row.checking || row.calculating} className="rounded-lg border border-[#6b5d3d] bg-[#efe9db] px-3 py-2 text-[10px] font-black text-[#2b2416] disabled:opacity-50">CHECK INPUT</button>
-          <button type="button" data-address-action onClick={()=>void saveDraft(index)} disabled={busy || row.checking || row.calculating || row.saved} className="rounded-lg border border-[#6b5d3d] bg-[#efe9db] px-3 py-2 text-[10px] font-black text-[#2b2416] disabled:opacity-50">SAVE DRAFT</button>
+          <button type="button" data-address-action onClick={()=>void saveDraft(index)} disabled={busy || row.checking || row.calculating || row.saved || !!row.grouping} className="rounded-lg border border-[#6b5d3d] bg-[#efe9db] px-3 py-2 text-[10px] font-black text-[#2b2416] disabled:opacity-50">SAVE DRAFT</button>
           <button type="button" onClick={()=>void lookupPhoneHistory(index,row.recipient_phone)} disabled={busy || text(row.recipient_phone).replace(/\D/g,"").length<6 || row.historyLookupStatus==="CHECKING"} className="rounded-lg border border-[#6b5d3d] bg-[#efe9db] px-3 py-2 text-[10px] font-black text-[#2b2416] disabled:opacity-50">CHECK MOBILE HISTORY</button>
         </div>:null}
         <div className={`grid grid-cols-1 gap-2 ${fullMode?"sm:grid-cols-4":"sm:grid-cols-[auto_1fr_1.2fr]"}`}>
-          <button type="button" onClick={() => skip(index)} disabled={busy || row.checking || row.calculating || row.saved} className={`rounded-lg border px-3 py-2.5 text-[10px] font-black disabled:opacity-50 ${fullMode?"border-amber-600/50 bg-amber-100 text-amber-900":"border-amber-300/40 text-amber-200"}`}>{row.skipped ? "RESUME" : "PENDING / SKIP"}</button>
-          <button type="button" data-address-action onClick={() => calculate(index)} disabled={busy || row.calculating || row.skipped} className={`inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-[11px] font-black disabled:opacity-50 ${fullMode?"border-sky-500 bg-sky-100 text-sky-900":"border-[#3aa7de]/50 bg-[#12314a] text-[#8fd3ff]"}`}>
+          <button type="button" onClick={() => skip(index)} disabled={busy || row.checking || row.calculating || row.saved || !!row.grouping} className={`rounded-lg border px-3 py-2.5 text-[10px] font-black disabled:opacity-50 ${fullMode?"border-amber-600/50 bg-amber-100 text-amber-900":"border-amber-300/40 text-amber-200"}`}>{row.skipped ? "RESUME" : "PENDING / SKIP"}</button>
+          <button type="button" data-address-action onClick={() => calculate(index)} disabled={groupingLocked(row)||busy || row.calculating || row.skipped} className={`inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-[11px] font-black disabled:opacity-50 ${fullMode?"border-sky-500 bg-sky-100 text-sky-900":"border-[#3aa7de]/50 bg-[#12314a] text-[#8fd3ff]"}`}>
             {row.calculating ? <Loader2 size={14} className="animate-spin" /> : <Calculator size={14}/>} CALCULATE
           </button>
           <button type="button" data-address-action onClick={() => save(index)} disabled={saveBlocked} className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-[11px] font-black disabled:opacity-40 ${fullMode?"bg-emerald-600 text-white":"bg-[#21c7e8] text-[#04111d]"}`}>
-            {row.checking ? <Loader2 size={14} className="animate-spin" /> : <Save size={14}/>} {row.saved?"REGISTERED":row.registrationExists?"SAVE CHANGES":"SAVE"}
+            {row.checking ? <Loader2 size={14} className="animate-spin" /> : <Save size={14}/>} {row.saved?"REGISTERED":row.groupingManaged?(row.grouping?.status==="RESERVED"?"SAVE CORRECTION":"SAVE TO GROUP"):row.registrationExists?"SAVE CHANGES":"SAVE"}
           </button>
           {fullMode?<button type="button" data-address-action onClick={()=>void saveAndNext(index)} disabled={saveBlocked || row.saved} className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#163c7a] px-3 py-2.5 text-[11px] font-black text-white disabled:opacity-40">
             {row.checking ? <Loader2 size={14} className="animate-spin" /> : <Save size={14}/>} SAVE & NEXT
           </button>:null}
         </div>
-        {row.waybillPublished?<p className="mt-3 text-xs font-bold text-amber-300">Waybill published — registration editing and deletion are locked.</p>:row.registrationExists&&deleteRegistration?<div className="mt-3 border-t border-rose-300/30 pt-3">
+        {groupingLocked(row)?<p className="mt-3 text-xs font-bold text-amber-300">This Way is locked by the grouping workflow. Use the official correction process for finalized Ways.</p>:row.waybillPublished?<p className="mt-3 text-xs font-bold text-amber-300">Waybill published — registration editing and deletion are locked.</p>:row.registrationExists&&deleteRegistration?<div className="mt-3 border-t border-rose-300/30 pt-3">
           {!deleteOpen?<button type="button" disabled={busy||row.checking} onClick={()=>setDeleteOpen(true)} className="min-h-11 rounded-lg border border-rose-400 bg-rose-950 px-3 text-xs font-bold text-rose-100 disabled:opacity-40">Delete unpublished registration</button>:<div className="space-y-2 rounded-xl bg-[#061524] p-3">
             <p className="text-xs text-white">Remove this registration before waybill publication. Pickup photos and an audit recovery record are retained.</p>
             <label className="block text-xs text-white">Deletion reason<input value={deleteReason} onChange={event=>setDeleteReason(event.target.value)} placeholder="Why is this registration being deleted?" className="mt-1 min-h-11 w-full rounded-lg border border-rose-400 bg-white px-3 text-black"/></label>
@@ -1818,6 +1834,9 @@ export default function DataEntryFinancialV2Page() {
     void templateDownloadRef.current?.downloadTemplate();
   }
   const [waybillBusy,setWaybillBusy]=useState(false);
+  const [groupingBusy,setGroupingBusy]=useState(false);
+  const [groupingPickupState,setGroupingPickupState]=useState<GroupingPickupState|null>(null);
+  const groupingPanelRef=useRef<WayIdStagingPanelHandle>(null);
   const [waybillMessage,setWaybillMessage]=useState("");
   const [waybillMessageKind,setWaybillMessageKind]=useState<"SUCCESS"|"ERROR">("SUCCESS");
   const [locationReloadToken,setLocationReloadToken]=useState(0);
@@ -1858,6 +1877,13 @@ export default function DataEntryFinancialV2Page() {
   const manualLocationCorrectionsRef=useRef(new Map<string,DeliveryLocation>());
 
   const selectedPickup=useMemo(()=>pickups.find(p=>p.pickup_id===selectedPickupId)||null,[pickups,selectedPickupId]);
+  const groupingActive=groupingPickupState?.pickup_id===selectedPickupId&&groupingPickupState.managed;
+  const groupingDirty=rows.some(row=>row.pickup_id===selectedPickupId&&row.groupingDirty);
+  function groupingRefresh(){
+    setEvidenceReloadToken(token=>token+1);
+    void refreshDailyGrid();
+    void loadStaffProgress(progressDate);
+  }
   const dailyPickupProgress=useMemo(()=>pickups
     .filter((pickup)=>pickupDateKey(pickup)===progressDate)
     .map((pickup)=>{
@@ -1892,16 +1918,16 @@ export default function DataEntryFinancialV2Page() {
     const unique=new Map<string,ParcelRow>();
     for(const row of combined) unique.set(`${row.pickup_id}:${row.parcel_sequence}`,row);
     return [...unique.values()].filter((row)=>
-      !row.skipped&&row.locationStatus!=="SYNCED"&&routeForRow(row,tariffOptions).mapRequired
+      !row.skipped&&!groupingLocked(row)&&row.locationStatus!=="SYNCED"&&routeForRow(row,tariffOptions).mapRequired
     );
   },[bulkImportDrafts,rows,tariffOptions]);
   const pendingClarificationRows=useMemo(()=>rows.filter((row)=>{
-    if(row.saved||row.skipped) return false;
+    if(row.saved||row.skipped||row.grouping) return false;
     if(!text(row.recipient_name)||!text(row.recipient_phone)||!text(row.delivery_address)) return true;
     return !routeForRow(row,tariffOptions).providerCode;
   }),[rows,tariffOptions]);
   const pendingPhotoWaiverRows=useMemo(()=>rows.filter((row)=>
-    !row.saved &&
+    !row.saved && !row.grouping &&
     !row.skipped &&
     !row.isAdditionalRegistration &&
     !row.photoUnavailableAcknowledged &&
@@ -1992,7 +2018,7 @@ export default function DataEntryFinancialV2Page() {
   },[rows,rowsPickupId,selectedPickupId,dailyRegistered,gridSearch,gridFilter,selectedPickup?.merchant_id,selectedPickup?.merchant_name]);
   const registeredRowCount=dailyRegistered.length;
   const activeWorkspace=rowsPickupId===selectedPickupId;
-  const gridSwitchBusy=gridOpening||loadingRows||bulkSaving||bulkCalculating||waybillBusy||locationReviewBusy||addingRegistration
+  const gridSwitchBusy=gridOpening||loadingRows||bulkSaving||bulkCalculating||waybillBusy||groupingBusy||locationReviewBusy||addingRegistration
     ||rows.some(row=>row.checking||row.calculating||row.photoReviewBusy||row.historyLookupStatus==="CHECKING");
 
   async function openRegistrationRow(row:RegistrationGridTarget,index:number){
@@ -2027,7 +2053,7 @@ export default function DataEntryFinancialV2Page() {
   const updateRow=useCallback((index:number,patch:Partial<ParcelRow>)=>{
     setRows(current=>{
       const row=current[index];
-      if(!row) return current;
+      if(!row || groupingLocked(row)) return current;
       if(patch.recipient_phone!==undefined&&row.historyAutoFilled&&
         primaryRegistrationPhone(patch.recipient_phone)!==primaryRegistrationPhone(row.recipient_phone)){
         const reset:Partial<ParcelRow>={historyAutoFilled:undefined};
@@ -2067,7 +2093,7 @@ export default function DataEntryFinancialV2Page() {
         ||(patch.sourceWard!==undefined&&patch.sourceWard!==row.sourceWard)
         ||(patch.sourcePostalCode!==undefined&&patch.sourcePostalCode!==row.sourcePostalCode)
         ||(patch.service_provider_code!==undefined&&patch.service_provider_code!==row.service_provider_code);
-      const next={...patch,message:patch.message??"",...(entryChanged?{saved:false,calculation:{},calculationFailed:false}:{}),...(destinationChanged?{
+      const next={...patch,message:patch.message??"",...(entryChanged?{saved:false,calculation:{},calculationFailed:false,...(row.grouping?{groupingDirty:true}:{})}:{}),...(destinationChanged?{
         saved:false,calculation:{},calculationFailed:false,locationCandidate:null,
         locationStatus:((patch.deliveryMode||row.deliveryMode)==="DOORSTEP_MAP"?"PENDING":"NOT_REQUIRED") as DataEntryLocationResolution
       }:{})};
@@ -2255,14 +2281,14 @@ export default function DataEntryFinancialV2Page() {
     finally{if(!background)setLoading(false);}
   }
 
-  async function fetchPickupWorkspace(pickup:Pickup):Promise<{tierAccess:MerchantTierAccess;rows:ParcelRow[]}>{
+  async function fetchPickupWorkspace(pickup:Pickup):Promise<{tierAccess:MerchantTierAccess;rows:ParcelRow[];groupingState:GroupingPickupState}>{
     const proofSources = [
       "be_data_entry_parcel_details",
       "be_v_data_entry_parcel_proofs",
       "be_v_data_entry_parcel_rows",
       "be_pickup_parcel_verifications",
     ];
-    const [tierResponse,proofResponses,registrationResponse,manifestResponse]=await Promise.all([
+    const [tierResponse,proofResponses,registrationResponse,manifestResponse,groupingState]=await Promise.all([
       (supabase as any).rpc("be_data_entry_merchant_tier_access_v13",{p_merchant_id:pickup.merchant_id}),
       Promise.all(proofSources.map(async (source)=>({
         source,
@@ -2274,6 +2300,7 @@ export default function DataEntryFinancialV2Page() {
       }))),
       (supabase as any).rpc("be_data_entry_registration_state_v1",{p_pickup_id:pickup.pickup_id}),
       supabase.rpc("be_merchant_portal_manifest",{p_pickup_id:pickup.pickup_id}),
+      readGroupingPickupState(supabase as any,pickup.pickup_id),
     ]);
     if(registrationResponse.error||registrationResponse.data?.ok===false)throw new Error(registrationResponse.error?.message||registrationResponse.data?.message||"Unable to verify registration publication status. Refresh the pickup.");
     const registrationStates=Array.isArray(registrationResponse.data?.rows)?registrationResponse.data.rows:[];
@@ -2381,10 +2408,16 @@ export default function DataEntryFinancialV2Page() {
         ...routingPatch(route,row),
       };
     });
-    const held=await (supabase as any).from("be_data_entry_pending_drafts").select("parcel_sequence,snapshot,skipped").eq("pickup_id",pickup.pickup_id);
+    let heldQuery=(supabase as any).from("be_data_entry_pending_drafts").select("parcel_sequence,snapshot,skipped").eq("pickup_id",pickup.pickup_id);
+    if(groupingState.managed){
+      const {data,error}=await supabase.auth.getUser();
+      if(error||!data.user)throw new Error("Sign in to restore your own registration drafts.");
+      heldQuery=heldQuery.eq("owner_id",data.user.id);
+    }
+    const held=await heldQuery;
     if(held.error) throw held.error;
     const heldBySequence=new Map<number,any>((held.data||[]).map((d:any)=>[d.parcel_sequence,d]));
-    const restoredRows=nextRows.map(row=>{
+    const restoredDraftRows=nextRows.map(row=>{
       const draft=heldBySequence.get(row.parcel_sequence);
       const persisted=(proofResponses.find(r=>r.source==="be_data_entry_parcel_details")?.response.data||[]).some((d:any)=>Number(d.parcel_sequence)===row.parcel_sequence);
       if(!draft || persisted) return row;
@@ -2392,6 +2425,24 @@ export default function DataEntryFinancialV2Page() {
         saved:false,skipped:draft.skipped,checking:false,calculating:false,calculation:{},
         message:draft.skipped?"Pending clarification saved. Resume when details are available.":"Draft restored. Review and save."};
       return {...restored,...routingPatch(routeForRow(restored,tariffOptions),restored)};
+    });
+    const restoredRows=restoredDraftRows.map(row=>{
+      const g=groupingState.rows.find(entry=>entry.parcel_sequence===row.parcel_sequence);
+      const path=groupingDisposition(groupingState,row.parcel_sequence);
+      if(path==="LEGACY"||path==="PROTECTED")return row;
+      if(g?.status==="FINALIZED"){
+        // Final ID and Finance are only valid after the actual standard save.
+        if(!row.saved||row.delivery_way_id!==g.way_id)throw new Error("Finalized Way ID and financial registration do not match. Refresh the pickup.");
+        return {...row,groupingManaged:true,grouping:g,groupingDirty:false};
+      }
+      const baseline=g?(nextRows.find(candidate=>candidate.parcel_sequence===row.parcel_sequence)||row):row;
+      const provisional={...baseline,delivery_way_id:groupingProvisionalReference(row.pickup_id,row.parcel_sequence),saved:false,registrationExists:false,waybillPublished:false,
+        groupingManaged:true,grouping:g,groupingDirty:false};
+      if(!g)return provisional;
+      // Use only the owner's atomic snapshot, not another encoder's pending draft.
+      const restored=g.owned&&g.editor_snapshot?mergePickupEvidence(g.editor_snapshot as Partial<ParcelRow>,provisional):provisional;
+      return {...restored,groupingManaged:true,grouping:g,groupingDirty:false,saved:false,skipped:false,checking:false,calculating:false,photoReviewBusy:false,
+        message:g.owned?(g.status==="RESERVED"?"Reserved ID retained. Correct details if necessary, Save, then Resume reserved Ways.":"Staged for date-wide merchant grouping. Not yet financially registered."):"Staged by another staff member. View only until finalization."};
     });
     // Recover approved adjustments from authoritative parcel records, not older pickup photo evidence.
     const registeredIds=restoredRows.filter(row=>row.saved&&row.delivery_way_id).map(row=>row.delivery_way_id);
@@ -2417,7 +2468,7 @@ export default function DataEntryFinancialV2Page() {
       if(result.error) throw result.error;
       for(const location of result.data||[]) if(location.review_status==="ACCEPTED") locations.set(location.delivery_way_id,location);
     }
-    return {tierAccess:nextTierAccess,rows:restoredRows.map(row=>{
+    return {tierAccess:nextTierAccess,groupingState,rows:restoredRows.map(row=>{
       const location=locations.get(row.delivery_way_id);
       if(!location || !validMyanmarCoordinate(Number(location.longitude),Number(location.latitude))) return row;
       // Keep parcel text and finance intact; recover the accepted pin only for the same address/township.
@@ -2435,11 +2486,16 @@ export default function DataEntryFinancialV2Page() {
       const index=target?workspace.rows.findIndex(row=>row.parcel_sequence===target.parcel_sequence&&row.delivery_way_id===target.delivery_way_id):-1;
       if(target&&index<0)throw new Error("This parcel is no longer in the loaded pickup. Refresh the Registration Grid and try again.");
       setTierAccess(workspace.tierAccess);
+      setGroupingPickupState(workspace.groupingState);
       setRows(current=>{
         const previousBySequence=new Map([...retained,...current.filter(row=>row.pickup_id===pickup.pickup_id)]
           .map(row=>[row.parcel_sequence,row]));
         return workspace.rows.map(fresh=>{
           const previous=previousBySequence.get(fresh.parcel_sequence);
+          if(fresh.groupingManaged){
+            if(fresh.saved||groupingLocked(fresh)||previous?.grouping?.id!==fresh.grouping?.id||
+               previous?.grouping?.revision!==fresh.grouping?.revision||previous?.grouping?.status!==fresh.grouping?.status)return fresh;
+          }
           return previous&&!previous.saved&&!fresh.waybillPublished?mergePickupEvidence(previous,fresh):fresh;
         });
       });
@@ -2453,7 +2509,7 @@ export default function DataEntryFinancialV2Page() {
   const registrationMutations=useRef(new Set<string>());
   async function deleteRegistration(index:number,reason:string){
     const row=rows[index];const explanation=text(reason).trim();
-    if(!row||!row.registrationExists||row.waybillPublished||row.checking||explanation.length<3)return;
+    if(!row||groupingLocked(row)||!row.registrationExists||row.waybillPublished||row.checking||explanation.length<3)return;
     const key=row.pickup_id+":"+row.parcel_sequence;
     if(registrationMutations.current.has(key))return;
     registrationMutations.current.add(key);updateRow(index,{checking:true,message:""});
@@ -2473,7 +2529,7 @@ export default function DataEntryFinancialV2Page() {
 
   async function toggleSkip(index:number){
     const row=rows[index];
-    if(!row || row.saved || row.checking || bulkSaving || bulkCalculating) return;
+    if(!row || row.saved || row.grouping || row.checking || bulkSaving || bulkCalculating || groupingBusy) return;
     const skipped=!row.skipped;
     updateRow(index,{checking:true});
     try{
@@ -2494,7 +2550,7 @@ export default function DataEntryFinancialV2Page() {
   }
 
   async function skipPendingClarificationAll(){
-    if(!pendingClarificationRows.length||bulkSaving||bulkCalculating||locationReviewBusy||waybillBusy) return;
+    if(!pendingClarificationRows.length||bulkSaving||bulkCalculating||locationReviewBusy||waybillBusy||groupingBusy) return;
     setBulkSaving(true);
     setBulkMessage("");
     try{
@@ -2692,7 +2748,7 @@ export default function DataEntryFinancialV2Page() {
   }
 
   async function togglePhotoWaiver(index:number, enabled:boolean){
-    const row=rows[index]; if(!row) return;
+    const row=rows[index]; if(!row||groupingLocked(row)||groupingBusy) return;
     const reason=String(row.photoTemporaryWaiverReason||"").trim();
     if(enabled && !reason){
       updateRow(index,{message:"Enter a reason before skipping photo verification."});
@@ -2726,7 +2782,7 @@ export default function DataEntryFinancialV2Page() {
   }
 
   async function reviewPhoto(index:number, action:"APPROVE"|"REJECT"){
-    const row=rows[index]; if(!row) return;
+    const row=rows[index]; if(!row||groupingLocked(row)||groupingBusy) return;
     if(action==="REJECT" && !row.photoRejectionReason){
       updateRow(index,{message:"Select a rejection reason first."}); return;
     }
@@ -2773,7 +2829,7 @@ export default function DataEntryFinancialV2Page() {
 
   async function saveDraftRow(index:number){
     const row=rows[index];
-    if(!row || row.saved || row.checking) return false;
+    if(!row || row.saved || row.grouping || row.checking || groupingBusy) return false;
     updateRow(index,{checking:true,message:"Saving draft…"});
     try{
       const {data,error}=await supabase.auth.getUser();
@@ -2798,7 +2854,9 @@ export default function DataEntryFinancialV2Page() {
   }
 
   async function saveRow(index:number):Promise<boolean>{
+    if(groupingBusy||bulkSaving||waybillBusy||!activeWorkspace)return false;
     const prior = rows[index];
+    if(prior&&groupingLocked(prior))return false;
     const quoteError = prior && !prior.calculation?.registration_collection && Object.keys(prior.calculation || {}).length
       ? receiverQuoteMismatch(rowWithAutomaticCharge(prior,tariffOptions), prior.calculation)
       : null;
@@ -2808,7 +2866,7 @@ export default function DataEntryFinancialV2Page() {
     }
 
     if(!selectedPickup) return false;
-    const row=rows[index]; if(!row || row.skipped) return false;
+    const row=rows[index]; if(!row || row.skipped || row.checking || row.pickup_id!==selectedPickup.pickup_id) return false;
     const phone=parseRegistrationPhones(row.recipient_phone);
     if(phone.error||!phone.numbers.length){
       updateRow(index,{message:phone.error||"Receiver phone needs clarification."});
@@ -2854,7 +2912,15 @@ export default function DataEntryFinancialV2Page() {
     updateRow(index,{checking:true,message:""});
     try{
       const savePayload=row.collectionPricing&&hasRegistrationCollectionInputs(row.collectionPricing)?await registrationSavePayload(row,selectedPickup):payload(rowWithAutomaticCharge(row,tariffOptions),selectedPickup);
-      const r=await (supabase as any).rpc("be_data_entry_financial_v2_save",{p_payload:{...savePayload,request_id:requestId("FINANCIAL_V2_SAVE"),dry_run:false,source_file_name:row.sourceFileName||"PORTAL_FINANCIAL_V2_LIVE",reason:row.photoUnavailableAcknowledged?row.photoBypassReason:row.isAdditionalRegistration?"AUTHORIZED_MERCHANT_ADDITION_SAVE":"PORTAL_FINANCIAL_V2_SAVE",destination:selectedPickup.city||null}});
+      const groupingState=await readGroupingPickupState(supabase as any,row.pickup_id);
+      const path=groupingDisposition(groupingState,row.parcel_sequence);
+      const finalPayload={...savePayload,request_id:requestId("FINANCIAL_V2_SAVE"),dry_run:false,source_file_name:row.sourceFileName||"PORTAL_FINANCIAL_V2_LIVE",reason:row.photoUnavailableAcknowledged?row.photoBypassReason:row.isAdditionalRegistration?"AUTHORIZED_MERCHANT_ADDITION_SAVE":"PORTAL_FINANCIAL_V2_SAVE",destination:selectedPickup.city||null};
+      if(path==="STAGE"){
+        await stageNewGroupingRow(row,groupingState,finalPayload);
+        return true;
+      }
+      if(path!=="LEGACY"&&!(path==="PROTECTED"&&row.registrationExists))throw new Error("This Way has an existing ID or is managed by another staff member. Refresh; do not create a replacement.");
+      const r=await (supabase as any).rpc("be_data_entry_financial_v2_save",{p_payload:finalPayload});
       if(r.error) throw r.error;
       const e=envelope(r.data);
       if(!e.ok || r.data?.persisted===false) throw new Error(envelopeMessage(e)||"Live save was not confirmed.");
@@ -2879,12 +2945,12 @@ export default function DataEntryFinancialV2Page() {
     if(!saved) return false;
     const nextIndex=Math.min(index+1,Math.max(0,rows.length-1));
     setPageIndex(nextIndex);
-    if(nextIndex===index) updateRow(index,{message:"Saved successfully. This is the last parcel in the current pickup."});
+    if(nextIndex===index&&!rows[index]?.groupingManaged) updateRow(index,{message:"Saved successfully. This is the last parcel in the current pickup."});
     return true;
   }
 
   async function calculateAll(){
-    if(!activeWorkspace||loadingRows||gridOpening)return;
+    if(!activeWorkspace||loadingRows||gridOpening||groupingBusy)return;
     if(!rows.length || bulkCalculating) return;
     setBulkCalculating(true);
     setBulkMessage("");
@@ -2980,14 +3046,51 @@ export default function DataEntryFinancialV2Page() {
     }
   }
 
+  async function stageNewGroupingRow(row:ParcelRow,state:GroupingPickupState,savePayload:Record<string,unknown>){
+    if(row.pickup_id!==state.pickup_id)throw new Error("Pickup changed; refresh before staging.");
+    const staged=await stageGroupingEditor(supabase as any,state,row.parcel_sequence,row.grouping,savePayload,{
+      ...row,checking:false,calculating:false,photoReviewBusy:false,groupingDirty:false,
+    });
+    const patch:Partial<ParcelRow>={
+      groupingManaged:true,grouping:staged,groupingDirty:false,saved:false,registrationExists:false,checking:false,
+      delivery_way_id:groupingProvisionalReference(row.pickup_id,row.parcel_sequence),
+      message:staged.status==="RESERVED"?"Correction saved. Reserved Way ID retained; select Resume reserved Ways.":"Staged successfully. Finalize Way IDs before warehouse receiving or waybill generation.",
+    };
+    setRows(current=>current.map(candidate=>candidate.pickup_id===row.pickup_id&&candidate.parcel_sequence===row.parcel_sequence?{...candidate,...patch}:candidate));
+    setBulkImportDrafts(current=>{
+      const draft=current[row.pickup_id];
+      return draft?{...current,[row.pickup_id]:{...draft,saved:false,rows:draft.rows.map(candidate=>candidate.parcel_sequence===row.parcel_sequence?{...candidate,...patch}:candidate)}}:current;
+    });
+  }
+
   async function persistAllRows(reason:string,sourceRows:ParcelRow[]=rows){
     if(!selectedPickup||!sourceRows.length) throw new Error("Select a pickup first.");
-    if(sourceRows.some(row=>row.checking)) throw new Error("Wait for the current save or Skip action to finish.");
+    if(sourceRows.some(row=>row.checking||row.pickup_id!==selectedPickup.pickup_id)) throw new Error("Wait for the current save or Skip action to finish.");
+    const state=await readGroupingPickupState(supabase as any,selectedPickup.pickup_id);
+    if(state.managed){
+      if(sourceRows.some(row=>row.groupingDirty&&groupingDisposition(state,row.parcel_sequence)!=="STAGE"))
+        throw new Error("A staged correction changed in another session. Refresh before proceeding.");
+      const candidates=sourceRows.filter(row=>!row.saved&&groupingDisposition(state,row.parcel_sequence)==="STAGE");
+      const blocked=candidates.filter(row=>!row.skipped&&Boolean(rowSaveObstacle(row)));
+      if(blocked.some(row=>row.grouping&&row.groupingDirty))throw new Error("Correct and save all amended staged registrations before finalization.");
+      await preserveBlockedDrafts(blocked.filter(row=>!row.grouping));
+      const eligible=candidates.filter(row=>!row.skipped&&!rowSaveObstacle(row)&&(!row.grouping||row.groupingDirty));
+      let stagedCount=0;
+      for(const row of eligible){
+        const savePayload=await registrationSavePayload(row,selectedPickup);
+        await stageNewGroupingRow(row,state,{...savePayload,destination:selectedPickup.city||null,
+          source_file_name:row.sourceFileName||"PORTAL_FINANCIAL_V2_LIVE",
+          reason:row.photoUnavailableAcknowledged?row.photoBypassReason:row.isAdditionalRegistration?"AUTHORIZED_MERCHANT_ADDITION_SAVE":reason,dry_run:false});
+        stagedCount++;
+        setBulkMessage(`Staging ${stagedCount}/${eligible.length} registrations. No financial rows have been created yet.`);
+      }
+      return {ok:true,persisted:true,saved_count:0,staged_count:stagedCount,groupingManaged:true,rows:[],batch_count:0,held_count:blocked.length+candidates.filter(row=>row.skipped).length};
+    }
     const blocked=sourceRows.filter(row=>!row.saved&&!row.skipped&&Boolean(rowSaveObstacle(row)));
     await preserveBlockedDrafts(blocked);
     const heldCount=sourceRows.filter(row=>row.skipped).length+blocked.length;
     const pendingRows=sourceRows.filter((row)=>!row.saved&&!rowSaveObstacle(row));
-    if(!pendingRows.length) return {ok:true,persisted:true,saved_count:0,rows:[],batch_count:0,held_count:heldCount};
+    if(!pendingRows.length) return {ok:true,persisted:true,saved_count:0,staged_count:0,groupingManaged:false,rows:[],batch_count:0,held_count:heldCount};
     const batches=consecutivePendingBatches(pendingRows,Math.min(5,SAFE_TRANSACTION_ROWS));
     let batchCount=batches.length;
     let savedCount=0;
@@ -3049,11 +3152,11 @@ export default function DataEntryFinancialV2Page() {
     const newlySaved=new Set(pendingRows.map(row=>row.parcel_sequence));
     const savedVisibleCount=sourceRows.filter(row=>row.saved||newlySaved.has(row.parcel_sequence)).length;
     setPickups((current)=>current.map((pickup)=>pickup.pickup_id===selectedPickup.pickup_id?{...pickup,registered_parcels:Math.max(pickup.registered_parcels,savedVisibleCount)}:pickup));
-    return {ok:true,persisted:true,saved_count:savedCount,rows:allSavedResults,batch_count:batchCount,held_count:heldCount};
+    return {ok:true,persisted:true,saved_count:savedCount,staged_count:0,groupingManaged:false,rows:allSavedResults,batch_count:batchCount,held_count:heldCount};
   }
 
   async function saveAll(){
-    if(!activeWorkspace||loadingRows||gridOpening||bulkSaving)return;
+    if(!activeWorkspace||loadingRows||gridOpening||bulkSaving||groupingBusy||waybillBusy)return;
     setMessage("");
     setBulkSaving(true);
     setBulkMessage("");
@@ -3062,10 +3165,12 @@ export default function DataEntryFinancialV2Page() {
       if(selectedPickup){
         setBulkImportDrafts((current)=>{
           const draft=current[selectedPickup.pickup_id];
-          return draft?{...current,[selectedPickup.pickup_id]:{...draft,saved:result.held_count===0}}:current;
+          return draft?{...current,[selectedPickup.pickup_id]:{...draft,saved:!result.groupingManaged&&result.held_count===0}}:current;
         });
       }
-      setBulkMessage(result.saved_count
+      setBulkMessage(result.groupingManaged
+        ? `Staged ${result.staged_count} ready row(s); ${result.held_count} pending clarification. Use Review and finalize before warehouse receiving or Generate Waybills. Staging is not financial registration.`
+        : result.saved_count
         ? `Saved ${Number(result.saved_count)} row(s) in ${Number(result.batch_count)} consecutive audited batch(es). ${result.held_count} preserved pending clarification. Use Resume on those parcels when ready.`
         : `No additional ready rows to save. ${result.held_count} pending draft(s) remain; use Resume to resolve them.`
       );
@@ -3303,6 +3408,7 @@ export default function DataEntryFinancialV2Page() {
   }
 
   async function applyOsImport(importPayload:OsImportApplyPayload){
+    if(groupingBusy||waybillBusy||bulkSaving)throw new Error("Wait until current finalization or saving is complete.");
     const batches=importPayload.batches.length
       ?importPayload.batches
       :[{targetPickupId:importPayload.targetPickupId,rows:importPayload.rows}];
@@ -3326,7 +3432,7 @@ export default function DataEntryFinancialV2Page() {
       const workspace=importPayload.mode==="SINGLE_PICKUP"&&rowsPickupId===pickup.pickup_id
         ?{tierAccess,rows}
         :await fetchPickupWorkspace(pickup);
-      const registeredSequences=new Set(workspace.rows.filter(row=>row.saved||row.registrationExists||row.waybillPublished).map(row=>row.parcel_sequence));
+      const registeredSequences=new Set(workspace.rows.filter(row=>row.saved||row.registrationExists||row.waybillPublished||row.grouping).map(row=>row.parcel_sequence));
       let nextAvailableSequence=1;
       const incomingRows=importPayload.mode==="SINGLE_PICKUP"&&!importPayload.explicitPickupSequences
         ? batch.rows.map(row=>{
@@ -3464,7 +3570,7 @@ export default function DataEntryFinancialV2Page() {
     const nextRows=[...sourceRows];
     const jobs=sourceRows
       .map((row,index)=>({row,index,route:routeForRow(row,tariffOptions)}))
-      .filter(({row,route})=>!row.saved&&!row.skipped&&route.mapRequired&&row.locationStatus!=="SYNCED");
+      .filter(({row,route})=>!row.saved&&!row.skipped&&!groupingLocked(row)&&route.mapRequired&&row.locationStatus!=="SYNCED");
 
     if(!jobs.length) return nextRows;
 
@@ -3517,15 +3623,28 @@ export default function DataEntryFinancialV2Page() {
   }
 
   async function createAndGenerateWaybill(onlySequence?:number){
-    if(!selectedPickupId || !activeWorkspace || loadingRows || gridOpening || waybillBusy || bulkSaving || bulkCalculating) return;
+    if(!selectedPickupId || !activeWorkspace || loadingRows || gridOpening || waybillBusy || bulkSaving || bulkCalculating || groupingBusy) return;
 
     setWaybillBusy(true);
     setWaybillMessage("");
     setWaybillMessageKind("SUCCESS");
 
     try{
-      const workingRows=await synchronizePendingLocationsForWaybill(rows);
-      const saveResult=await persistAllRows("SAVE_ALL_BEFORE_GENERATE_WAYBILL",onlySequence===undefined?workingRows:workingRows.filter(row=>row.parcel_sequence===onlySequence));
+      const groupingState=await readGroupingPickupState(supabase as any,selectedPickupId);
+      // Existing preflight remains unchanged for legacy. Do not mutate another encoder's staged row.
+      const workingRows=await synchronizePendingLocationsForWaybill(rows.map(row=>groupingDisposition(groupingState,row.parcel_sequence)==="STAGE"
+        ? {...row,delivery_way_id:groupingProvisionalReference(row.pickup_id,row.parcel_sequence)}
+        : row));
+      const saveResult=await persistAllRows("SAVE_ALL_BEFORE_GENERATE_WAYBILL",groupingState.managed?workingRows:onlySequence===undefined?workingRows:workingRows.filter(row=>row.parcel_sequence===onlySequence));
+      if(saveResult.groupingManaged){
+        // A single-parcel print still requires date-wide grouping of all newly staged ways.
+        if(!groupingPanelRef.current)throw new Error("Grouping review is not ready. Refresh the pickup.");
+        if(!await groupingPanelRef.current.review()){
+          setWaybillMessageKind("ERROR");
+          setWaybillMessage("Way ID confirmation required before publication. Review the grouping panel; when finalized, generate the completed waybills.");
+          return;
+        }
+      }
       const readySequences=scopeReadySequences(await authoritativeReadySequences(selectedPickupId),onlySequence);
       if(!readySequences.length){
         const blockers=currentReadinessSummary(workingRows);
@@ -4144,7 +4263,7 @@ export default function DataEntryFinancialV2Page() {
       if(unsaved.length)retainedRowsByPickup.current.set(rowsPickupId,unsaved);
       else retainedRowsByPickup.current.delete(rowsPickupId);
     }
-    if(bulkUploadSelected){workspaceLoadRevision.current++;setRows([]);setRowsPickupId("");return;}
+    if(bulkUploadSelected){workspaceLoadRevision.current++;setRows([]);setRowsPickupId("");setGroupingPickupState(null);return;}
     const draft=bulkImportDrafts[selectedPickupId];
     if(draft&&rowsPickupId!==selectedPickupId){
       setTierAccess(draft.tierAccess);
@@ -4161,7 +4280,7 @@ export default function DataEntryFinancialV2Page() {
         retainedRowsByPickup.current.delete(selectedPickupId);
       });
     }
-    else {workspaceLoadRevision.current++;setRows([]);setRowsPickupId("");}
+    else {workspaceLoadRevision.current++;setRows([]);setRowsPickupId("");setGroupingPickupState(null);}
     return ()=>{workspaceLoadRevision.current++;};
   },[selectedPickupId,evidenceReloadToken]);
   useEffect(()=>{
@@ -4247,7 +4366,7 @@ export default function DataEntryFinancialV2Page() {
                 onChange={(event)=>setPageIndex(Number(event.target.value)||0)}
               >
                 {rows.map((row,index)=><option key={row.pickup_id+":"+row.parcel_sequence} value={index}>
-                  {row.delivery_way_id||canonicalWayId(row.pickup_id,row.parcel_sequence)} · {row.saved?"REGISTERED":row.skipped?"PENDING":"DRAFT"}
+                  {row.delivery_way_id||canonicalWayId(row.pickup_id,row.parcel_sequence)} · {groupingStatusLabel(row)}
                 </option>)}
               </select>
               <button type="button" disabled={pageStart===0} onClick={()=>setPageIndex(Math.max(0,pageStart-1))} className="rounded-lg border border-[#31506a] bg-[#12314a] px-3 py-2 text-[10px] font-black text-[#bfe8ff] disabled:opacity-40">PREVIOUS</button>
@@ -4269,7 +4388,7 @@ export default function DataEntryFinancialV2Page() {
             saveDraft={saveDraftEditorRow}
             validateInput={validateEditorRow}
             skip={skipEditorRow}
-            busy={bulkSaving||locationReviewBusy||waybillBusy}
+            busy={bulkSaving||locationReviewBusy||waybillBusy||groupingBusy||groupingLocked(row)}
             reviewPhoto={reviewEditorPhoto}
             togglePhotoWaiver={toggleEditorPhotoWaiver}
             deleteRegistration={deleteEditorRegistration}
@@ -4325,11 +4444,11 @@ export default function DataEntryFinancialV2Page() {
               <tbody>
                 {registrationGridRows.map(({row,index})=>{
                   const selected=index>=0&&index===pageStart;
-                  const editable=selected&&!row.waybillPublished&&!row.skipped;
+                  const editable=selected&&!row.waybillPublished&&!row.skipped&&!groupingLocked(row);
                   const wayId=row.delivery_way_id||canonicalWayId(row.pickup_id,row.parcel_sequence);
                   const surcharge=num(row.cbm_surcharge)+num(row.other_surcharge)+num(row.calculation?.weight_surcharge);
                   const finalCod=row.calculation?.cod_amount ?? (row.amount_entry_type==="EXACT_COLLECTION_AMOUNT"?row.merchant_stated_total_amount:"");
-                  const status=row.saved?"REGISTERED":row.skipped?"PENDING":"DRAFT";
+                  const status=groupingStatusLabel(row);
                   return <tr
                     key={row.pickup_id+":"+row.parcel_sequence}
                     onClick={()=>void openRegistrationRow(row,index)}
@@ -4509,7 +4628,7 @@ export default function DataEntryFinancialV2Page() {
           <div className="flex flex-wrap items-end gap-3">
             <div className="min-w-[320px] flex-1">
               <div className={labelClass}>စစ်ဆေးပြီး Pickup ကို ရွေးချယ်ရန်</div>
-              <select data-pickup-review-select="true" className={inputClass} value={selectedPickupId} onChange={(e)=>setSelectedPickupId(e.target.value)}>
+              <select data-pickup-review-select="true" className={inputClass} disabled={gridSwitchBusy} value={selectedPickupId} onChange={(e)=>setSelectedPickupId(e.target.value)}>
                 <option value={BULK_UPLOAD_PICKUP_ID}>Bulk upload · Way ID + Merchant Name</option>
                 {pickups.map(p=>{
                   const authorized=authorizedParcelCount(p);
@@ -4542,6 +4661,12 @@ export default function DataEntryFinancialV2Page() {
 
           </div>
         </section>
+        {groupingActive&&groupingPickupState?.pickup_date?
+          <WayIdStagingPanel key={groupingPickupState.pickup_date} ref={groupingPanelRef}
+            pickupDate={groupingPickupState.pickup_date}
+            disabled={groupingDirty||bulkSaving||bulkCalculating||waybillBusy||gridOpening||loadingRows||rows.some(row=>row.checking)}
+            onBusyChange={setGroupingBusy} onFinalized={groupingRefresh}/>:null}
+        {groupingDirty?<p role="status" className="text-amber-200">Save your staged corrections before finalizing the group.</p>:null}
         {!fullRegistration?workspace:null}
         </div>
       </div>
