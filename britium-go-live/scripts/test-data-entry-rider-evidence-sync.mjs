@@ -5,13 +5,19 @@ import ts from 'typescript';
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import test from 'node:test';
+import * as groupingClient from '../src/lib/wayIdGroupingClient.ts';
+const legacyGroupingResponse={ok:true,managed:false,pickup_date:null,rows:[],protected_sequences:[]};
 
 const page=fs.readFileSync(new URL('../src/pages/DataEntryFinancialV2Page.tsx',import.meta.url),'utf8');
 const photoPage=fs.readFileSync(new URL('../src/pages/DataEntryPhotoCheckPage.tsx',import.meta.url),'utf8');
 function parse(source){return ts.createSourceFile('page.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);}
 function transpile(source){return ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS}}).outputText;}
 function findFunction(name,source=page){let found;function walk(n){if(ts.isFunctionDeclaration(n)&&n.name?.text===name)found=n;ts.forEachChild(n,walk);}walk(parse(source));assert.ok(found,`Actual production function ${name}`);return transpile(found.getText());}
-function production(name,env,source=page){return Function(...Object.keys(env),findFunction(name,source)+`;return ${name};`)(...Object.values(env));}
+function production(name,env,source=page){
+ const dependencies={...groupingClient,setGroupingPickupState(){},...env};
+ if(name!=='groupingLocked'&&!dependencies.groupingLocked)dependencies.groupingLocked=Function(findFunction('groupingLocked')+';return groupingLocked;')();
+ return Function(...Object.keys(dependencies),findFunction(name,source)+`;return ${name};`)(...Object.values(dependencies));
+}
 function effectContaining(fragment){let found;function walk(n){if(ts.isCallExpression(n)&&n.expression.getText()==='useEffect'&&n.getText().includes(fragment))found=n;ts.forEachChild(n,walk);}walk(parse(page));assert.ok(found);return transpile(found.getText());}
 const bufferedModule={exports:{}};
 Function('require','module','exports',ts.transpileModule(fs.readFileSync(new URL('../src/components/BufferedDataEntryInput.tsx',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS}}).outputText)(createRequire(import.meta.url),bufferedModule,bufferedModule.exports);
@@ -23,8 +29,8 @@ const consolidatedBulk = await import('../src/lib/consolidatedBulkV115.ts');
 const recipientPhone = await import('../src/lib/dataEntryRecipientHistory.ts');
 const addressEnv = {...addressFormatter.exports,...consolidatedBulk,...recipientPhone};
 for(const name of ['addressLabelPatch','prepareDraftAddress','mergePickupEvidence']) addressEnv[name] = production(name,addressEnv);
-function workspaceEnv(draft,authoritative=fresh,otherSources={}){
- const env={...addressEnv,text,positiveInt,num:v=>Number(v)||0,AMOUNT_TYPES:['ITEM_PRICE_PLUS_DECLARED_DELIVERY'],defaultAmountEntryType:()=> 'ITEM_PRICE_PLUS_DECLARED_DELIVERY',requestedParcelCount:()=>1,authorizedParcelCount:()=>1,canonicalWayId:(p,n)=>`${p}-${n}`,displayPhotoUrl:async s=>s,money:String,tariffOptions:[],resolveDataEntryServiceProvider:()=>({providerCode:''}),routeForRow:()=>({}),routingPatch:()=>({}),validMyanmarCoordinate:()=>false,console:{info(){},warn(){}},supabase:{rpc:async name=>({data:name==='be_delivery_location_batch_v10'?[]:{registered:false},error:null}),from:name=>{const q={select(){return q},eq(){return q},order(){return q},in(){return q},then(resolve){return Promise.resolve({error:null,data:name==='be_pickup_parcel_verifications'?[authoritative]:name==='be_data_entry_pending_drafts'&&draft?[draft]:(otherSources[name]||[])}).then(resolve);}};return q;}}};
+function workspaceEnv(draft,authoritative=fresh,otherSources={},groupingData=legacyGroupingResponse){
+ const env={...addressEnv,text,positiveInt,num:v=>Number(v)||0,AMOUNT_TYPES:['ITEM_PRICE_PLUS_DECLARED_DELIVERY'],defaultAmountEntryType:()=> 'ITEM_PRICE_PLUS_DECLARED_DELIVERY',requestedParcelCount:()=>1,authorizedParcelCount:()=>1,canonicalWayId:(p,n)=>`${p}-${n}`,displayPhotoUrl:async s=>s,money:String,tariffOptions:[],resolveDataEntryServiceProvider:()=>({providerCode:''}),routeForRow:()=>({}),routingPatch:()=>({}),validMyanmarCoordinate:()=>false,console:{info(){},warn(){}},supabase:{auth:{getUser:async()=>({data:{user:{id:'synthetic-encoder'}},error:null})},rpc:async name=>({data:name==='be_wayid_grouping_pickup_state_v1'?groupingData:name==='be_delivery_location_batch_v10'?[]:{registered:false},error:null}),from:name=>{const q={select(){return q},eq(){return q},order(){return q},in(){return q},then(resolve){return Promise.resolve({error:null,data:name==='be_pickup_parcel_verifications'?[authoritative]:name==='be_data_entry_pending_drafts'&&draft?[draft]:(otherSources[name]||[])}).then(resolve);}};return q;}}};
  for(const name of ['proofUrl','parcelRowFromProof']) env[name]=production(name,env);
  return env;
 }
@@ -227,7 +233,8 @@ test('registration grid opens the exact cross-pickup parcel and shares recipient
  const channel={on(){return channel;},subscribe(){return channel;}};
  const supabase={
   rpc:async(name,args)=>{
-   if(name==='be_data_entry_pickup_list_web_v16')return {data:pickups,error:null};
+   if(name==='be_wayid_grouping_pickup_state_v1')return {data:legacyGroupingResponse,error:null};
+    if(name==='be_data_entry_pickup_list_web_v16')return {data:pickups,error:null};
    if(name==='be_get_merchants_dropdown')return {data:{source:'merchant_master',options:[{merchant_code:'GSK',merchant_name:'GSK Shop'}]},error:null};
    if(name==='be_data_entry_registration_state_v1')return {data:{rows:registrations.filter(row=>row.pickup_id===args.p_pickup_id)
     .map(row=>({parcel_sequence:row.parcel_sequence,published:row.delivery_way_id==='WAY-B-1'}))},error:null};
@@ -272,6 +279,7 @@ test('registration grid opens the exact cross-pickup parcel and shares recipient
   '@/lib/dataEntryLocationReadiness':{locationReadiness:()=>'notRequired'},
   '@/lib/defaultAmountEntryType':{defaultAmountEntryType:()=>'ITEM_PRICE_PLUS_DECLARED_DELIVERY'},
   '@/lib/dataEntryRegistrationIdentity':{registrationMerchantCode:value=>value},
+   '@/lib/wayIdGroupingClient':groupingClient,
   '@/lib/dataEntryLocationChoices':{findLocationChoice:()=>undefined,regionChoices:[],townshipChoices:[],wardsForTownship:()=>[]},
   '@/lib/dataEntryRegistrationSpreadsheet':{REGISTRATION_SERVICES:['STANDARD'],REGISTRATION_TIERS:['STANDARD'],REGISTRATION_AMOUNT_TYPES:['ITEM_PRICE_PLUS_DECLARED_DELIVERY','DELIVERY_CHARGE_ONLY','EXACT_COLLECTION_AMOUNT']},
   '@/lib/revisedFeePolicy':{revisedFeePolicyApplies:()=>false},
@@ -335,4 +343,52 @@ test('registration grid opens the exact cross-pickup parcel and shares recipient
   await open('WAY-B-2');
   assert.equal(formName().props.value,'Edited in form');
  }finally{await act(async()=>view.unmount());}
+});
+
+
+// Keep actual production handlers under test; mock only the data/RPC boundary.
+test('managed workspace restores the owner snapshot and distinguishes staging from Finance',async()=>{
+ const groupingData={ok:true,managed:true,pickup_date:'2026-12-25',protected_sequences:[],rows:[{
+  id:'synthetic-stage',parcel_sequence:1,revision:2,status:'STAGED',merchant_code:'MMA',owned:true,way_id:null,
+  editor_snapshot:{recipient_name:'Owner staged name',item_price:123,proof_url:'must not replace evidence'},
+ }]};
+ const env=workspaceEnv(null,fresh,{},groupingData);
+ const {rows}=await production('fetchPickupWorkspace',env)(pickup);
+ assert.equal(rows[0].recipient_name,'Owner staged name');assert.equal(rows[0].delivery_way_id,'TQR-P-1');
+ assert.equal(rows[0].grouping.status,'STAGED');assert.equal(rows[0].saved,false);assert.equal(rows[0].registrationExists,false);
+ assert.equal(rows[0].proof_url,'new-photo');
+});
+test('managed workspace cannot read another encoder snapshot and never reports a provisional row as registered',async()=>{
+ const groupingData={ok:true,managed:true,pickup_date:'2026-12-25',protected_sequences:[],rows:[{
+  id:'synthetic-stage',parcel_sequence:1,revision:1,status:'STAGED',merchant_code:'MMA',owned:false,way_id:null,
+ }]};
+ const env=workspaceEnv({parcel_sequence:1,skipped:false,snapshot:{recipient_name:'Stale local name'}},fresh,{},groupingData);
+ const {rows}=await production('fetchPickupWorkspace',env)(pickup);
+ assert.notEqual(rows[0].recipient_name,'Stale local name');assert.equal(rows[0].grouping.owned,false);assert.equal(rows[0].saved,false);
+});
+test('managed Save All uses staging and never invokes the old batch financial mutation',async()=>{
+ const selectedPickup={pickup_id:'P',merchant_id:'MMA',city:'Yangon'};
+ const state={ok:true,managed:true,pickup_date:'2026-12-25',protected_sequences:[],rows:[]};
+ const staged=[];const rpcCalls=[];
+ const env={selectedPickup,rows:[{pickup_id:'P',parcel_sequence:1,saved:false,checking:false,skipped:false,recipient_name:'Test'}],
+  supabase:{rpc:async(name)=>{rpcCalls.push(name);assert.equal(name,'be_wayid_grouping_pickup_state_v1');return {data:state,error:null}}},
+  rowSaveObstacle:()=>'',preserveBlockedDrafts:async()=>{},registrationSavePayload:async(row)=>({...row,merchant_id:'MMA'}),
+  stageNewGroupingRow:async(row,s,p)=>{staged.push({row,s,p})},setBulkMessage(){},
+ };
+ const result=await production('persistAllRows',env)('test');
+ assert.equal(result.groupingManaged,true);assert.equal(result.staged_count,1);assert.equal(result.saved_count,0);
+ assert.equal(staged.length,1);assert.deepEqual(rpcCalls,['be_wayid_grouping_pickup_state_v1']);
+});
+test('generating a managed waybill stops before publication when confirmation is pending',async()=>{
+ let published=0,message;
+ const row={pickup_id:'P',parcel_sequence:1,saved:false};
+ const env={selectedPickupId:'P',activeWorkspace:true,loadingRows:false,gridOpening:false,waybillBusy:false,bulkSaving:false,bulkCalculating:false,groupingBusy:false,
+  setWaybillBusy(){},setWaybillMessage:x=>message=x,setWaybillMessageKind(){},rows:[row],
+  supabase:{rpc:async(name)=>{assert.equal(name,'be_wayid_grouping_pickup_state_v1');return {data:{ok:true,managed:true,pickup_date:'2026-12-25',protected_sequences:[],rows:[]},error:null}}},
+  synchronizePendingLocationsForWaybill:async(rows)=>rows,persistAllRows:async()=>({groupingManaged:true}),
+  groupingPanelRef:{current:{review:async()=>false}},
+  authoritativeReadySequences:async()=>{published++;return [1]},refreshDailyGrid:async()=>{},
+ };
+ await production('createAndGenerateWaybill',env)();
+ assert.equal(published,0);assert.match(message,/confirmation required/);
 });

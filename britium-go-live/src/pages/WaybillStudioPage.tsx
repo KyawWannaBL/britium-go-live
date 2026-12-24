@@ -426,11 +426,11 @@ function sharedLabelCss() {
     .cod-box { border: .35mm solid #222; border-radius: 2mm; background: #d8d8d8; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 
     .be-4x3 { display: flex; flex-direction: column; padding: 2.2mm; font-size: 10pt; }
-    .w43-head { height: 20%; display: grid; grid-template-columns: minmax(0,1fr) 34mm 14mm; gap: 2mm; align-items: center; border-bottom: .3mm solid #111; padding-bottom: 1.5mm; }
-    .w43-brand { display: flex; align-items: center; gap: 2.5mm; min-width: 0; }
-    .w43-brand .be-logo { width: 10mm; height: 10mm; font-size: 16pt; }
-    .w43-brand strong { display: block; font-size: 13pt; line-height: 1; white-space: nowrap; }
-    .w43-brand small { display: block; margin-top: 1mm; font-size: 8.5pt; }
+    .w43-head { height: 20%; display: grid; grid-template-columns: minmax(0,1fr) 52mm 14mm; gap: 1.5mm; align-items: center; border-bottom: .3mm solid #111; padding-bottom: 1.5mm; }
+    .w43-brand { display: block; min-width: 0; }
+    .w43-brand .be-logo { display: none; }
+    .w43-brand strong { display: block; font-size: 10pt; line-height: 1.05; }
+    .w43-brand small { display: block; margin-top: .5mm; font-size: 6.7pt; overflow-wrap: anywhere; }
     .w43-code { text-align: center; min-width: 0; }
     .w43-code .barcode { height: 8mm; }
     .w43-code b { display: block; margin-top: .5mm; font-size: 8.5pt; white-space: nowrap; }
