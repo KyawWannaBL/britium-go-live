@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useMemo,useState} from "react";
+import {useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {supabase} from "@/integrations/supabase/client";
 import {downloadParcelXlsx,openParcelPrintWindow,renderParcelPdf} from "@/lib/parcelReportExport";
 
@@ -30,21 +30,26 @@ const currentDay=()=>new Date(Date.now()+6.5*3600000).toISOString().slice(0,10);
 const input="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900";
 const fmt=(v:number|undefined|null)=>v==null?"—":Number(v).toLocaleString("en-US",{maximumFractionDigits:2})+" MMK";
 
-export default function FinanceSettlementDayEvents(){
- const [from,setFrom]=useState(currentDay),[to,setTo]=useState(currentDay);
+export default function FinanceSettlementDayEvents({initialDay}:{initialDay?:string}={}){
+ const [from,setFrom]=useState(()=>initialDay||currentDay()),[to,setTo]=useState(()=>initialDay||currentDay());
  const [rows,setRows]=useState<EventRow[]>([]);
  const [summary,setSummary]=useState<Record<string,number>>({});
  const [status,setStatus]=useState("ALL"),[worker,setWorker]=useState("");
  const [way,setWay]=useState("");
  const [loading,setLoading]=useState(false),[error,setError]=useState("");
+ const request=useRef(0);
  const refresh=useCallback(async()=>{
-  setLoading(true);setError("");
-  const {data,error:e}=await (supabase as any).rpc("be_finance_daily_settled_events_v1",{p_from:from,p_to:to});
-  setLoading(false);
-  if(e||!data?.ok){setRows([]);setSummary({});setError(e?.message||"Unable to fetch actual settlement-date events.");return;}
-  setRows(data.rows||[]);setSummary(data.summary||{});
+  const id=++request.current;setLoading(true);setError("");setRows([]);setSummary({});
+  try{
+   if(!from||!to||from>to)throw Error("Select a valid settlement-date range.");
+   const {data,error:e}=await (supabase as any).rpc("be_finance_daily_settled_events_v1",{p_from:from,p_to:to});
+   if(id!==request.current)return;
+   if(e||!data?.ok||!Array.isArray(data.rows))throw Error(e?.message||"Unable to fetch actual settlement-date events.");
+   setRows(data.rows);setSummary(data.summary||{});
+  }catch(e){if(id===request.current)setError(e instanceof Error?e.message:String(e));}
+  finally{if(id===request.current)setLoading(false);}
  },[from,to]);
- useEffect(()=>{void refresh();},[refresh]);
+ useEffect(()=>{void refresh();return()=>{request.current++;};},[refresh]);
  const workers=useMemo(()=>Array.from(new Set(rows.flatMap(r=>[r.rider_code,r.driver_code,r.helper_code]).filter((v):v is string=>!!v))).sort(),[rows]);
  const visible=useMemo(()=>rows.filter(r=>
   (status==="ALL"||r.reconciliation_status===status)&&

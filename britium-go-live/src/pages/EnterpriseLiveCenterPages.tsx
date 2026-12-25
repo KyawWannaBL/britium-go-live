@@ -440,7 +440,7 @@ function codSums(rows:any[]) {
   return s;
 }
 
-export function FinancePortalLivePage({section="overview"}:{section?:"overview"|"wayplans"|"cod"}) {
+export function FinancePortalLivePage({section="overview",initialDay}:{section?:"overview"|"wayplans"|"cod";initialDay?:string}) {
   const {role:financeRole}=useAuth();
   const canReviewCod=["finance","accountant","superadmin","super_admin"].includes(String(financeRole||"").toLowerCase());
   const [collectionRefresh,setCollectionRefresh]=useState(0);
@@ -508,7 +508,7 @@ export function FinancePortalLivePage({section="overview"}:{section?:"overview"|
 
   const [settlementResult,setSettlementResult] = useState<{ date: string; rows: any[]; error?: string } | null>(null);
   const settlementRequest = useRef(0);
-  const [settlementDate,setSettlementDate] = useState(() => new Date(Date.now()+23400000).toISOString().slice(0,10));
+  const [settlementDate,setSettlementDate] = useState(() => initialDay||new Date(Date.now()+23400000).toISOString().slice(0,10));
   const [settlementBusy,setSettlementBusy] = useState("");
   const [settlementMessage,setSettlementMessage] = useState("");
   const [signedNames,setSignedNames] = useState<Record<string,string>>({});
@@ -551,7 +551,7 @@ export function FinancePortalLivePage({section="overview"}:{section?:"overview"|
     });
     if (error || data?.ok === false) setSettlementMessage(error?.message || data?.code || "Signature failed.");
     else {
-      setSettlementMessage(`${row.wayplan_id}: Finance signature recorded.`);
+      window.dispatchEvent(new Event("britium-finance-control-changed"));setSettlementMessage(`${row.wayplan_id}: Finance signature recorded.`);
       await loadSettlements();
     }
     setSettlementBusy("");
@@ -567,7 +567,7 @@ export function FinancePortalLivePage({section="overview"}:{section?:"overview"|
     });
     if (error || data?.ok === false) setSettlementMessage(error?.message || data?.code || "Settlement clear failed.");
     else {
-      setSettlementMessage(`${row.wayplan_id}: CLEARED. COD, workforce commission and merchant settlement synchronized.`);
+      window.dispatchEvent(new Event("britium-finance-control-changed"));setSettlementMessage(`${row.wayplan_id}: CLEARED. COD, workforce commission and merchant settlement synchronized.`);
       await Promise.all([loadSettlements(),state.load()]);
     }
     setSettlementBusy("");
@@ -706,7 +706,7 @@ export function FinancePortalLivePage({section="overview"}:{section?:"overview"|
               { key: "duration", label: "Settlement duration", render:(r)=>codDuration(r) },
               { key: "settlement_status", label: "Status", render: (r) => <Badge status={r.settlement_status} /> },
               { key: "delivery_way_id", label: "Waybill" },
-              { key: "review_actions", label: "Finance review", render: (r) => <CodSettlementReview row={r} canReview={canReviewCod} onChanged={async()=>{await state.load();setCollectionRefresh(value=>value+1);}} /> },
+              { key: "review_actions", label: "Finance review", render: (r) => <CodSettlementReview row={r} canReview={canReviewCod} onChanged={async()=>{window.dispatchEvent(new Event("britium-finance-control-changed"));await state.load();setCollectionRefresh(value=>value+1);}} /> },
               { key: "payment_type", label: "Payment type", render: (r) => paymentAllocationLabel(r) },
               { key: "rider_name", label: "Rider" },
               { key: "driver", label: "Driver", render: (r) => <><div>{text(r.driver_name || r.metadata?.driver_name)}</div><small>{text(r.driver_code || r.metadata?.driver_code, "")}</small></> },

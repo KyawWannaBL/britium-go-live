@@ -84,6 +84,10 @@ const MYANMAR_TRANSLATIONS:Record<string,string> = {
 export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}={}){
  const [params,setParams]=useSearchParams();
  const navigate=useNavigate();
+ const selectedDay=params.get("workDate")||undefined;
+ const workDate=selectedDay&&/^\d{4}-\d{2}-\d{2}$/.test(selectedDay)?selectedDay:undefined;
+ const [navigationMessage,setNavigationMessage]=useState("");
+ const panelRef=useRef<HTMLDivElement|null>(null);
  const requestedTab:FinanceTab=initialTab ?? (valid(params.get("tab"))?params.get("tab") as FinanceTab:"overview");
  const daily=useFinanceDailyControl();
  const locked=!daily.status||daily.status.blocked;
@@ -106,11 +110,22 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
  useEffect(()=>{tabsRef.current[sections.findIndex(s=>s.id===active)]?.scrollIntoView({block:"nearest",inline:"nearest",behavior:"smooth"});},[active]);
  const current=sections.find(s=>s.id===active)!;
  const Icon=current.icon;
- const setTab=(next:FinanceTab)=>{
-  if(next!=="assignment"&&locked){if(daily.status?.blocked)setWarning(true);return;}
+ const setTab=(next:FinanceTab,focus=false,day?:string)=>{
+  if(next!=="assignment"&&locked){if(daily.status?.blocked)setWarning(true);else setNavigationMessage(language==="my"?"ဘဏ္ဍာရေးခွင့်ပြုချက် ရယူနေပါသည်။ Refresh လုပ်ပါ။":"Finance authorization is not ready. Refresh status and try again.");return;}
   if(active==="assignment"&&next!==active&&assignmentDirty.current&&!window.confirm("Leave Finance Assignment Reports without saving the draft?"))return;
-  if(initialTab){navigate("/finance?tab="+next);return;}
-  setParams(previous=>{const copy=new URLSearchParams(previous);copy.set("tab",next);return copy;},{replace:true});
+  setNavigationMessage("");
+  const copy=new URLSearchParams(params);copy.set("tab",next);if(day)copy.set("workDate",day);
+  if(initialTab)navigate("/finance?"+copy.toString());else setParams(copy,{replace:true});
+  if(focus)requestAnimationFrame(()=>requestAnimationFrame(()=>panelRef.current?.scrollIntoView({block:"start",behavior:"smooth"})));
+ };
+ const openTaskSource=(task:string,day:string)=>{
+  if(task==="cash_bank"||task==="journal"||task==="merchant"){
+   if(assignmentDirty.current&&!window.confirm("Leave Finance Assignment Reports without saving the draft?"))return;
+   if(locked){setNavigationMessage(language==="my"?"ဘဏ္ဍာရေးခွင့်ပြုချက် စစ်ဆေးပါ။":"Finance authorization is not ready or daily controls are locked.");if(daily.status?.blocked)setWarning(true);return;}
+   navigate((task==="merchant"?"/finance/merchant-settlement":"/finance/accounting")+"?workDate="+encodeURIComponent(day));return;
+  }
+  const target:FinanceTab=task==="cashier_cod"?"cashier":task==="provider"?"third-party":task==="exceptions"?"closing":task==="daily_report"?"reports":"assignment";
+  setTab(target,true,day);
  };
  useEffect(()=>{document.title="Finance Workspace | Britium Express";},[]);
  const onTabKey=(event:KeyboardEvent<HTMLButtonElement>,index:number)=>{
@@ -211,6 +226,7 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
      <div><h2 className="text-sm font-bold text-white">{language==="my"?"အမြန်လုပ်ဆောင်ရန်":"Quick actions"} <span className="ml-2 font-normal text-slate-400">/ Frequently used tasks</span></h2><p className="mt-1 text-xs text-slate-400">{language==="my"?"သက်ဆိုင်ရာလုပ်ငန်းကို ဖွင့်ရန် အောက်မှရွေးပါ။ Tab ပြောင်းရုံဖြင့် ငွေစာရင်းမတင်ပါ။":"Choose a task to open the existing source-backed workflow. No financial entry is submitted by navigation."}</p></div>
      <button type="button" onClick={()=>setShowActions(v=>!v)} aria-expanded={showActions} className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400">{showActions?(language==="my"?"အမြန်လုပ်ဆောင်ချက်ဖျောက်ရန်":"Hide shortcuts"):(language==="my"?"အမြန်လုပ်ဆောင်ချက်ပြရန်":"Show shortcuts")}<ChevronDown size={14} className={showActions?"rotate-180 transition-transform":"transition-transform"}/></button>
     </div>
+    {navigationMessage&&<p role="alert" className="px-4 py-2 text-sm text-amber-200">{navigationMessage}</p>}
     {showActions&&<div className="grid gap-2 p-3 sm:grid-cols-2 xl:grid-cols-4">
      {([
       ["cashier","Register actual receipt","Way ID · amount · payment evidence",WalletCards,"#34d399"],
@@ -219,7 +235,7 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
       ["third-party","Review provider settlements","Provider · COD · settlement evidence",WalletCards,"#2dd4bf"],
       ["closing","Review monthly financial close","Monthly P&L evidence · funding · close checks",BookOpen,"#fbbf24"],
       ["reports","Download daily report","Date range · worker · PDF / Excel",FileBarChart2,"#67e8f9"]
-     ] as const).map(([tab,title,subtitle,QuickIcon,color])=><button key={tab} type="button" onClick={()=>setTab(tab)} className="group flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-3 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-sky-300 hover:bg-sky-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400">
+     ] as const).map(([tab,title,subtitle,QuickIcon,color])=><button key={tab} type="button" onClick={()=>setTab(tab,true)} aria-disabled={locked&&tab!=="assignment"} className="group flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-3 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-sky-300 hover:bg-sky-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400">
       <span className="rounded-lg p-2.5" style={{backgroundColor:color+"1c",color}}><QuickIcon size={19}/></span>
       <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-slate-900" style={{color:"#0f172a"}}>{tr(title)}</span><span className="mt-1 block text-[11px] text-slate-600" style={{color:"#475569"}}>{tr(subtitle)}</span></span>
       <ArrowUpRight size={15} className="shrink-0 text-slate-500 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"/>
@@ -240,11 +256,11 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
     <div><div className="flex items-center gap-2 text-sm font-semibold text-cyan-200"><CalendarRange size={17}/> {language==="my"?"ငွေရှင်းစာရင်းသွင်းရက်":"Settlement posting date"}</div><p className="mt-1 text-xs leading-relaxed text-slate-300">{language==="my"?"Finance SETTLED ရက်စွဲအရ နေ့စဉ်၊ အပတ်စဉ်၊ သတ်မှတ်ကာလ အစီရင်ခံစာထုတ်ပါ။":"Use for daily, weekly or custom-period reports based on the Finance SETTLED timestamp. Set the date range within the report panel."}</p></div>
     <div><div className="flex items-center gap-2 text-sm font-semibold text-cyan-200"><RefreshCw size={17}/> {language==="my"?"ငွေလက်ခံ / ပို့ဆောင်တာဝန်ခံမှု":"Cashier / dispatch accountability"}</div><p className="mt-1 text-xs leading-relaxed text-slate-300">{language==="my"?"Wayplan အဖွဲ့၊ အမှန်တကယ်လက်ခံငွေနှင့် ပျောက်ဆုံးပြေစာများကို စစ်ပါ။ ဤရက်စွဲသည် စာရင်းသွင်းရက်နှင့် မတူပါ။":"Use for Wayplan-team matching, physically received amounts and missing receipts. It is a different date basis from settlement posting."}</p></div>
    </div>}
-   <div id={"finance-panel-"+active} role="tabpanel" aria-labelledby={"finance-tab-"+active} className="animate-in fade-in slide-in-from-bottom-1 duration-300">
-    {active==="assignment"&&<div className="space-y-4"><FinanceDailyTasks language={language} businessDate={daily.status?.today} onRefresh={()=>void daily.refresh()}/><FinanceAssignmentReports language={language} onDirtyChange={trackAssignmentDirty}/><FinancialCloseEvidencePanel screen="closing" initialMonth={params.get("closeMonth")} initialStream={params.get("closeWorkstream")} onOpenClosing={(month,stream)=>{if(locked){if(daily.status?.blocked)setWarning(true);}else navigate("/finance?tab=closing&closeMonth="+month+"&closeWorkstream="+stream);}}/></div>}
+   <div ref={panelRef} id={"finance-panel-"+active} role="tabpanel" aria-labelledby={"finance-tab-"+active} className="animate-in fade-in slide-in-from-bottom-1 duration-300">
+    {active==="assignment"&&<div className="space-y-4"><FinanceDailyTasks language={language} businessDate={daily.status?.today} initialDay={workDate} onOpenSource={openTaskSource} onRefresh={()=>void daily.refresh()}/><FinanceAssignmentReports language={language} onDirtyChange={trackAssignmentDirty} canRegisterTemplate={daily.status?.can_manage_holidays===true}/><FinancialCloseEvidencePanel screen="closing" initialMonth={params.get("closeMonth")} initialStream={params.get("closeWorkstream")} onOpenClosing={(month,stream)=>{if(locked){if(daily.status?.blocked)setWarning(true);}else navigate("/finance?tab=closing&closeMonth="+month+"&closeWorkstream="+stream);}}/></div>}
     {active==="overview"&&<FinancePortalLivePage section="overview"/>}
-    {active==="cashier"&&<DailyCashierSettlementPanel mode="finance"/>}
-    {active==="field"&&<FinancePortalLivePage section="wayplans"/>}
+    {active==="cashier"&&<DailyCashierSettlementPanel mode="finance" initialDay={workDate}/>}
+    {active==="field"&&<FinancePortalLivePage section="wayplans" initialDay={workDate}/>}
     {active==="cod"&&<FinancePortalLivePage section="cod"/>}
     {active==="third-party"&&<ThirdPartySettlementPanel language={language}/>}
     {active==="income"&&<DeliveryIncomeReport language={language}/>}
@@ -254,7 +270,7 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
     {active==="closing"&&<DocumentaryClosingWorkspace key={params.get("closeMonth")??"current"} initialMonth={params.get("closeMonth")}/>}
     {["closing","income","cod","third-party","cashier","field","reports","controls","branches"].includes(active)&&<div id="closing-evidence-panel"><FinancialCloseEvidencePanel key={active+":"+params.get("closeMonth")+":"+params.get("closeWorkstream")} screen={active} initialMonth={params.get("closeMonth")} initialStream={params.get("closeWorkstream")} onOpenClosing={(month,stream)=>navigate("/finance?tab=closing&closeMonth="+month+"&closeWorkstream="+stream)}/></div>}
     {active==="closing"&&<FinancialClosingProfitability/>}
-    {active==="reports"&&<div className="space-y-5"><FinanceSettlementDayEvents/><DailyCashierSettlementPanel mode="finance" readOnly/></div>}
+    {active==="reports"&&<div className="space-y-5"><FinanceSettlementDayEvents initialDay={workDate}/><DailyCashierSettlementPanel mode="finance" readOnly initialDay={workDate}/></div>}
     {active==="branches"&&<BranchFinanceOversight/>}
     {active==="photos"&&<ParcelPhotoGallery translate={tr}/>}
     {active==="controls"&&<div className="space-y-5"><RiderWeightAmendmentReviews/><CorporateFinanceReviewPanel/></div>}
