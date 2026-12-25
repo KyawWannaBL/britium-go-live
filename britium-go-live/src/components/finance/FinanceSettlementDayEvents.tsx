@@ -30,8 +30,8 @@ const currentDay=()=>new Date(Date.now()+6.5*3600000).toISOString().slice(0,10);
 const input="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900";
 const fmt=(v:number|undefined|null)=>v==null?"—":Number(v).toLocaleString("en-US",{maximumFractionDigits:2})+" MMK";
 
-export default function FinanceSettlementDayEvents({initialDay}:{initialDay?:string}={}){
- const [from,setFrom]=useState(()=>initialDay||currentDay()),[to,setTo]=useState(()=>initialDay||currentDay());
+export default function FinanceSettlementDayEvents({initialDay,initialFrom,initialThrough}:{initialDay?:string;initialFrom?:string;initialThrough?:string}={}){
+ const [from,setFrom]=useState(()=>initialFrom||initialDay||currentDay()),[to,setTo]=useState(()=>initialThrough||initialDay||currentDay());
  const [rows,setRows]=useState<EventRow[]>([]);
  const [summary,setSummary]=useState<Record<string,number>>({});
  const [status,setStatus]=useState("ALL"),[worker,setWorker]=useState("");

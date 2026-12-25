@@ -42,12 +42,12 @@ const statuses=[
  ["CASHIER_RECORDED_FINANCE_PENDING","Cashier recorded, finance pending"],
  ["FINANCE_RECORDED_CHECK_EVIDENCE","Finance settlement review"]
 ] as const;
-export default function DailyCashierSettlementPanel({mode="finance",client,readOnly=false,initialDay}:{mode?:"finance"|"field";client?:{rpc:(...args:any[])=>any};readOnly?:boolean;initialDay?:string}){
+export default function DailyCashierSettlementPanel({mode="finance",client,readOnly=false,initialDay,initialFrom,initialThrough}:{mode?:"finance"|"field";client?:{rpc:(...args:any[])=>any};readOnly?:boolean;initialDay?:string;initialFrom?:string;initialThrough?:string}){
  const api=client||supabase;
  const {profile}=useAuth();
  const role=String(profile?.role||"").toLowerCase().replaceAll("-","_");
  const cashierAllowed=!readOnly&&mode==="finance"&&["superadmin","super_admin","finance","accountant"].includes(role);
- const [from,setFrom]=useState(()=>initialDay||dateOneBack()),[to,setTo]=useState(()=>initialDay||day());
+ const [from,setFrom]=useState(()=>initialFrom||initialDay||dateOneBack()),[to,setTo]=useState(()=>initialThrough||initialDay||day());
  const [worker,setWorker]=useState(""),[status,setStatus]=useState("ALL"),[search,setSearch]=useState("");
  const [records,setRecords]=useState<Way[]>([]);
  const [loading,setLoading]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");

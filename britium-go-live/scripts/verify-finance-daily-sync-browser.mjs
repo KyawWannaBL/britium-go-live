@@ -46,9 +46,9 @@ export const useAuth=()=>({profile:{role:selectedRole==="admin"?"superadmin":"fi
  assert.equal(await page.getByLabel("Upload original Finance template").count(),0);
  await page.getByRole("button",{name:"Open task",exact:true}).click();await page.getByLabel("Verification result").selectOption("MATCHED");await page.getByLabel("Evidence ID / voucher / statement reference").fill("SYNTHETIC-001");await page.getByRole("button",{name:"Submit evidence",exact:true}).click();
  await page.getByText("Submitted for independent review.",{exact:true}).waitFor();
- await page.getByRole("button",{name:"Open related source workflow",exact:true}).click();await page.getByRole("tabpanel").getByText(/Daily Cashier & Waybill Reconciliation/).waitFor();
- assert.equal(await page.getByLabel("From / စတင်ရက်").inputValue(),"2026-12-26");
- await page.getByLabel("From / စတင်ရက်").fill("2026-12-24");await page.getByLabel("From / စတင်ရက်").fill("2026-12-25");
+ await page.getByRole("button",{name:/Cashier Intake →/}).click();await page.getByRole("tabpanel").getByText(/Daily Cashier & Waybill Reconciliation/).waitFor();
+ assert.equal(await page.getByLabel("From / စတင်ရက်").inputValue(),"2026-12-25");
+ await page.getByLabel("Through / နောက်ဆုံးရက်").fill("2026-12-26");await page.getByLabel("From / စတင်ရက်").fill("2026-12-24");await page.getByLabel("From / စတင်ရက်").fill("2026-12-25");
  await page.getByText("SYNTH-2026-12-25",{exact:true}).waitFor();await page.waitForTimeout(650);assert.equal(await page.getByText("SYNTH-2026-12-24",{exact:true}).count(),0);
  for(const [title,tab] of [["Register actual receipt","cashier"],["Clear team settlement","field"],["Review COD differences","cod"],["Review provider settlements","third-party"],["Review monthly financial close","closing"],["Download daily report","reports"]]){
   await page.getByRole("button",{name:new RegExp(title)}).click();await page.locator("#finance-panel-"+tab).waitFor();assert.equal(await page.locator("#finance-tab-"+tab).getAttribute("aria-selected"),"true");
