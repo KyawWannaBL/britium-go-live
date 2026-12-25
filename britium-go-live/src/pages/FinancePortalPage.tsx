@@ -84,6 +84,8 @@ const MYANMAR_TRANSLATIONS:Record<string,string> = {
 export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}={}){
  const [params,setParams]=useSearchParams();
  const navigate=useNavigate();
+ const readDate=(key:string)=>{const v=params.get(key);return v&&/^\d{4}-\d{2}-\d{2}$/.test(v)?v:undefined;};
+ const workDate=readDate("workDate"),sourceFrom=readDate("sourceFrom"),sourceTo=readDate("sourceTo");
  const requestedTab:FinanceTab=initialTab ?? (valid(params.get("tab"))?params.get("tab") as FinanceTab:"overview");
  const daily=useFinanceDailyControl();
  const locked=!daily.status||daily.status.blocked;
@@ -130,15 +132,16 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
   setNavigationNotice("");
   return true;
  };
- const setTab=(next:FinanceTab,focusPanel=true)=>{
+ const setTab=(next:FinanceTab,focusPanel=true,day?:string,from?:string,to?:string)=>{
   if(!canOpenWorkflow(next))return false;
   setViewKey(k=>k+1);
-  if(initialTab){navigate("/finance?tab="+next+(focusPanel?"&focus=workflow":""));return true;}
-  setParams(previous=>{const copy=new URLSearchParams(previous);copy.set("tab",next);if(focusPanel)copy.set("focus","workflow");else copy.delete("focus");return copy;},{replace:true});
+  const nextParams=(previous:URLSearchParams)=>{const copy=new URLSearchParams(previous);copy.set("tab",next);if(focusPanel)copy.set("focus","workflow");else copy.delete("focus");if(day)copy.set("workDate",day);if(from&&to){copy.set("sourceFrom",from);copy.set("sourceTo",to);}else if(next!=="assignment"){copy.delete("sourceFrom");copy.delete("sourceTo");}return copy;};
+  if(initialTab){navigate("/finance?"+nextParams(params).toString());return true;}
+  setParams(nextParams,{replace:true});
   return true;
  };
- const openTaskSource=(destination:string)=>{
-  if(valid(destination)){setTab(destination);return;}
+ const openTaskSource=(destination:string,day:string,from?:string,to?:string)=>{
+  if(valid(destination)){setTab(destination,true,day,from||day,to||day);return;}
   if(!["/finance/accounting","/finance/merchant-settlement"].includes(destination)||!canOpenWorkflow(destination))return;
   navigate(destination);
  };
@@ -276,10 +279,10 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
    </div>}
    <div ref={panelRef} tabIndex={-1} id={"finance-panel-"+active} role="tabpanel" aria-labelledby={"finance-tab-"+active} className="scroll-mt-44 outline-none animate-in fade-in slide-in-from-bottom-1 duration-300">
     {active!=="assignment"&&<div className="mb-3 flex justify-start"><button type="button" onClick={()=>setTab("assignment")} className="inline-flex items-center gap-2 rounded-lg border border-sky-400/40 px-3 py-2 text-sm text-sky-100 hover:bg-sky-400/15 focus-visible:outline focus-visible:outline-sky-400"><ChevronLeft size={16}/>{language==="my"?"နေ့စဉ် ဘဏ္ဍာရေးတာဝန်များသို့ ပြန်ရန်":"Back to Daily Finance Tasks"}</button></div>}
-    {active==="assignment"&&<div className="space-y-4"><FinanceDailyTasks language={language} businessDate={daily.status?.today} onRefresh={()=>void daily.refresh()} onOpenSource={openTaskSource}/><FinanceAssignmentReports language={language} onDirtyChange={trackAssignmentDirty}/><FinancialCloseEvidencePanel screen="closing" initialMonth={params.get("closeMonth")} initialStream={params.get("closeWorkstream")} onOpenClosing={(month,stream)=>{if(canOpenWorkflow("closing"))navigate("/finance?tab=closing&focus=workflow&closeMonth="+month+"&closeWorkstream="+stream);}}/></div>}
+    {active==="assignment"&&<div className="space-y-4"><FinanceDailyTasks language={language} businessDate={daily.status?.today} initialDay={workDate} onRefresh={()=>void daily.refresh()} onOpenSource={openTaskSource}/><FinanceAssignmentReports language={language} onDirtyChange={trackAssignmentDirty} canRegisterTemplate={daily.status?.can_manage_holidays===true}/><FinancialCloseEvidencePanel screen="closing" initialMonth={params.get("closeMonth")} initialStream={params.get("closeWorkstream")} onOpenClosing={(month,stream)=>{if(canOpenWorkflow("closing"))navigate("/finance?tab=closing&focus=workflow&closeMonth="+month+"&closeWorkstream="+stream);}}/></div>}
     {active==="overview"&&<FinancePortalLivePage section="overview"/>}
-    {active==="cashier"&&<DailyCashierSettlementPanel mode="finance"/>}
-    {active==="field"&&<FinancePortalLivePage section="wayplans"/>}
+    {active==="cashier"&&<DailyCashierSettlementPanel mode="finance" initialDay={workDate} initialFrom={sourceFrom} initialThrough={sourceTo}/>}
+    {active==="field"&&<FinancePortalLivePage section="wayplans" initialDay={workDate}/>}
     {active==="cod"&&<FinancePortalLivePage section="cod"/>}
     {active==="third-party"&&<ThirdPartySettlementPanel language={language}/>}
     {active==="income"&&<DeliveryIncomeReport language={language}/>}
@@ -287,7 +290,7 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
     {active==="closing"&&<MonthlyVerificationTasks initialMonth={params.get("closeMonth")} onMonthChange={(month)=>navigate("/finance?tab=closing&closeMonth="+month)} onEvidence={(month,stream)=>{navigate("/finance?tab=closing&closeMonth="+month+"&closeWorkstream="+stream);setTimeout(()=>document.getElementById("closing-evidence-panel")?.scrollIntoView({behavior:"smooth",block:"start"}),150);}}/>}
     {active==="closing"&&<PeriodReconciliationReport/>}
     {active==="closing"&&<DocumentaryClosingWorkspace key={params.get("closeMonth")??"current"} initialMonth={params.get("closeMonth")}/>}
-    {active==="reports"&&<div className="space-y-5"><FinanceSettlementDayEvents/><DailyCashierSettlementPanel mode="finance" readOnly/></div>}
+    {active==="reports"&&<div className="space-y-5"><FinanceSettlementDayEvents initialDay={workDate} initialFrom={sourceFrom} initialThrough={sourceTo}/><DailyCashierSettlementPanel mode="finance" readOnly initialDay={workDate} initialFrom={sourceFrom} initialThrough={sourceTo}/></div>}
     {["closing","income","cod","third-party","cashier","field","reports","controls","branches"].includes(active)&&<div id="closing-evidence-panel"><FinancialCloseEvidencePanel key={active+":"+params.get("closeMonth")+":"+params.get("closeWorkstream")} screen={active} initialMonth={params.get("closeMonth")} initialStream={params.get("closeWorkstream")} onOpenClosing={(month,stream)=>navigate("/finance?tab=closing&closeMonth="+month+"&closeWorkstream="+stream)}/></div>}
     {active==="closing"&&<FinancialClosingProfitability/>}
     {active==="branches"&&<BranchFinanceOversight/>}

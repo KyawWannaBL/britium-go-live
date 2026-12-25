@@ -42,12 +42,12 @@ const statuses=[
  ["CASHIER_RECORDED_FINANCE_PENDING","Cashier recorded, finance pending"],
  ["FINANCE_RECORDED_CHECK_EVIDENCE","Finance settlement review"]
 ] as const;
-export default function DailyCashierSettlementPanel({mode="finance",client,readOnly=false}:{mode?:"finance"|"field";client?:{rpc:(...args:any[])=>any};readOnly?:boolean}){
+export default function DailyCashierSettlementPanel({mode="finance",client,readOnly=false,initialDay,initialFrom,initialThrough}:{mode?:"finance"|"field";client?:{rpc:(...args:any[])=>any};readOnly?:boolean;initialDay?:string;initialFrom?:string;initialThrough?:string}){
  const api=client||supabase;
  const {profile}=useAuth();
  const role=String(profile?.role||"").toLowerCase().replaceAll("-","_");
  const cashierAllowed=!readOnly&&mode==="finance"&&["superadmin","super_admin","finance","accountant"].includes(role);
- const [from,setFrom]=useState(dateOneBack),[to,setTo]=useState(day);
+ const [from,setFrom]=useState(()=>initialFrom||initialDay||dateOneBack()),[to,setTo]=useState(()=>initialThrough||initialDay||day());
  const [worker,setWorker]=useState(""),[status,setStatus]=useState("ALL"),[search,setSearch]=useState("");
  const [records,setRecords]=useState<Way[]>([]);
  const [loading,setLoading]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
@@ -56,17 +56,21 @@ export default function DailyCashierSettlementPanel({mode="finance",client,readO
  const [payment,setPayment]=useState("CASH"),[reference,setReference]=useState(""),[reason,setReason]=useState("");
  const [busy,setBusy]=useState(false);
  const [unmatched,setUnmatched]=useState<{way:string;date:string}|null>(null);
- const savingReceipt=useRef(false);
+ const savingReceipt=useRef(false), request=useRef(0);
  const refresh=useCallback(async()=>{
-  setLoading(true);setError("");
-  const {data,error:e}=await (api as any).rpc("be_finance_cashier_daily_report_v1",{
-   p_from:from,p_to:to,p_worker_code:mode==="finance"&&worker.trim()?worker.trim():null
-  });
-  setLoading(false);
-  if(e||!data?.ok){setRecords([]);setError(e?.message||data?.code||"Daily report is unavailable");return;}
-  setRecords((data.rows||[]) as Way[]);
+  const id=++request.current;setLoading(true);setError("");setRecords([]);
+  try{
+   if(!from||!to||from>to)throw Error("Select a valid work-date range.");
+   const {data,error:e}=await (api as any).rpc("be_finance_cashier_daily_report_v1",{
+    p_from:from,p_to:to,p_worker_code:mode==="finance"&&worker.trim()?worker.trim():null
+   });
+   if(id!==request.current)return;
+   if(e||!data?.ok||!Array.isArray(data.rows))throw Error(e?.message||data?.code||"Daily report is unavailable");
+   setRecords(data.rows as Way[]);
+  }catch(e){if(id===request.current)setError(e instanceof Error?e.message:String(e));}
+  finally{if(id===request.current)setLoading(false);}
  },[from,to,worker,mode,api]);
- useEffect(()=>{void refresh();},[refresh]);
+ useEffect(()=>{void refresh();return()=>{request.current++;};},[refresh]);
  const view=useMemo(()=>records.filter(r=>{
   if(status==="MISSING"&&r.receipt_id)return false;
   if(status!=="MISSING"&&status!=="ALL"&&r.sync_status!==status)return false;
@@ -74,8 +78,10 @@ export default function DailyCashierSettlementPanel({mode="finance",client,readO
   return true;
  }),[records,status,search]);
  const countMissing=view.filter(r=>!r.receipt_id).length;
- const sumCash=view.reduce((sum,r)=>sum+Number(r.cashier_actual_mmk||0),0);
- const sumFinance=view.reduce((sum,r)=>sum+Number(r.finance_settled_amount||0),0);
+ const receiptAmounts=new Map<string,number>(),settledAmounts=new Map<string,number>();
+ for(const r of view){if(r.receipt_id&&r.cashier_actual_mmk!=null)receiptAmounts.set(r.receipt_id,Number(r.cashier_actual_mmk));if(r.finance_settled_amount!=null)settledAmounts.set(r.delivery_way_id,Number(r.finance_settled_amount));}
+ const sumCash=Array.from(receiptAmounts.values()).reduce((a,b)=>a+b,0);
+ const sumFinance=Array.from(settledAmounts.values()).reduce((a,b)=>a+b,0);
  const mismatch=view.filter(r=>r.sync_status==="AMOUNT_DIFFERENCE").length;
  const teamSummary=useMemo(()=>{
   // First collapse repeated dispatch dates to one physical Way ID. Cashier evidence
@@ -120,7 +126,7 @@ export default function DailyCashierSettlementPanel({mode="finance",client,readO
   setWorkerRole("RIDER");setWorkerCode("");setError("");setNotice("");
  }
  async function save(){
-  if(!cashierAllowed||savingReceipt.current)return;
+  if(!cashierAllowed||savingReceipt.current||loading)return;
   const way=selected?.delivery_way_id||unmatched?.way.trim().toUpperCase();
   const workDate=selected?.work_date||unmatched?.date;
   if(!way||!workDate){setError("Enter the original Way ID and the cash receipt date.");return;}
@@ -139,7 +145,7 @@ export default function DailyCashierSettlementPanel({mode="finance",client,readO
    });
    if(e||!data?.ok){setError(e?.message||data?.code||"Cashier receipt could not be recorded.");return;}
    setNotice("Cashier receipt recorded: "+data.receipt_id+". Finance settlement remains independently controlled.");
-   setSelected(null);setUnmatched(null);await refresh();
+   setSelected(null);setUnmatched(null);window.dispatchEvent(new Event("britium-finance-control-changed"));await refresh();
   }catch{
    setError("The receipt result could not be verified. Refresh and check for the Way ID before retrying.");
   }finally{
@@ -177,7 +183,7 @@ export default function DailyCashierSettlementPanel({mode="finance",client,readO
    <p className="text-xs text-slate-600">Wayplan + Data Entry + Cashier + Finance COD / Rider, Driver, Helper. An absent new cashier record does NOT prove cash loss or non-payment.</p></header>
   <div className="flex flex-wrap items-center gap-2 text-xs">
    <span className="font-semibold text-slate-600">Quick period / ကာလရွေးရန်:</span>
-   {(["Today","Yesterday","Last 7 days","This month"] as const).map(label=><button key={label} type="button" onClick={()=>{
+   {(["Today","Yesterday","Last 7 days","This month"] as const).map(label=><button key={label} type="button" disabled={busy||!!selected||!!unmatched} onClick={()=>{
     const now=new Date(Date.now()+6.5*3600000);const t=now.toISOString().slice(0,10);
     if(label==="Today"){setFrom(t);setTo(t);}
     else if(label==="Yesterday"){const d=new Date(now.getTime()-86400000).toISOString().slice(0,10);setFrom(d);setTo(d);}
@@ -186,10 +192,10 @@ export default function DailyCashierSettlementPanel({mode="finance",client,readO
    }} className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 font-medium text-slate-700 transition-colors hover:border-blue-400 hover:bg-blue-50">{label}</button>)}
   </div>
   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-   <label className="text-xs font-semibold">From / စတင်ရက်<input type="date" value={from} onChange={e=>setFrom(e.target.value)} className={input}/></label>
-   <label className="text-xs font-semibold">Through / နောက်ဆုံးရက်<input type="date" value={to} onChange={e=>setTo(e.target.value)} className={input}/></label>
+   <label className="text-xs font-semibold">From / စတင်ရက်<input type="date" disabled={busy||!!selected||!!unmatched} value={from} onChange={e=>setFrom(e.target.value)} className={input}/></label>
+   <label className="text-xs font-semibold">Through / နောက်ဆုံးရက်<input type="date" disabled={busy||!!selected||!!unmatched} value={to} onChange={e=>setTo(e.target.value)} className={input}/></label>
    {mode==="finance"&&<label className="text-xs font-semibold">Worker code / ဝန်ထမ်းကုဒ်
-    <select value={worker} onChange={e=>setWorker(e.target.value)} className={input}>
+    <select disabled={busy||!!selected||!!unmatched} value={worker} onChange={e=>setWorker(e.target.value)} className={input}>
      <option value="">All field workers</option>{workers.map(w=><option key={w}>{w}</option>)}
     </select></label>}
    <label className="text-xs font-semibold">Sync status / စစ်ဆေးရန်
@@ -234,12 +240,12 @@ export default function DailyCashierSettlementPanel({mode="finance",client,readO
      <td className="p-2">{money(r.difference_mmk)}</td>
      <td className="p-2">{r.finance_settlement_status||"—"}</td>
      <td className="p-2 font-semibold">{r.sync_status}</td>
-     <td className="p-2">{cashierAllowed&&!r.receipt_id?<button onClick={()=>choose(r)} className="rounded border border-blue-500 px-2 py-1 text-blue-800">Record receipt</button>:r.receipt_id?"Recorded":"View only"}</td>
+     <td className="p-2">{cashierAllowed&&!r.receipt_id?<button disabled={busy||loading||!!selected||!!unmatched} onClick={()=>choose(r)} className="rounded border border-blue-500 px-2 py-1 text-blue-800">Record receipt</button>:r.receipt_id?"Recorded":"View only"}</td>
     </tr>)}</tbody>
    </table>
   </div>
   {view.length>300&&<p className="text-xs text-slate-500">Table displays first 300 matching rows; exports include all {view.length} filtered rows.</p>}
-  {cashierAllowed&&!selected&&!unmatched&&<button type="button" disabled={busy} onClick={startUnmatched} className="rounded border border-sky-400 px-3 py-2 text-sm font-semibold">Record receipt without Wayplan</button>}
+  {cashierAllowed&&!selected&&!unmatched&&<button type="button" disabled={busy||loading} onClick={startUnmatched} className="rounded border border-sky-400 px-3 py-2 text-sm font-semibold">Record receipt without Wayplan</button>}
   {(selected||unmatched)&&cashierAllowed&&<section className="space-y-3 rounded-lg border border-blue-300 bg-blue-50 p-4">
    <div className="flex justify-between gap-2"><h3 className="font-semibold">Cashier intake — {selected?.delivery_way_id||"Unmatched receipt"}</h3>
     <button className="rounded border px-2 py-1 text-xs" onClick={()=>{setSelected(null);setUnmatched(null);}}>Close</button></div>
@@ -265,7 +271,7 @@ export default function DailyCashierSettlementPanel({mode="finance",client,readO
      <input value={reason} onChange={e=>setReason(e.target.value)} className={input} placeholder="At least 8 characters"/></label>
    </div>
    {selected&&<p className="text-sm">Difference (actual minus registered): <strong>{collected.trim()!==""?money(Number(collected)-Number(Number(selected.data_entry_actual_collect||0)>0?selected.data_entry_actual_collect:selected.data_entry_cod_amount||0)):"—"}</strong></p>}
-   <button disabled={busy} onClick={()=>void save()} className="rounded bg-blue-900 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50">Register cashier receipt / ငွေလက်ခံမှတ်တမ်းတင်ရန်</button>
+   <button disabled={busy||loading} onClick={()=>void save()} className="rounded bg-blue-900 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50">Register cashier receipt / ငွေလက်ခံမှတ်တမ်းတင်ရန်</button>
    <p className="text-xs">This creates an immutable intake record. It does not change Finance settlement, waybill delivery status or staff liability.</p>
   </section>}
  </section>;

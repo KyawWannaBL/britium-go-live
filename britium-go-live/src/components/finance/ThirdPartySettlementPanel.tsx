@@ -99,7 +99,7 @@ export default function ThirdPartySettlementPanel({language="en"}:{language?:"en
    const {data,error}=await rpc("be_finance_confirm_third_party_way_v1",payload);
    if(error)throw new Error(error.message);
    if(!data||data.delivery_way_id!==selected.delivery_way_id)throw new Error("Unexpected confirmation response. Refresh before trying again.");
-   setNotice(t("Settlement confirmed: ","ငွေရှင်း အတည်ပြုပြီး — ")+selected.delivery_way_id);close();setReport(null);setLoading(true);setOffset(0);setRefresh(n=>n+1);
+   window.dispatchEvent(new Event("britium-finance-control-changed"));setNotice(t("Settlement confirmed: ","ငွေရှင်း အတည်ပြုပြီး — ")+selected.delivery_way_id);close();setReport(null);setLoading(true);setOffset(0);setRefresh(n=>n+1);
   }catch(e){setFormError(errorMessage(e));}finally{busy.current=false;setSaving(false);}
  };
  const exportReport=async(kind:"excel"|"print")=>{
