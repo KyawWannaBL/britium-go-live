@@ -1,4 +1,3 @@
-import {useFinanceDailyControl} from "@/components/finance/FinanceDailyTasks";
 import UatPractice from "./UatPractice";
 import BranchDepartmentRoute from '@/components/branch/BranchDepartmentRoute';
 import { lazy, Suspense, type ReactNode } from "react";
@@ -9,6 +8,7 @@ import Sidebar from "@/components/Sidebar";
 import AppErrorBoundary from "@/components/system/AppErrorBoundary";
 import EnvironmentBadge from "@/components/system/EnvironmentBadge";
 import WarehousePendingGlobalAlert from "@/components/WarehousePendingGlobalAlert";
+import {useFinanceDailyControl} from "@/components/finance/FinanceDailyTasks";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { LanguageProvider, useLanguage } from "@/contexts/LanguageContext";
 import { normalizeRole, defaultPortalForRole } from "@/lib/portalRegistry";
@@ -139,6 +139,7 @@ const DriverPage = safeLazy(() => import("@/pages/DriverPage"));
 const ExceptionsPage = safeLazy(() => import("@/pages/ExceptionsPage"));
 const ExecutiveOpsPage = safeLazy(() => import("@/pages/ExecutiveOpsPage"));
 const FinancePortalPage = safeLazy(() => import("@/pages/FinancePortalPage"));
+const FinanceCloseVerificationPage = safeLazy(() => import("@/components/finance/FinanceCloseVerification"));
 const ForgotPasswordPage = safeLazy(() => import("@/pages/ForgotPasswordPage"));
 const GoLiveControlPanel = safeLazy(() => import("@/pages/GoLiveControlPanel"));
 const GoLiveTemplateCenterPage = safeLazy(() => import("@/pages/GoLiveTemplateCenterPage"));
@@ -166,6 +167,8 @@ const WarehouseWayplanViewPage = safeLazy(() => import("@/pages/WarehouseWayplan
 const WarehouseRtoReportPage = safeLazy(() => import("@/pages/WarehouseRtoReportPage"));
 const WarehouseDispatchCommandViewPage = safeLazy(() => import("@/pages/WarehouseDispatchCommandViewPage"));
 const WarehousePendingParcelsPage = safeLazy(() => import("@/pages/WarehousePendingParcelsPage"));
+const HarmonizedParcelControlPage = safeLazy(() => import("@/pages/HarmonizedParcelControlPage"));
+const ParcelFollowUpPage = safeLazy(() => import("@/pages/ParcelFollowUpPage"));
 const WaybillStudioPage = safeLazy(() => import("@/pages/WaybillStudioPage"));
 const WayplanCreatePage = safeLazy(() => import("@/pages/WayplanCreatePage"));
 const WayplanCommandCenterPage = safeLazy(() => import("@/pages/WayplanCommandCenterPage"));
@@ -177,6 +180,8 @@ const DataEntrySynchronizedPage = safeLazy(() => import("@/pages/DataEntrySynchr
 const DataEntryUATUploadPage = safeLazy(() => import("@/pages/DataEntryUATUploadPage"));
 const DataEntryWaybillStudio = safeLazy(() => import("@/pages/DataEntryWaybillStudio"));
 const ProofGalleryPortalPage = safeLazy(() => import("@/pages/ProofGalleryPortalPage"));
+const ParcelLifecycleReportPage = safeLazy(() => import("@/pages/ParcelLifecycleReportPage"));
+const ProviderCustodyPage = safeLazy(() => import("@/pages/ProviderCustodyPage"));
 const ReportingPage = safeLazy(() => import("@/pages/ReportingPage"));
 const WarehouseOperations = safeLazy(() => import("@/pages/WarehouseOperations"));
 const WarehouseRegistrationTemplatePage = safeLazy(() => import("@/pages/WarehouseRegistrationTemplatePage"));
@@ -226,8 +231,11 @@ function AuthLayout() {
   const location = useLocation();
 
   if (loading) return <PageLoader />;
-  if (!session || profile?.must_change_password) return <Navigate to="/" replace />;
-  if (!profile?.authorized || !canRoleOpenPath(profile.role, location.pathname)) {
+  if (!session || profile?.must_change_password) {
+    const way = location.pathname === "/cs-portal" ? new URLSearchParams(location.search).get("way") : null;
+    return <Navigate to="/" replace state={way ? { from: "/cs-portal?way=" + encodeURIComponent(way) } : undefined} />;
+  }
+  if (!profile?.authorized || (location.pathname !== "/finance/close-verification" && !canRoleOpenPath(profile.role, location.pathname))) {
     return <Navigate to={defaultPortalForRole(profile?.role)} replace />;
   }
 
@@ -235,18 +243,20 @@ function AuthLayout() {
     <AppShell>
       <UatPractice key={session.user.id} role={normalizeRole(profile.role)} />
       <Suspense fallback={<PageLoader />}>
-        {FINANCE_DAILY_RESTRICTED_PATHS.has(location.pathname)?<FinanceDailyRouteGate><Outlet /></FinanceDailyRouteGate>:<Outlet />}
+        <FinanceDailyRouteGate><Outlet /></FinanceDailyRouteGate>
       </Suspense>
     </AppShell>
   );
 }
 
-const FINANCE_DAILY_RESTRICTED_PATHS=new Set(["/branch-team/accounts","/branch-team/finance","/finance/data-entry-review","/finance/merchant-settlement","/finance/accounting","/finance/accounting-master","/accounts","/cod-settlement","/rider-settlement"]);
+// Finance-specific routes cannot bypass the daily opening verification by deep link.
 function FinanceDailyRouteGate({children}:{children:ReactNode}) {
   const {profile}=useAuth();
+  const {pathname}=useLocation();
+  const allowedDuringLock=["/finance","/finance/third-party-settlement","/profile","/settings"];
   const role=normalizeRole(profile?.role);
   const financeRoles=["finance","accountant","finance-user","finance-admin","finance-manager","finm","bil","ar","branch-finance","branch-accountant"];
-  if(!financeRoles.includes(role))return <>{children}</>;
+  if(allowedDuringLock.includes(pathname)||!financeRoles.includes(role))return <>{children}</>;
   return <FinanceDailyRestricted>{children}</FinanceDailyRestricted>;
 }
 function FinanceDailyRestricted({children}:{children:ReactNode}){
@@ -306,6 +316,9 @@ function AppRoutes() {
             <Route path="/exceptions" element={<ExceptionsPage />} />
             <Route path="/exec-ops" element={<ExecutiveOpsPage />} />
             <Route path="/finance" element={<FinancePortalPage />} />
+            {/* Scoped verification data requires server-side assignment and active registry access. */}
+            <Route path="/finance/close-verification" element={<FinanceCloseVerificationPage />} />
+            <Route path="/finance/third-party-settlement" element={<FinancePortalPage initialTab="third-party" />} />
             <Route path="/go-live-control" element={<GoLiveControlPanel />} />
             <Route path="/invoice-studio" element={<InvoiceStudioPage />} />
             <Route path="/manifest-print" element={<ManifestPrintStudioPage />} />
@@ -329,6 +342,8 @@ function AppRoutes() {
             <Route path="/rto-report" element={<WarehouseRtoReportPage />} />
             <Route path="/warehouse-dispatch-command" element={<WarehouseDispatchCommandViewPage />} />
             <Route path="/warehouse-pending" element={<WarehousePendingParcelsPage />} />
+            <Route path="/parcel-control" element={<HarmonizedParcelControlPage />} />
+            <Route path="/parcel-follow-up" element={<ParcelFollowUpPage />} />
             <Route path="/waybill-studio" element={<WaybillStudioPage />} />
             <Route path="/wayplan/create" element={<WayplanCreatePage />} />
             <Route path="/wayplan-command" element={<WayplanCommandCenterPage />} />
@@ -344,6 +359,8 @@ function AppRoutes() {
             <Route path="/data-entry-uat" element={<DataEntryUATUploadPage />} />
             <Route path="/data-entry-waybill" element={<DataEntryWaybillStudio />} />
             <Route path="/proof-gallery" element={<ProofGalleryPortalPage />} />
+            <Route path="/parcel-lifecycle-report" element={<ParcelLifecycleReportPage />} />
+            <Route path="/provider-custody" element={<ProviderCustodyPage />} />
             <Route path="/reporting" element={<ReportingPage />} />
             <Route path="/warehouse-ops-alt" element={<WarehouseOperations />} />
             <Route path="/warehouse-reg" element={<WarehouseRegistrationTemplatePage />} />

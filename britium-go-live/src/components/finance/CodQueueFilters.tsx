@@ -6,8 +6,8 @@ export default function CodQueueFilters({value,onChange,statuses,count,total}:{v
  const set=(key:keyof CodFilters,v:string)=>onChange({...value,[key]:v});
  return <div style={{marginBottom:16}}>
  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))',gap:10}}>
- <label>Service date from<input aria-label="COD service date from" type="date" value={value.from||''} onChange={e=>set('from',e.target.value)} style={field}/></label>
- <label>Service date to<input aria-label="COD service date to" type="date" value={value.to||''} onChange={e=>set('to',e.target.value)} style={field}/></label>
+ <label>Report date from<input aria-label="COD report date from" type="date" value={value.from||''} onChange={e=>set('from',e.target.value)} style={field}/></label>
+ <label>Report date to<input aria-label="COD report date to" type="date" value={value.to||''} onChange={e=>set('to',e.target.value)} style={field}/></label>
  <label>Status<select value={value.status||''} onChange={e=>set('status',e.target.value)} style={field}><option value="">All statuses</option>{statuses.map(s=><option key={s}>{s}</option>)}</select></label>
  <label>Payment type<select value={value.payment||''} onChange={e=>set('payment',e.target.value)} style={field}><option value="">All payment types</option>{codPaymentTypes.map(([code,label])=><option key={code} value={code}>{label}</option>)}<option value="UNKNOWN">Not recorded</option></select></label>
  <label>Rider / Driver / Helper<input value={value.worker||''} onChange={e=>set('worker',e.target.value)} placeholder="Name or staff code" style={field}/></label>
@@ -18,7 +18,6 @@ export default function CodQueueFilters({value,onChange,statuses,count,total}:{v
  <button type="button" onClick={()=>onChange({})} style={{...field,alignSelf:'end',cursor:'pointer'}}>Reset filters</button>
  </div>
  {value.from&&value.to&&value.from>value.to&&<p role="alert">Start date must be on or before end date.</p>}
- <p style={{fontSize:12}}>Showing {count} of {total} loaded ways. Dates use Myanmar Time. Duration runs from delivery (or service-day start when delivery time is missing) to settlement, or now while pending.</p>
- {total>=5000&&<p role="alert">The latest 5,000 ways are loaded. Older records are outside this queue view.</p>}
+ <p style={{fontSize:12}}>Showing {count} of {total} Ways in range. Myanmar dates use settlement time for settled Ways and delivery time for pending Ways. Duration runs from delivery (or service-day start when delivery time is missing) to settlement, or now while pending.</p>
  </div>;
 }

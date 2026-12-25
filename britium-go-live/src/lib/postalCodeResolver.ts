@@ -268,8 +268,9 @@ function rowsExplicitlyMentionedInAddress(address: unknown) {
   return uniqueRows([...selected].map(rowsForTownshipKey));
 }
 
-export function resolvePostalCode(address: unknown, township: unknown, evidence: { ward?: unknown; postalCode?: unknown } = {}): PostalMatch {
+export function resolvePostalCode(address: unknown, township: unknown, evidence: { ward?: unknown; postalCode?: unknown; region?: unknown } = {}): PostalMatch {
   const addressKey = key(address);
+  const regionKey = key(evidence.region) || addressKey;
   township = distinctDagonTownship(township, address) || township;
   const townshipKey = key(township);
   const directRows = rowsForTownshipKey(townshipKey);
@@ -289,7 +290,7 @@ export function resolvePostalCode(address: unknown, township: unknown, evidence:
     if (exactRows.length && namedRows.length) exactRows = exactRows.filter(row => namedRows.includes(row));
     else if (!exactRows.length) exactRows = namedRows;
     if (directRows.length) exactRows = exactRows.filter(row => directRows.includes(row));
-    exactRows = filterByRegionEvidence(exactRows, addressKey);
+    exactRows = filterByRegionEvidence(exactRows, regionKey);
     if (exactRows.length === 1) return exactMatch(exactRows[0]);
   }
 
@@ -298,7 +299,7 @@ export function resolvePostalCode(address: unknown, township: unknown, evidence:
     if (intersection.length) townshipRows = intersection;
   } else if (!directRows.length) townshipRows = addressRows;
 
-  townshipRows = filterByRegionEvidence(townshipRows, addressKey);
+  townshipRows = filterByRegionEvidence(townshipRows, regionKey);
   const exact = exactQuarterMatch(townshipRows, address, addressKey);
   if (exact) return exactMatch(exact);
 

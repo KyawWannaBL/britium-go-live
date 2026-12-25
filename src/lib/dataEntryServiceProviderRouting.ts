@@ -8,6 +8,7 @@ export type DataEntryProviderCode =
   | "ROYAL EXPRESS"
   | "H.TERMINAL DROP-OFF"
   | "GRS"
+  | "A WERE TAW DELIVERY SERVICE"
   | "";
 
 export type DataEntryRouteRegion =
@@ -20,6 +21,7 @@ export type DataEntryRouteRegion =
 export type DataEntryDeliveryMode =
   | "DOORSTEP_MAP"
   | "ROYAL_EXPRESS"
+  | "THIRD_PARTY_TRANSFER"
   | "HIGHWAY_BUS_STATION"
   | "UNRESOLVED";
 
@@ -54,6 +56,7 @@ export type DataEntryProviderRouting = {
     | "NAYPYITAW_EXCEPTION_OUTSIDE_CORE"
     | "MANDALAY_DK_SERVICE_AREA"
     | "NAYPYITAW_BRANCH_SERVICE_AREA"
+    | "AWT_APPROVED_SERVICE_AREA"
     | "EXACT_BRITIUM_ROUTE"
     | "OUTSIDE_CORE_ROYAL_DEFAULT"
     | "OUTSIDE_CORE_ROYAL_WITH_ITEM_PRICE"
@@ -64,6 +67,18 @@ export type DataEntryProviderRouting = {
 };
 
 const PROVIDER_PRIORITY = ["BRITIUM", "NPT BRANCH", "DK DELIVERY", "ROYAL EXPRESS", "H.TERMINAL DROP-OFF", "GRS"];
+
+// The partner coverage is deliberately limited to the three MD-approved routes.
+function awtLocationKey(value: unknown): string {
+  const key=String(value??"").normalize("NFC").toLowerCase()
+    .replace(/\(\s*(?:royal(?:\s+express)?|အဝယ်တော်)\s*\)/gi,"")
+    .replace(/(?:မြို့နယ်|မြို့|township|city)/gi,"")
+    .replace(/[\s()（）.,၊။_-]+/g,"");
+  if (["မှော်ဘီ","hmawbi"].includes(key)) return "hmawbi";
+  if (["လှည်းကူး","hlegu","hlegoo"].includes(key)) return "hlegu";
+  if (["ထောက်ကြန့်","ထောက်ကြံ့","htaukkyant","htaukkyan","htautkyant","taukkyan","taukkyant"].includes(key)) return "htauk-kyant";
+  return "";
+}
 
 function compactLocationKey(value: unknown): string {
   return convertMyanmarTownshipToEnglish(stripServiceProviderDecoration(value))
@@ -110,6 +125,7 @@ const NAYPYITAW_BRANCH_SERVICE_AREA = keySet([
 // catalog is still loading. Other configured Britium outreach tariffs continue
 // to be recognized by the exact-tariff branch below.
 const YANGON_BRITIUM_OUTREACH_SERVICE_AREA = keySet([
+  "Hmawbi", "Hmaw Bi", "မှော်ဘီ",
   "Yangon", "Rangoon", "ရန်ကုန်",
   "Thanlyin", "Syriam", "သန်လျင်",
   "Thongwa", "Thone Gwa", "သုံးခွ",
@@ -197,6 +213,15 @@ export function resolveDataEntryServiceProvider(
   const raw = String(townshipValue ?? "").trim();
   const cleanTownship = stripServiceProviderDecoration(raw);
   const postal = resolvePostalCode(deliveryAddress, cleanTownship);
+  const awtKey=awtLocationKey(raw);
+  if (awtKey) {
+    const option=tariffOptions.find(entry=>entry.provider_code.toUpperCase()==="A WERE TAW DELIVERY SERVICE" &&
+      (awtLocationKey(entry.destination_name)===awtKey || awtLocationKey(entry.destination_key)===awtKey));
+    if (option) return {township:option.destination_name,providerCode:"A WERE TAW DELIVERY SERVICE",routeRegion:"YANGON",deliveryMode:"THIRD_PARTY_TRANSFER",mapRequired:false,stationRequired:false,reason:"AWT_APPROVED_SERVICE_AREA",option,postal};
+    // Do not infer a previous provider while the active rate catalog is still loading.
+    return {township:raw,providerCode:"",routeRegion:"UNRESOLVED",deliveryMode:"UNRESOLVED",mapRequired:false,stationRequired:false,reason:"UNRESOLVED",option:null,postal};
+  }
+
   const candidateKeys = new Set([
     compactLocationKey(cleanTownship),
     compactLocationKey(postal.township),
@@ -295,6 +320,7 @@ export function providerRoutingMessage(route: DataEntryProviderRouting): string 
     case "MANDALAY_DK_SERVICE_AREA": return "Mandalay service area · DK Delivery selected automatically.";
     case "NAYPYITAW_BRANCH_SERVICE_AREA": return "Naypyitaw service area · NPT Branch selected automatically.";
     case "NAYPYITAW_EXCEPTION_OUTSIDE_CORE": return "Tatkon / Lewe are outside the NPT Branch area; the item-price routing rule applies.";
+    case "AWT_APPROVED_SERVICE_AREA": return "အဝယ်တော် · Approved Britium 40% / delivery partner 60% route.";
     case "EXACT_BRITIUM_ROUTE": return "Britium service area · Britium Express selected automatically.";
     case "OUTSIDE_CORE_ROYAL_DEFAULT": return "Outside Yangon/Britium outreach, Mandalay, and eligible Naypyitaw · Royal Express selected automatically.";
     case "OUTSIDE_CORE_ROYAL_WITH_ITEM_PRICE": return "Outside the active core areas · item price present · Royal Express selected; Google Map is not required.";

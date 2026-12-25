@@ -1,11 +1,14 @@
 // @ts-nocheck
-import React, { useEffect, useMemo, useState } from "react";
+import {completeReport} from "@/lib/completeReport";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import CodSettlementReview from "@/components/finance/CodSettlementReview";
 import {paymentAllocationLabel} from '@/lib/paymentAllocations';
 import FinanceCollectionTotals from '@/components/finance/FinanceCollectionTotals';
 import FieldSettlementAmounts from '@/components/finance/FieldSettlementAmounts';
+import UnmatchedCashierReceipts from '@/components/finance/UnmatchedCashierReceipts';
 import CodQueueFilters from '@/components/finance/CodQueueFilters';
 import {filterCodRows,codDuration} from '@/lib/financeCodFilters';
+import {exportFinanceExcel,printFinancePdf,type FinanceReport} from '@/lib/financeReportExports';
 import {Link} from 'react-router-dom';
 import {useAuth} from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
@@ -46,6 +49,66 @@ function dateText(v: any) {
   if (!v) return "-";
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString();
+}
+
+function codQueueExportReport(rows:any[],filters:any,title="Way-Level COD Settlement Queue"):FinanceReport {
+ const numberOrUnknown=(value:any)=>value===null||value===undefined||value===""?"Not recorded":Number(value);
+ return {
+  title,fileStem:"Britium_Way_Level_COD_Settlement",
+  generatedAt:new Date(),
+  filters:{
+   "Settlement or pending delivery date from":filters?.from||"All",
+   "Settlement or pending delivery date to":filters?.to||"All",
+   "Settlement status":filters?.status||"All",
+   "Payment type":filters?.payment||"All",
+   "Rider / Driver / Helper":filters?.worker||"All",
+   "Van":filters?.van||"All",
+   "Merchant":filters?.merchant||"All",
+   "Duration":filters?.duration||"All",
+   "Search":filters?.query||"All",
+  },
+  note:"Read-only filtered report of all authorized Ways matching these filters. Expected collection is amount due, not proof of receipt. 'Not recorded' requires Finance evidence reconciliation. Exporting does not approve or settle any way.",
+  columns:[
+   {key:"duration",label:"Settlement duration"},
+   {key:"status",label:"Settlement status"},
+   {key:"way",label:"Waybill"},
+   {key:"review",label:"Finance review"},
+   {key:"payment",label:"Payment type"},
+   {key:"rider",label:"Rider"},
+   {key:"driver",label:"Driver"},
+   {key:"helper",label:"Helper"},
+   {key:"van",label:"Van"},
+   {key:"merchant",label:"Merchant"},
+   {key:"recipient",label:"Recipient"},
+   {key:"service_date",label:"Service date"},
+   {key:"original",label:"Original amount (MMK)",kind:"number"},
+   {key:"adjustment",label:"Adjustment (MMK)",kind:"number"},
+   {key:"revised",label:"Revised expected (MMK)",kind:"number"},
+   {key:"recorded",label:"Recorded collection (MMK)",kind:"number"},
+   {key:"fee",label:"Delivery fee (MMK)",kind:"number"},
+   {key:"reference",label:"Settlement reference"},
+   {key:"settled_at",label:"Settled at"}
+  ],
+  rows:rows.map(r=>({
+   duration:codDuration(r),status:r.settlement_status||"Unknown",way:r.delivery_way_id||"",
+   review:r.finance_review_status||r.metadata?.finance_review_status||r.metadata?.collection_review_state||"See Finance workflow",
+   payment:paymentAllocationLabel(r),
+   rider:[r.rider_name,r.rider_code].filter(Boolean).join(" / ")||"—",
+   driver:[r.driver_name||r.metadata?.driver_name,r.driver_code||r.metadata?.driver_code].filter(Boolean).join(" / ")||"—",
+   helper:[r.helper_name||r.metadata?.helper_name,r.helper_code||r.metadata?.helper_code].filter(Boolean).join(" / ")||"—",
+   van:[r.vehicle_name||r.metadata?.vehicle_name,r.vehicle_plate||r.metadata?.vehicle_plate,r.vehicle_code].filter(Boolean).join(" / ")||"—",
+   merchant:r.merchant_name||r.merchant_code||r.merchant_id||String(r.delivery_way_id||"").split("-")[1]||"—",
+   recipient:r.recipient_name||"—",
+   service_date:r.metadata?.source_business_date||dateText(r.delivered_at),
+   original:numberOrUnknown(r.metadata?.original_expected_collection??r.cod_expected),
+   adjustment:Number(r.metadata?.collection_adjustment_mmk||0),
+   revised:numberOrUnknown(r.cod_expected),
+   recorded:numberOrUnknown(r.cod_collected),
+   fee:numberOrUnknown(r.delivery_fee),
+   reference:r.settlement_reference||"—",
+   settled_at:r.settled_at?dateText(r.settled_at):"—"
+  }))
+ };
 }
 
 function input() {
@@ -96,6 +159,9 @@ function Card({ children, style }: any) {
         borderRadius: 20,
         padding: 16,
         boxShadow: "0 12px 34px rgba(0,0,0,0.18)",
+        minWidth: 0,
+        maxWidth: "100%",
+        boxSizing: "border-box",
         ...style,
       }}
     >
@@ -190,9 +256,13 @@ function SearchBar({ query, setQuery, placeholder }: any) {
   );
 }
 
-function LiveTable({ rows, activeRow, setActiveRow, columns, emptyText }: any) {
+function LiveTable({ rows, activeRow, setActiveRow, columns, emptyText, paginate=false }: any) {
+  const [page,setPage]=useState(0);
+  useEffect(()=>setPage(0),[rows]);
+  const display=paginate?rows.slice(page*100,page*100+100):rows;
   return (
-    <div style={{ overflowX: "auto", border: `1px solid ${C.border}`, borderRadius: 14 }}>
+    <div data-finance-table-scroll="true" tabIndex={0} aria-label="Scrollable finance table" style={{ width:"100%",maxWidth:"100%", overflowX: "auto", overflowY:"auto",maxHeight:"65vh",scrollbarWidth:"thin",border: `1px solid ${C.border}`, borderRadius: 14 }}>
+      {paginate&&<div><button disabled={!page} onClick={()=>setPage(page-1)}>← Previous</button> · Page {page+1} of {Math.max(1,Math.ceil(rows.length/100))} · <button disabled={(page+1)*100>=rows.length} onClick={()=>setPage(page+1)}>Next →</button></div>}
       <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1200 }}>
         <thead>
           <tr style={{ background: C.gold, color: C.bg, textTransform: "uppercase", fontSize: 11 }}>
@@ -202,7 +272,7 @@ function LiveTable({ rows, activeRow, setActiveRow, columns, emptyText }: any) {
           </tr>
         </thead>
         <tbody>
-          {rows.length ? rows.map((r: any, i: number) => (
+          {rows.length ? display.map((r: any, i: number) => (
             <tr
               key={`${r.delivery_way_id || r.code || r.rule_id || i}-${i}`}
               onClick={() => setActiveRow(r)}
@@ -231,7 +301,7 @@ function LiveTable({ rows, activeRow, setActiveRow, columns, emptyText }: any) {
   );
 }
 
-function useRows(loader: () => Promise<any>, rowSelector: (data: any) => any[]) {
+function useRows(loader: () => Promise<any>, rowSelector: (data: any) => any[], reloadKey = '') {
   const [data, setData] = useState<any>({});
   const [rows, setRows] = useState<any[]>([]);
   const [activeRow, setActiveRow] = useState<any>(null);
@@ -240,28 +310,33 @@ function useRows(loader: () => Promise<any>, rowSelector: (data: any) => any[]) 
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
+  const serial=useRef(0);
   async function load() {
+    const token=++serial.current;
+    if(reloadKey){setRows([]);setData({});setActiveRow(null);}
     setLoading(true);
     setError("");
     setMessage("");
     try {
       const out = await loader();
+      if(token!==serial.current)return;
       if (out?.ok === false) throw new Error(out?.error || "Load failed.");
       const nextRows = rowSelector(out);
       setData(out || {});
       setRows(nextRows);
       if (!activeRow && nextRows.length) setActiveRow(nextRows[0]);
     } catch (err: any) {
-      console.error(err);
+      if(token!==serial.current)return;
       setError(err?.message || "Could not load data.");
     } finally {
-      setLoading(false);
+      if(token===serial.current)setLoading(false);
     }
   }
 
   useEffect(() => {
     void load();
-  }, []);
+    return ()=>{serial.current++;};
+  }, [reloadKey]);
 
   return { data, rows, setRows, activeRow, setActiveRow, query, setQuery, loading, error, message, setMessage, setError, load };
 }
@@ -351,21 +426,47 @@ export function WarehouseLifecycleLivePage() {
   );
 }
 
-export function FinancePortalLivePage() {
+async function codReport(filters:any) {
+  return completeReport(supabase,"be_report_cod_page_v2",{p_from:filters.from||null,p_to:filters.to||null},r=>r.id);
+}
+function codSums(rows:any[]) {
+  const s={total_expected:0,total_collected:0,pending_settlement:0,settled:0,delivered_cod_count:rows.length};
+  for(const r of rows){
+    s.total_expected+=Number(r.cod_expected||0);
+    s.total_collected+=Number(r.cod_collected||0);
+    if(r.settlement_status==='SETTLED')s.settled+=Number(r.cod_collected||0);
+    if(r.settlement_status==='PENDING_SETTLEMENT')s.pending_settlement+=Number(r.cod_collected||0);
+  }
+  return s;
+}
+
+export function FinancePortalLivePage({section="overview"}:{section?:"overview"|"wayplans"|"cod"}) {
   const {role:financeRole}=useAuth();
   const canReviewCod=["finance","accountant","superadmin","super_admin"].includes(String(financeRole||"").toLowerCase());
   const [collectionRefresh,setCollectionRefresh]=useState(0);
+  const [codFilters,setCodFilters]=useState({});
+  const dateKey=[codFilters.from,codFilters.to].join('|');
   const state = useRows(
     async () => {
+      if(section==="cod"){
+        const result=await codReport(codFilters);
+        return {ok:true,cod_rows:result.rows,finance_summary:codSums(result.rows),settlement_queue:result.total,live_wayplans:[]};
+      }
       // These sections must fail independently: a heavy COD request should never hide today's drops.
+      // Each workflow tab loads only the source needed for that workflow.
+      // Field signatures use their own RPC below and must not wait for a heavy COD query.
       const [centerResult, liveResult] = await Promise.allSettled([
-        supabase.rpc("be_finance_portal_center"),
-        supabase.rpc("be_finance_live_wayplan_dashboard_v1", {
-          p_work_date: null,
-          p_vehicle: null,
-          p_worker: null,
-          p_status: null,
-        }),
+        section==="wayplans"
+          ? Promise.resolve({data:{ok:true,cod_rows:[],finance_summary:{},settlement_queue:0},error:null})
+          : supabase.rpc("be_finance_portal_center"),
+        section==="overview"
+          ? supabase.rpc("be_finance_live_wayplan_dashboard_v1", {
+              p_work_date: null,
+              p_vehicle: null,
+              p_worker: null,
+              p_status: null,
+            })
+          : Promise.resolve({data:{ok:true,rows:[]},error:null}),
       ]);
       const center = centerResult.status === "fulfilled" && !centerResult.value.error && centerResult.value.data?.ok !== false ? centerResult.value.data : null;
       const live = liveResult.status === "fulfilled" && !liveResult.value.error && liveResult.value.data?.ok !== false ? liveResult.value.data : null;
@@ -373,8 +474,8 @@ export function FinancePortalLivePage() {
       let codFallback: any = null;
       if (!center) {
         try {
-          const { data, error } = await supabase.rpc("be_finance_wayplan_cod_center", { p_limit: 300 });
-          if (!error && data?.ok !== false && Array.isArray(data?.rows)) codFallback = data;
+          const data=await codReport({});
+          codFallback={...data,count:data.total,summary:codSums(data.rows)};
         } catch (_) { /* Keep the original error if every source fails. */ }
       }
       if (!center && !live && !codFallback) {
@@ -395,31 +496,48 @@ export function FinancePortalLivePage() {
         partial_error: !center ? (codFallback ? "Finance overview temporarily unavailable; COD queue loaded independently." : "COD queue unavailable; please refresh.") : !live ? "Live wayplan totals temporarily unavailable." : "",
       };
     },
-    (d) => Array.isArray(d?.cod_rows) ? d.cod_rows : []
+    (d) => Array.isArray(d?.cod_rows) ? d.cod_rows : [], section+dateKey
   );
 
-  const [codFilters,setCodFilters]=useState({});
+
   const filteredCod=useMemo(()=>filterCodRows(state.rows,codFilters),[state.rows,codFilters]);
-  const [settlements,setSettlements] = useState<any[]>([]);
+  const [reportError,setReportError]=useState("");
+  const report=useMemo(()=>codQueueExportReport(filteredCod,codFilters),[filteredCod,codFilters]);
+  async function downloadCodExcel(){try{setReportError("");await exportFinanceExcel(report);}catch(e:any){setReportError(e?.message||"Excel export unavailable.");}}
+  function printCodPdf(){try{setReportError("");printFinancePdf(report);}catch(e:any){setReportError(e?.message||"PDF preview unavailable.");}}
+
+  const [settlementResult,setSettlementResult] = useState<{ date: string; rows: any[]; error?: string } | null>(null);
+  const settlementRequest = useRef(0);
   const [settlementDate,setSettlementDate] = useState(() => new Date(Date.now()+23400000).toISOString().slice(0,10));
   const [settlementBusy,setSettlementBusy] = useState("");
   const [settlementMessage,setSettlementMessage] = useState("");
   const [signedNames,setSignedNames] = useState<Record<string,string>>({});
 
   async function loadSettlements() {
-    const { data, error } = await (supabase as any).rpc("be_finance_field_settlement_center_v1", { p_work_date: settlementDate });
-    if (error) {
-      setSettlementMessage(error.message);
-      return;
+    const request = ++settlementRequest.current;
+    setSettlementResult(null);
+    if (!settlementDate) return;
+    try {
+      const { data, error } = await (supabase as any).rpc("be_finance_field_settlement_center_v1", { p_work_date: settlementDate });
+      if (error || data?.ok === false) throw new Error(error?.message || data?.code || "Unable to load settlements.");
+      if (request === settlementRequest.current) {
+        setSettlementResult({ date: settlementDate, rows: Array.isArray(data?.rows) ? data.rows : [] });
+      }
+    } catch (error) {
+      if (request === settlementRequest.current) {
+        setSettlementResult({ date: settlementDate, rows: [], error: error instanceof Error ? error.message : "Unable to load settlements." });
+      }
     }
-    if (data?.ok === false) {
-      setSettlementMessage(data?.code || "Unable to load settlements.");
-      return;
-    }
-    setSettlements(Array.isArray(data?.rows) ? data.rows : []);
   }
 
-  useEffect(() => { void loadSettlements(); }, [settlementDate]);
+  useEffect(() => {
+    if (section !== "wayplans") return;
+    void loadSettlements();
+    return () => { settlementRequest.current++; };
+  }, [settlementDate, section]);
+
+  const currentSettlement = settlementResult?.date === settlementDate ? settlementResult : null;
+  const settlements = currentSettlement?.rows ?? [];
 
   async function signFinance(row:any) {
     setSettlementBusy(row.wayplan_id);
@@ -471,16 +589,20 @@ export function FinancePortalLivePage() {
   }),{totalWays:0,dropped:0,failed:0,left:0,opening:0,cash:0,mobile:0,collected:0});
 
   return (
-    <main style={{ minHeight: "100vh", background: C.bg, color: C.text, padding: 20 }}>
+    <main style={{ background: C.bg, color: C.text, padding: "8px 0 16px", borderRadius: 16 }}>
       <div style={{ display: "grid", gap: 16 }}>
-        <Header tag="FINANCE OPERATIONS" title="Finance Portal" subtitle="Live Wayplan financial control, COD settlement, cash/mobile collection and end-of-day personal settlement." loading={state.loading} onRefresh={async () => { await Promise.all([state.load(),loadSettlements()]); setCollectionRefresh(value=>value+1); }} />
+        {section==="overview"&&<div style={{display:"flex",flexWrap:"wrap",justifyContent:"space-between",alignItems:"center",gap:12,padding:"4px 2px"}}>
+          <p style={{margin:0,fontSize:13,color:C.sub}}>Live dashboard · Financial health & Wayplan collection</p>
+          <button type="button" style={btn("blue")} disabled={state.loading}
+           onClick={async()=>{await state.load();setCollectionRefresh(value=>value+1);}}>↻ Refresh live metrics</button>
+         </div>}
         {state.error && <div style={{ border: `1px solid ${C.red}`, color: C.red, borderRadius: 14, padding: 12 }}>{state.error}</div>}
         {state.data?.partial_error && <div role="alert" style={{ color: C.gold, padding: 12 }}>{state.data.partial_error}</div>}
-        <div style={{display:"flex",gap:12,flexWrap:"wrap"}}><button type="button" style={btn("gold")} onClick={()=>document.getElementById("financial-settlement")?.scrollIntoView({behavior:"smooth"})}>Financial Settlement — Sign &amp; Clear</button><Link to="/rider-settlement" style={{color:C.gold,padding:10}}>Rider / Driver / Helper signatures</Link></div>
-        <FinanceCollectionTotals refreshKey={collectionRefresh}/>
-        {settlementMessage && <div style={{ border: `1px solid ${C.green}`, color: C.green, borderRadius: 14, padding: 12 }}>{settlementMessage}</div>}
+        {section==="wayplans"&&<div style={{display:"flex",gap:12,flexWrap:"wrap"}}><button type="button" style={btn("gold")} onClick={()=>document.getElementById("financial-settlement")?.scrollIntoView({behavior:"smooth"})}>Financial Settlement — Sign &amp; Clear</button><Link to="/rider-settlement" style={{color:C.gold,padding:10}}>Rider / Driver / Helper signatures</Link></div>}
+        {section==="overview"&&<FinanceCollectionTotals refreshKey={collectionRefresh}/>}
+        {section==="wayplans"&&settlementMessage && <div style={{ border: `1px solid ${C.green}`, color: C.green, borderRadius: 14, padding: 12 }}>{settlementMessage}</div>}
 
-        <SummaryCards cards={[
+        {section==="overview"&&<SummaryCards cards={[
           { label: "Today Revenue", value: money(s.today_revenue), color: C.green },
           { label: "Opening COD", value: money(liveTotals.opening), color: C.gold },
           { label: "Total Ways", value: liveTotals.totalWays, color: C.blue },
@@ -491,9 +613,9 @@ export function FinancePortalLivePage() {
           { label: "Mobile Banking", value: money(liveTotals.mobile), color: C.blue },
           { label: "Actual Collected", value: money(liveTotals.collected), color: C.green },
           { label: "Workforce Pending", value: money(ws.pending_amount), color: C.gold },
-        ]} />
+        ]} />}
 
-        <Card>
+        {section==="overview"&&<Card>
           <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:12, flexWrap:"wrap", marginBottom:12 }}>
             <div>
               <h2 style={{ margin:0 }}>Live Wayplan Financial Status</h2>
@@ -520,18 +642,28 @@ export function FinancePortalLivePage() {
               { key: "actual_collected", label: "Actual", align:"right", render:(r)=>money(r.actual_collected) },
             ]}
           />
-        </Card>
-
-        <Card>
+        </Card>}
+        {section==="wayplans"&&<Card>
           <div style={{ display:"flex", justifyContent:"space-between", gap:12, alignItems:"center", flexWrap:"wrap", marginBottom:12 }}>
             <div>
               <h2 id="financial-settlement" style={{ margin:0 }}>Financial Settlement</h2>
               <div style={{ color:C.sub, fontSize:12, marginTop:4 }}>Finance + assigned Rider/Driver/Helper must electronically sign. Clear is blocked until all required signatures and collection reconciliation are complete.</div>
             </div>
-            <input type="date" value={settlementDate} onChange={(e)=>setSettlementDate(e.target.value)} style={{...input(),width:170}} />
+            <input aria-label="Settlement date" type="date" disabled={!!settlementBusy} value={settlementDate} onChange={(e)=>setSettlementDate(e.target.value)} style={{...input(),width:170}} />
           </div>
           <div style={{ display:"grid", gap:12 }}>
-            {settlements.length===0 ? <div style={{padding:24,textAlign:"center",color:C.sub}}>No settlement rows for this date.</div> : settlements.map((r:any)=>(
+            {!settlementDate && <p>Select a settlement date.</p>}
+            {settlementDate && !currentSettlement && <p role="status">Loading settlement rows…</p>}
+            {currentSettlement?.error && (
+              <div role="alert" style={{ color: C.red }}>
+                Settlement rows could not be loaded. {currentSettlement.error}{" "}
+                <button type="button" style={btn("blue")} onClick={() => void loadSettlements()}>Retry</button>
+              </div>
+            )}
+            {currentSettlement && !currentSettlement.error && settlements.length === 0 && (
+              <div style={{padding:24,textAlign:"center",color:C.sub}}>No settlement rows for this date.</div>
+            )}
+            {settlements.map((r:any)=>(
               <div key={r.id} style={{ border:`1px solid ${C.border}`, borderRadius:16, padding:14, background:"#081b2e" }}>
                 <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:10}}>
                   <div><div style={{fontSize:10,color:C.sub}}>WAYPLAN</div><div style={{fontWeight:900,overflowWrap:"anywhere"}}>{r.wayplan_id}</div><div style={{fontSize:11,color:C.gold}}>{text(r.vehicle_code || r.vehicle_name)}</div></div>
@@ -551,14 +683,23 @@ export function FinancePortalLivePage() {
               </div>
             ))}
           </div>
-        </Card>
-
-        <Card>
-          <h2 style={{ marginTop: 0 }}>Way-Level COD Settlement Queue</h2>
+          <UnmatchedCashierReceipts key={settlementDate} workDate={settlementDate} />
+        </Card>}
+        {section==="cod"&&<Card>
+          <div data-cod-report-actions="true" style={{display:"flex",flexDirection:"column",alignItems:"flex-start",width:"100%",maxWidth:"100%",minWidth:0,gap:10,marginBottom:12}}>
+           <h2 style={{ marginTop: 0 }}>Way-Level COD Settlement Queue</h2>
+           <p>{filteredCod.length} Ways · Expected {money(codSums(filteredCod).total_expected)} · Collected {money(codSums(filteredCod).total_collected)} · Settled {money(codSums(filteredCod).settled)}</p>
+           <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center",width:"100%",maxWidth:"100%"}}>
+             <button type="button" disabled={!filteredCod.length||state.loading} onClick={()=>void downloadCodExcel()} style={{padding:"10px 14px",border:0,borderRadius:9,background:"#f6b84b",color:"#071729",fontWeight:900,opacity:!filteredCod.length?0.5:1}}>Export filtered Excel (.xlsx)</button>
+             <button type="button" disabled={!filteredCod.length||state.loading} onClick={printCodPdf} style={{padding:"10px 14px",border:0,borderRadius:9,background:"#38bdf8",color:"#071729",fontWeight:900,opacity:!filteredCod.length?0.5:1}}>PDF / Print report</button>
+           </div>
+          </div>
+          {reportError&&<p role="alert" style={{color:"#fb7185",fontSize:12}}>{reportError}</p>}
+          <p style={{color:C.sub,fontSize:12}}>Exports include {filteredCod.length} matching Ways across all pages. PDF opens a printable document; choose Save as PDF.</p>
           <CodQueueFilters value={codFilters} onChange={setCodFilters} statuses={[...new Set(state.rows.map(r=>r.settlement_status).filter(Boolean))] as string[]} count={filteredCod.length} total={state.rows.length}/>
           <p style={{ color: C.sub }}>Expected collection is the amount due. Historical rows marked “Not recorded” require collection reconciliation before Finance can settle them.</p>
           <LiveTable
-            rows={filteredCod}
+            paginate rows={filteredCod}
             activeRow={state.activeRow}
             setActiveRow={state.setActiveRow}
             columns={[
@@ -581,7 +722,7 @@ export function FinancePortalLivePage() {
               { key: "settled_at", label: "Settled At", render: (r) => dateText(r.settled_at) },
             ]}
           />
-        </Card>
+        </Card>}
       </div>
     </main>
   );
@@ -591,19 +732,24 @@ export function CodSettlementLivePage() {
   const {role:financeRole}=useAuth();
   const canReviewCod=["finance","accountant","superadmin","super_admin"].includes(String(financeRole||"").toLowerCase());
   const [collectionRefresh,setCollectionRefresh]=useState(0);
+  const [codFilters,setCodFilters]=useState({});
+  const dateKey=[codFilters.from,codFilters.to].join('|');
   const state = useRows(
     async () => {
-      const { data, error } = await supabase.rpc("be_finance_wayplan_cod_center", { p_limit: 5000 });
-      if (error) throw error;
-      return data;
+      return codReport(codFilters);
     },
-    (d) => Array.isArray(d?.rows) ? d.rows : []
+    (d) => d.rows, dateKey
   );
 
-  const [codFilters,setCodFilters]=useState({});
-  const filtered=useMemo(()=>filterCodRows(state.rows,{...codFilters,query:state.query}),[state.rows,codFilters,state.query]);
 
-  const s = state.data?.summary || {};
+  const filtered=useMemo(()=>filterCodRows(state.rows,{...codFilters,query:state.query}),[state.rows,codFilters,state.query]);
+  const [reportError,setReportError]=useState("");
+  const report=useMemo(()=>codQueueExportReport(filtered,{...codFilters,query:state.query},"COD Settlement Center — Way-Level Report"),[filtered,codFilters,state.query]);
+  async function downloadCodExcel(){try{setReportError("");await exportFinanceExcel(report);}catch(e:any){setReportError(e?.message||"Excel export unavailable.");}}
+  function printCodPdf(){try{setReportError("");printFinancePdf(report);}catch(e:any){setReportError(e?.message||"PDF preview unavailable.");}}
+
+
+  const s = codSums(filtered);
 
   return (
     <main style={{ minHeight: "100vh", background: C.bg, color: C.text, padding: 20 }}>
@@ -625,7 +771,14 @@ export function CodSettlementLivePage() {
           { label: "Delivered COD", value: s.delivered_cod_count || 0, color: C.gold },
         ]} />
         <FinanceCollectionTotals refreshKey={collectionRefresh}/>
-        <Card><CodQueueFilters value={{...codFilters,query:state.query}} onChange={next=>{setCodFilters(next);state.setQuery(next.query||"");}} statuses={[...new Set(state.rows.map(r=>r.settlement_status).filter(Boolean))] as string[]} count={filtered.length} total={state.rows.length}/><Link to="/rider-settlement" style={{color:C.gold}}>Open Financial Settlement signatures</Link></Card>
+        <Card>
+          <div data-cod-report-actions="true" style={{display:"flex",alignItems:"flex-start",gap:8,flexWrap:"wrap",marginBottom:12,maxWidth:"100%",minWidth:0}}>
+            <button type="button" disabled={!filtered.length||state.loading} onClick={()=>void downloadCodExcel()} style={{padding:"10px 14px",borderRadius:9,background:"#f6b84b",color:"#061524",fontWeight:900}}>Export filtered Excel (.xlsx)</button>
+            <button type="button" disabled={!filtered.length||state.loading} onClick={printCodPdf} style={{padding:"10px 14px",borderRadius:9,background:"#38bdf8",color:"#061524",fontWeight:900}}>PDF / Print report</button>
+            <span style={{fontSize:12,color:C.sub}}>{filtered.length} matching Ways</span>
+          </div>
+          {reportError&&<p role="alert" style={{color:C.red}}>{reportError}</p>}
+          <CodQueueFilters value={{...codFilters,query:state.query}} onChange={next=>{setCodFilters(next);state.setQuery(next.query||"");}} statuses={[...new Set(state.rows.map(r=>r.settlement_status).filter(Boolean))] as string[]} count={filtered.length} total={state.rows.length}/><Link to="/rider-settlement" style={{color:C.gold}}>Open Financial Settlement signatures</Link></Card>
         <Card>
           <LiveTable
             rows={filtered}

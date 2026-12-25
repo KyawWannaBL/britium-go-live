@@ -1,3 +1,4 @@
+import { uatServerSupabase } from "../src/lib/uatServerSupabase.mjs";
 const GOOGLE_ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes";
 
 function env(...names) {
@@ -46,8 +47,7 @@ function waypoint(p) {
 async function verifySupabaseUser(request) {
   const authorization = String(request.headers.get("authorization") || "");
   if (!/^Bearer\s+\S+/i.test(authorization)) return false;
-  const url = env("SUPABASE_URL", "VITE_SUPABASE_URL").replace(/\/+$/, "");
-  const key = env("SUPABASE_ANON_KEY", "VITE_SUPABASE_ANON_KEY");
+  const { url, key } = uatServerSupabase();
   if (!url || !key) return false;
   try {
     const response = await fetch(`${url}/auth/v1/user`, { headers: { apikey: key, Authorization: authorization } });

@@ -124,3 +124,4 @@ export default function DocumentaryClosingWorkspace({initialMonth}: {initialMont
  </>:!error&&<p className={box}>Select a valid review month.</p>}
  </section>;
 }
+

@@ -5,7 +5,7 @@ export function isRequestSafe(req: Request): boolean {
   
   // Update this to match your production domain. 
   // You might want to check process.env.NODE_ENV === 'development' to allow localhost during dev.
-  const allowedHost = 'www.britiumexpress.com'; 
+  const allowedHost = 'uat.britiumexpress.com'; 
 
   // 1. Modern Browsers: Fetch Metadata validation
   if (secFetchSite) {

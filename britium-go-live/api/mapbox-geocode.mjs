@@ -1,3 +1,4 @@
+import { uatServerSupabase } from "../src/lib/uatServerSupabase.mjs";
 import { budgetRpc } from '../server/mapbox-budget.mjs';
 const MAPBOX_FORWARD = "https://api.mapbox.com/search/geocode/v6/forward";
 
@@ -16,8 +17,7 @@ function json(body, status = 200, headers = {}) {
 async function verifySupabaseUser(request) {
   const authorization = String(request.headers.get("authorization") || "");
   if (!/^Bearer\s+\S+/i.test(authorization)) return false;
-  const url = env("SUPABASE_URL", "VITE_SUPABASE_URL").replace(/\/+$/, "");
-  const key = env("SUPABASE_ANON_KEY", "VITE_SUPABASE_ANON_KEY");
+  const { url, key } = uatServerSupabase();
   if (!url || !key) return false;
   try {
     const response = await fetch(`${url}/auth/v1/user`, { headers: { apikey: key, Authorization: authorization } });

@@ -218,13 +218,7 @@ function waybillTownshipOnly(row: PrintRow): string {
 
 function recipientLocation(row: PrintRow, type: DocType) {
   const d = normalized(row, type);
-  const address = String(d.recipientAddress || "").trim();
-  const township = String(d.township || "").trim();
-  if (!township) return address;
-  if (!address) return township;
-  const addressKey = normalizedLocationKey(address);
-  const townshipKey = normalizedLocationKey(township);
-  return townshipKey && addressKey.includes(townshipKey) ? address : `${address}, ${township}`;
+  return d.recipientAddress.trim() || d.township.trim();
 }
 
 function normalized(row: PrintRow, type: DocType) {
@@ -243,7 +237,10 @@ function normalized(row: PrintRow, type: DocType) {
     merchantPhone: text(row, "merchant_phone", "merchantPhone", "sender_phone", "customer_phone"),
     merchantAddress: text(row, "merchant_address", "sender_address", "pickup_address"),
     recipient: text(row, "recipient_name", "receiver_name", "recipientName") || "Recipient",
-    recipientPhone: text(row, "recipient_phone", "receiver_phone", "contact_no_1", "phone"),
+    recipientPhone: [...new Set([
+      text(row, "recipient_phone", "receiver_phone", "contact_no_1", "phone"),
+      text(row, "recipient_phone_2", "contact_no_2"),
+    ].filter(Boolean))].join(" / "),
     recipientAddress: text(row, "recipient_address", "receiver_address", "delivery_address", "address"),
     township: waybillTownshipOnly(row),
     remarks: text(row, "remarks", "remark", "notes", "special_instructions"),
@@ -279,6 +276,7 @@ function render4x3(row: PrintRow, type: DocType) {
         <p class="recipient"><b>Recipient:</b> <strong>${esc(d.recipient)}</strong></p>
         <p class="phone">${esc(d.recipientPhone)}</p>
         <p class="address">${esc(recipientLocation(row, type))}</p>
+        ${d.remarks ? `<p class="address-remarks">Remarks: ${esc(d.remarks)}</p>` : ""}
       </section>
       <section class="w43-money">
         <div class="money-row"><span>Item Price:</span><b>${money(d.itemPrice)}</b></div>
@@ -302,7 +300,11 @@ function render4x2(row: PrintRow, type: DocType) {
       </header>
       <div class="w42-body">
         <div class="vertical-label">Recipient :</div>
-        <section class="w42-person"><strong>${esc(d.recipient)}</strong><b>${esc(d.recipientPhone)}</b><p>${esc(recipientLocation(row, type))}</p></section>
+        <section class="w42-person">
+          <strong>${esc(d.recipient)}</strong><b>${esc(d.recipientPhone)}</b>
+          <p>${esc(recipientLocation(row, type))}</p>
+          ${d.remarks ? `<p class="address-remarks">Remarks: ${esc(d.remarks)}</p>` : ""}
+        </section>
         <section class="w42-money">
           <div class="money-row"><span>Item Price :</span><b>${money(d.itemPrice)}</b></div>
           <div class="money-row"><span>Deli Fee :</span><b>${money(d.deliveryFee)}</b></div>
@@ -424,11 +426,11 @@ function sharedLabelCss() {
     .cod-box { border: .35mm solid #222; border-radius: 2mm; background: #d8d8d8; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 
     .be-4x3 { display: flex; flex-direction: column; padding: 2.2mm; font-size: 10pt; }
-    .w43-head { height: 20%; display: grid; grid-template-columns: minmax(0,1fr) 34mm 14mm; gap: 2mm; align-items: center; border-bottom: .3mm solid #111; padding-bottom: 1.5mm; }
-    .w43-brand { display: flex; align-items: center; gap: 2.5mm; min-width: 0; }
-    .w43-brand .be-logo { width: 10mm; height: 10mm; font-size: 16pt; }
-    .w43-brand strong { display: block; font-size: 13pt; line-height: 1; white-space: nowrap; }
-    .w43-brand small { display: block; margin-top: 1mm; font-size: 8.5pt; }
+    .w43-head { height: 20%; display: grid; grid-template-columns: minmax(0,1fr) 52mm 14mm; gap: 1.5mm; align-items: center; border-bottom: .3mm solid #111; padding-bottom: 1.5mm; }
+    .w43-brand { display: block; min-width: 0; }
+    .w43-brand .be-logo { display: none; }
+    .w43-brand strong { display: block; font-size: 10pt; line-height: 1.05; }
+    .w43-brand small { display: block; margin-top: .5mm; font-size: 6.7pt; overflow-wrap: anywhere; }
     .w43-code { text-align: center; min-width: 0; }
     .w43-code .barcode { height: 8mm; }
     .w43-code b { display: block; margin-top: .5mm; font-size: 8.5pt; white-space: nowrap; }
@@ -528,6 +530,7 @@ function sharedLabelCss() {
     .full-finance .cod-box strong { align-self: flex-end; font-size: 24pt; }
     .full-remarks { flex: 1; padding-top: 4mm; }
     .full-remarks span { margin-left: 3mm; }
+    .address-remarks, .full-remarks span { white-space: pre-line; overflow-wrap: anywhere; }
   
     /* BRITIUM_WAYBILL_4X6_LAYOUT_V6: exact 4in x 6in thermal layout */
     .be-4x6 {

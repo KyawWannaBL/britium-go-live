@@ -1,3 +1,4 @@
+import { uatServerSupabase } from "../src/lib/uatServerSupabase.mjs";
 const MAX_STOPS = 500;
 const FLOOR = 50;
 const ROUTE_CEILING = 75;
@@ -20,8 +21,7 @@ function point(value) {
 async function verifySupabaseUser(request) {
   const authorization = String(request.headers.get("authorization") || "");
   if (!/^Bearer\s+\S+/i.test(authorization)) return false;
-  const url = env("SUPABASE_URL", "VITE_SUPABASE_URL").replace(/\/+$/, "");
-  const key = env("SUPABASE_ANON_KEY", "VITE_SUPABASE_ANON_KEY");
+  const { url, key } = uatServerSupabase();
   if (!url || !key) return false;
   try {
     const response = await fetch(`${url}/auth/v1/user`, { headers: { apikey: key, Authorization: authorization } });

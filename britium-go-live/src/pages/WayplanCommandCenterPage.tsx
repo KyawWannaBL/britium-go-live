@@ -152,7 +152,7 @@ export default function WayplanCommandCenterPage() {
   const WAYPLAN_MULTI_VAN_ENTRY_V50 = true;
 
   const selectedRows = useMemo(
-    () => readyRows.filter((row) => selected[text(row.delivery_way_id || row.waybill_no)]),
+    () => readyRows.filter((row) => row.wayplan_eligible !== false && selected[text(row.delivery_way_id || row.waybill_no)]),
     [readyRows, selected]
   );
   const selectedRegionOption = useMemo(
@@ -171,25 +171,29 @@ export default function WayplanCommandCenterPage() {
     [readyRows, townshipFilters, merchantFilters, providerFilters, statusFilters, queueSearch]
   );
   const filteredRouteReadyRows = useMemo(
-    () => filteredReadyRows.filter((row) => row.route_ready !== false),
+    () => filteredReadyRows.filter((row) => row.route_ready === true),
+    [filteredReadyRows]
+  );
+  const filteredEligibleRows = useMemo(
+    () => filteredReadyRows.filter((row) => row.wayplan_eligible !== false),
     [filteredReadyRows]
   );
   const filteredSelectedRows = useMemo(
-    () => filteredReadyRows.filter((row) => selected[text(row.delivery_way_id || row.waybill_no)]),
-    [filteredReadyRows, selected]
+    () => filteredEligibleRows.filter((row) => selected[text(row.delivery_way_id || row.waybill_no)]),
+    [filteredEligibleRows, selected]
   );
   const locationPendingCount = useMemo(
-    () => readyRows.filter((row) => row.route_ready === false).length,
+    () => readyRows.filter((row) => row.route_block_reason === "LOCATION_PENDING").length,
     [readyRows]
   );
-  const routeReadyCount = readyRows.length - locationPendingCount;
+  const routeReadyCount = readyRows.filter((row) => row.route_ready === true).length;
   const plannerRows = selectedRows;
   const revisionPlannerRows = revisionRows;
   const groupedReadyRows = useMemo(
     () => groupWayplanQueueRows(filteredReadyRows, groupBy),
     [filteredReadyRows, groupBy]
   );
-  const allVisibleSelected = filteredReadyRows.length > 0 && filteredSelectedRows.length === filteredReadyRows.length;
+  const allVisibleSelected = filteredEligibleRows.length > 0 && filteredSelectedRows.length === filteredEligibleRows.length;
   const canEditCreatedWayplan = activeWayplan?.wayplan_status === "CREATED";
   const removeCount = Object.values(revisionRemoveSelected).filter(Boolean).length;
 
@@ -247,7 +251,7 @@ export default function WayplanCommandCenterPage() {
       });
 
       const queueRows = Array.isArray(q) ? q : [];
-      const queueIds = queueRows.map((row:any)=>text(row.delivery_way_id)).filter(Boolean);
+      const queueIds = queueRows.filter((row: Row) => row.wayplan_eligible !== false).map((row: Row) => text(row.delivery_way_id)).filter(Boolean);
       if(queueIds.length){
         const acknowledgement=await (supabase as any).rpc("be_warehouse_ack_wayplan_handoff_v150",{p_delivery_way_ids:queueIds});
         if(acknowledgement.error) console.warn("Warehouse handoff acknowledgement unavailable",acknowledgement.error);
@@ -256,18 +260,33 @@ export default function WayplanCommandCenterPage() {
       let handoffSelection:Record<string,boolean>={};
       try {
         const requested=JSON.parse(window.sessionStorage.getItem("be_wayplan_handoff_ids_v150") || "[]");
-        const requestedSet=new Set((Array.isArray(requested)?requested:[]).map((id:any)=>text(id).toUpperCase()));
+        const requestedSet=new Set<string>((Array.isArray(requested)?requested:[]).map((id:any)=>text(id).toUpperCase()).filter(Boolean));
+        const matched=new Set<string>();
         queueRows.forEach((row:any)=>{
           const id=text(row.delivery_way_id);
-          if(id && requestedSet.has(id.toUpperCase())) handoffSelection[id]=true;
+          if (id && row.wayplan_eligible !== false && requestedSet.has(id.toUpperCase())){
+            handoffSelection[id]=true;
+            matched.add(id.toUpperCase());
+          }
         });
+        const unmatched=Array.from(requestedSet).filter(id=>!matched.has(id));
         const notice=window.sessionStorage.getItem("be_wayplan_handoff_notice_v150") || "";
-        if(Object.keys(handoffSelection).length){
-          setMessage(notice || `${Object.keys(handoffSelection).length} Warehouse handoff way(s) are preselected for Wayplan creation.`);
-          setFiltersExpanded(false);
+        if(requestedSet.size){
+          setMessage(
+            (notice || Object.keys(handoffSelection).length+" Warehouse handoff way(s) were found in the selected queue.")+
+            (unmatched.length ? " "+unmatched.length+" staged way(s) are not in "+selectedRegion+
+              " Wayplan queue. Select the correct branch/region. Outside-core third-party parcels require a supported provider-transfer Wayplan; no dispatch has been recorded." : "")
+          );
+          if(matched.size)setFiltersExpanded(false);
         }
-        window.sessionStorage.removeItem("be_wayplan_handoff_ids_v150");
-        window.sessionStorage.removeItem("be_wayplan_handoff_notice_v150");
+        // Keep region-mismatched IDs for the next region switch rather than silently
+        // losing the Warehouse handoff. Successful selections are removed.
+        if(unmatched.length){
+          window.sessionStorage.setItem("be_wayplan_handoff_ids_v150",JSON.stringify(unmatched));
+        }else{
+          window.sessionStorage.removeItem("be_wayplan_handoff_ids_v150");
+          window.sessionStorage.removeItem("be_wayplan_handoff_notice_v150");
+        }
       } catch {}
 
       setRegions(Array.isArray(regionRows) ? regionRows : []);
@@ -336,7 +355,7 @@ export default function WayplanCommandCenterPage() {
 
   function toggleAllVisible() {
     const selecting = !allVisibleSelected;
-    setSelected((prev) => toggleVisibleWayplanSelection(prev, filteredReadyRows));
+    setSelected((prev) => toggleVisibleWayplanSelection(prev, filteredEligibleRows));
     if (selecting) setFiltersExpanded(false);
   }
 
@@ -511,7 +530,39 @@ export default function WayplanCommandCenterPage() {
         p_helper_code: null,
       });
       if (checkError) throw checkError;
-      setDispatchPreflight({ wayplanId, ...data });
+      // Existing integrity results do not include late customer reschedules.
+      // Verify the actual manifest stops against the authoritative predicate.
+      const plan = wayplans.find((row) => row.wayplan_id === wayplanId);
+      const rawStops = Array.isArray(plan?.stops) ? plan.stops : [];
+      const ids = Array.from(new Set(rawStops.map((stop: any) => text(stop.delivery_way_id)).filter(Boolean))) as string[];
+      const held: string[] = [];
+      const unchecked: string[] = [];
+      let cursor = 0;
+      await Promise.all(Array.from({ length: Math.min(8, ids.length) }, async () => {
+        while (cursor < ids.length) {
+          const id = ids[cursor++];
+          try {
+            const response = await supabase.rpc("be_delivery_schedule_allows_wayplan_v71", { p_delivery_way_id: id });
+            if (response.error || typeof response.data !== "boolean") unchecked.push(id);
+            else if (!response.data) held.push(id);
+          } catch { unchecked.push(id); }
+        }
+      }));
+      if (rawStops.length !== ids.length) unchecked.push("WAYPLAN_MANIFEST_IDS_INCOMPLETE");
+      // The manifest can contain returned/reversed stops that are not caught
+      // by delivery-date eligibility alone. Do not mark these routes ready.
+      const custodyExceptions = rawStops
+        .filter((stop: any) => ["RETURN_TO_WAREHOUSE", "ON_HOLD", "RTO", "RETURN_SCANNED"].includes(String(stop.stop_status || "").toUpperCase())
+          || ["RETURN_TO_WAREHOUSE", "ON_HOLD", "RTO", "RETURN_SCANNED"].includes(String(stop.dispatch_status || "").toUpperCase()))
+        .map((stop: any) => text(stop.delivery_way_id))
+        .filter(Boolean);
+      const issues = [
+        ...(Array.isArray(data?.issues) ? data.issues : []),
+        ...held.sort().map((id) => "RESCHEDULE_OR_RETURN_HOLD: " + id),
+        ...custodyExceptions.map((id) => "WAREHOUSE_CUSTODY_EXCEPTION: " + id),
+        ...unchecked.sort().map((id) => "DISPATCH_ELIGIBILITY_NOT_VERIFIED: " + id),
+      ];
+      setDispatchPreflight({ wayplanId, ...data, ok: Boolean(data?.ok) && issues.length === 0, issues, heldWayIds: held, custodyExceptionIds: custodyExceptions, uncheckedWayIds: unchecked });
     } catch (err: any) {
       setDispatchPreflight({ wayplanId, ok: false, issues: [err?.message || "Readiness check unavailable"] });
     } finally {
@@ -671,8 +722,8 @@ export default function WayplanCommandCenterPage() {
                   {filteredReadyRows.length} filtered / {readyRows.length} warehouse-ready · {routeReadyCount} route-ready · {locationPendingCount} location pending · {selectedRows.length} selected
                 </p>
               </div>
-              <button data-wayplan-select-all-filtered-v52="true" onClick={toggleAllVisible} disabled={!filteredReadyRows.length} style={btn("gold")}>
-                <CheckCircle2 size={15} /> {allVisibleSelected ? "Clear Filtered (" + filteredReadyRows.length + ")" : "Select All Filtered (" + filteredReadyRows.length + ")"}
+              <button data-wayplan-select-all-filtered-v52="true" onClick={toggleAllVisible} disabled={!filteredEligibleRows.length} style={btn("gold")}>
+                <CheckCircle2 size={15} /> {allVisibleSelected ? "Clear Filtered (" + filteredEligibleRows.length + ")" : "Select All Filtered (" + filteredEligibleRows.length + ")"}
               </button>
             </div>
 
@@ -680,7 +731,7 @@ export default function WayplanCommandCenterPage() {
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                 <div style={{ display: "flex", gap: 8, alignItems: "center", color: C.gold, fontSize: 12, fontWeight: 900 }}><SlidersHorizontal size={15} /> FILTER & GROUP WAYS</div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <span style={{ alignSelf: "center", color: C.sub, fontSize: 11 }}>{filteredReadyRows.length} filtered · {filteredRouteReadyRows.length} route-ready · {filteredReadyRows.length-filteredRouteReadyRows.length} location pending · {filteredSelectedRows.length} selected</span>
+                  <span style={{ alignSelf: "center", color: C.sub, fontSize: 11 }}>{filteredReadyRows.length} filtered · {filteredRouteReadyRows.length} route-ready · {filteredReadyRows.filter((row) => row.route_block_reason === "LOCATION_PENDING").length} location pending · {filteredReadyRows.length - filteredEligibleRows.length} on hold · {filteredSelectedRows.length} selected</span>
                   <button type="button" onClick={() => setFiltersExpanded((value) => !value)} style={btn("plain")}>{filtersExpanded ? "Hide Filters" : "Show Filters"}</button>
                 </div>
               </div>
@@ -696,7 +747,7 @@ export default function WayplanCommandCenterPage() {
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
                   <div style={{ color: C.sub, fontSize: 11, alignSelf: "center" }}>Choose the filters, then use Select All Filtered. The filter panel collapses automatically so it does not cover the operation table.</div>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <button onClick={toggleAllVisible} disabled={!filteredReadyRows.length} style={btn("gold")}><CheckCircle2 size={14} /> {allVisibleSelected ? "Clear Filtered (" + filteredReadyRows.length + ")" : "Select All Filtered (" + filteredReadyRows.length + ")"}</button>
+                    <button onClick={toggleAllVisible} disabled={!filteredEligibleRows.length} style={btn("gold")}><CheckCircle2 size={14} /> {allVisibleSelected ? "Clear Filtered (" + filteredEligibleRows.length + ")" : "Select All Filtered (" + filteredEligibleRows.length + ")"}</button>
                     <button onClick={resetQueueFilters} style={btn("plain")}><RotateCcw size={14} /> Reset Filters</button>
                   </div>
                 </div>
@@ -717,8 +768,12 @@ export default function WayplanCommandCenterPage() {
                       {groupBy !== "NONE" && <tr><td colSpan={7} style={{ padding: "9px 12px", background: "rgba(78,168,222,0.12)", color: C.blue, fontWeight: 900, borderTop: `1px solid ${C.border}` }}>{group.label} <span style={{ color: C.sub, fontWeight: 600 }}>· {group.rows.length} ways</span></td></tr>}
                       {group.rows.map((row) => {
                         const id = text(row.delivery_way_id || row.waybill_no);
-                        const routeReady = row.route_ready !== false;
-                        return <tr key={id} style={{ borderTop: `1px solid ${C.border}` }}><td style={{ padding: 10 }}><input type="checkbox" checked={Boolean(selected[id])} onChange={() => toggleOne(row)} title={routeReady ? "Road-route ready" : "Location pending — Wayplan assignment allowed; road optimization deferred"} /></td><td style={{ padding: 10 }}><div style={{ color: C.gold, fontWeight: 900 }}>{text(row.waybill_no, id)}</div><div style={{ color: C.sub, fontSize: 11 }}>{text(row.dispatch_status)} / {text(row.warehouse_status)}</div>{!routeReady && <div style={{ color: C.red, fontSize: 10, marginTop: 3 }}>LOCATION PENDING — selectable for Wayplan; road optimization deferred until pin is available</div>}</td><td style={{ padding: 10 }}><div style={{ fontWeight: 800 }}>{text(row.recipient_name || row.merchant_name, "Customer")}</div><div style={{ color: C.sub, fontSize: 11, maxWidth: 520, whiteSpace: "normal" }}>{text(row.address, "No address")}</div><div style={{ color: C.blue, fontSize: 10, marginTop: 3 }}>{text(row.merchant_name, "Unknown Merchant")}</div></td><td style={{ padding: 10 }}>{text(row.township, "-")}</td><td style={{ padding: 10 }}><div style={{ fontWeight: 800 }}>{text(row.service_provider_code, "-")}</div><div style={{ color: C.sub, fontSize: 11 }}>{text(row.delivery_route_mode, "DOORSTEP_MAP")}</div></td><td style={{ padding: 10, textAlign: "right", color: C.green, fontWeight: 900 }}>{money(row.cod_amount)}</td><td style={{ padding: 10, textAlign: "right", color: C.gold, fontWeight: 900 }}>{Number(row.parcel_weight_kg || 0).toLocaleString()} kg</td></tr>;
+                        const held = row.wayplan_eligible === false;
+                        const locationPending = row.route_block_reason === "LOCATION_PENDING";
+                        const selectionHint = held ? "Check the scheduled date and physical Return Scan in Warehouse." :
+                          locationPending ? "Wayplan assignment is available. Road optimization needs a verified pin." :
+                          row.route_ready ? "Road-route ready" : "Road pin is optional for this route";
+                        return <tr key={id} style={{ borderTop: `1px solid ${C.border}` }}><td style={{ padding: 10 }}><input type="checkbox" checked={!held && Boolean(selected[id])} disabled={held} onChange={() => toggleOne(row)} title={selectionHint} aria-label={selectionHint} /></td><td style={{ padding: 10 }}><div style={{ color: C.gold, fontWeight: 900 }}>{text(row.waybill_no, id)}</div><div style={{ color: C.sub, fontSize: 11 }}>{text(row.dispatch_status)} / {text(row.warehouse_status)}</div>{held && <div style={{ color: C.gold, fontSize: 10, marginTop: 3 }}>WAREHOUSE HOLD · {selectionHint}</div>}{locationPending && <div style={{ color: C.red, fontSize: 10, marginTop: 3 }}>LOCATION PENDING · Road optimization needs a verified pin</div>}</td><td style={{ padding: 10 }}><div style={{ fontWeight: 800 }}>{text(row.recipient_name || row.merchant_name, "Customer")}</div><div style={{ color: C.sub, fontSize: 11, maxWidth: 520, whiteSpace: "normal" }}>{text(row.address, "No address")}</div><div style={{ color: C.blue, fontSize: 10, marginTop: 3 }}>{text(row.merchant_name, "Unknown Merchant")}</div></td><td style={{ padding: 10 }}>{text(row.township, "-")}</td><td style={{ padding: 10 }}><div style={{ fontWeight: 800 }}>{text(row.service_provider_code, "-")}</div><div style={{ color: C.sub, fontSize: 11 }}>{text(row.delivery_route_mode, "DOORSTEP_MAP")}</div></td><td style={{ padding: 10, textAlign: "right", color: C.green, fontWeight: 900 }}>{money(row.cod_amount)}</td><td style={{ padding: 10, textAlign: "right", color: C.gold, fontWeight: 900 }}>{Number(row.parcel_weight_kg || 0).toLocaleString()} kg</td></tr>;
                       })}
                     </React.Fragment>
                   )) : <tr><td colSpan={7} style={{ padding: 32, textAlign: "center", color: C.sub }}>{readyRows.length ? "No ways match the current filters. Reset or change the filters to continue." : selectedRegionOption?.is_active ? "No parcels are ready for this regional wayplan. In Warehouse, mark received parcels ready for Wayplan, then click Open queue again." : "This regional Wayplan queue is disabled."}</td></tr>}
@@ -743,6 +798,16 @@ export default function WayplanCommandCenterPage() {
                     {dispatchPreflight?.wayplanId === activeWayplan.wayplan_id && <div role="status" style={{ border: `1px solid ${dispatchPreflight.ok ? C.green : C.gold}`, borderRadius: 8, padding: 10, fontSize: 12 }}>
                       <strong>{dispatchPreflight.ok ? "Checks passed. Publish after Supervisor and Warehouse release." : "Publication blocked. Fix these items:"}</strong>
                       <div>Membership: {dispatchPreflight.membership_ready_rows ?? "-"}/{dispatchPreflight.total_stops ?? "-"} · Scanned: {dispatchPreflight.dispatch_scanned_stops ?? "-"}/{dispatchPreflight.total_stops ?? "-"}</div>
+                      {Array.isArray(dispatchPreflight.custodyExceptionIds) && dispatchPreflight.custodyExceptionIds.length > 0 && <div data-dispatch-custody-exceptions="true" style={{ padding: 8, border: `1px solid ${C.red}`, borderRadius: 8, marginTop: 6 }}>
+                        <strong>Warehouse return / custody exceptions</strong>
+                        <div>{dispatchPreflight.custodyExceptionIds.join(", ")}</div>
+                        <div style={{ color: C.sub }}>Investigate the original parcel return and scan history; do not re-scan or republish the original wayplan.</div>
+                      </div>}
+                      {Array.isArray(dispatchPreflight.heldWayIds) && dispatchPreflight.heldWayIds.length > 0 && <div data-dispatch-reschedule-holds="true" style={{ padding: 8, border: `1px solid ${C.gold}`, borderRadius: 8, marginTop: 6 }}>
+                        <strong>Held parcels requiring Warehouse / Operations review</strong>
+                        <div>{dispatchPreflight.heldWayIds.join(", ")}</div>
+                        <div style={{ color: C.sub }}>Do not publish or re-scan these parcels until actual return custody and reschedule rules are satisfied.</div>
+                      </div>}
                       {Array.isArray(dispatchPreflight.issues) && dispatchPreflight.issues.map((issue: string) => <div key={issue} style={{ color: C.gold }}>{issue}</div>)}
                       {!dispatchPreflight.ok && <div style={{ color: C.sub }}>If any parcel has already been returned, keep its return record. Ask Operations to reconcile or replace the wayplan; never recreate a dispatch scan to bypass a return.</div>}
                     </div>}

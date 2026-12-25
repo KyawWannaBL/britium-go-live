@@ -16,10 +16,21 @@ function assertOk<T extends { ok?: boolean; error?: string; message?: string }>(
   return data;
 }
 
-export async function loadCustomerServiceParcels(search?: string): Promise<CustomerServiceParcelQueue> {
-  const { data, error } = await supabase.rpc('be_cs_parcel_support_queue', {
-    p_limit: 300,
+export const csWaybillPageSize = 100;
+
+export async function loadCustomerServiceParcels(
+  search?: string,
+  options: { way?: string; from?: string; to?: string; town?: string; status?: string; offset?: number } = {},
+): Promise<CustomerServiceParcelQueue> {
+  const { data, error } = await supabase.rpc('be_cs_waybill_queue_v1', {
+    p_limit: csWaybillPageSize,
     p_search: search?.trim() || null,
+    p_way: options.way || null,
+    p_from: options.from || null,
+    p_to: options.to || null,
+    p_township: options.town || null,
+    p_status: options.status || null,
+    p_offset: options.offset ?? 0,
   });
   if (error) throw error;
   const out = assertOk(data as CustomerServiceParcelQueue | null, 'Could not load Customer Service parcel queue.');
@@ -32,6 +43,8 @@ export async function loadCustomerServiceParcels(search?: string): Promise<Custo
       urgent: Number(out.summary?.urgent || 0),
     },
     rows: Array.isArray(out.rows) ? out.rows : [],
+    townships: out.townships ?? [],
+    statuses: out.statuses ?? [],
   };
 }
 

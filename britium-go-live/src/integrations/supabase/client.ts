@@ -24,10 +24,11 @@ if (directSupabaseUrl !== UAT_PROJECT_URL || !validBrowserKey()) {
   throw new Error("UAT backend configuration is invalid. Configure the dedicated UAT URL and its publishable or anonymous key.");
 }
 
+const standaloneMerchant = typeof document !== "undefined" && document.documentElement.hasAttribute("data-britium-merchant-app");
 export const supabase = createClient(directSupabaseUrl, supabaseAnonKey, {
   global: { headers: { "x-britium-data-epoch": "2026-11-01" } },
   auth: {
-    storageKey: `sb-${UAT_PROJECT_REF}-auth-token`,
+    storageKey: `sb-${UAT_PROJECT_REF}-auth-token${standaloneMerchant ? "-merchant-app" : ""}`,
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: true,

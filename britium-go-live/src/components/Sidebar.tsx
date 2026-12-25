@@ -86,6 +86,7 @@ const NAV_GROUPS: NavGroup[] = [
     links: [
       { name: "CS Command", path: "/cs-command", icon: HeadphonesIcon },
       { name: "CS Portal", path: "/cs-portal", icon: HeadphonesIcon },
+      { name: "Provider Custody", path: "/provider-custody", icon: Truck },
       { name: "3rd Party Confirmations", path: "/cs-third-party", icon: Truck },
       { name: "Exceptions", path: "/exceptions", icon: AlertTriangle },
     ],
@@ -106,6 +107,8 @@ const NAV_GROUPS: NavGroup[] = [
       { name: "Warehouse Ops", path: "/warehouse-operations", icon: PackageSearch },
       { name: "HQ Branch Shuttle Receipts", path: "/branch-hq-intake", icon: PackageSearch },
       { name: "Pending Parcels", path: "/warehouse-pending", icon: AlertTriangle },
+      { name: "Parcel Control Center", path: "/parcel-control", icon: PackageSearch },
+      { name: "Parcel Follow-Up & Alerts", path: "/parcel-follow-up", icon: AlertTriangle },
       { name: "Dispatch Command (View)", path: "/warehouse-dispatch-command", icon: Truck },
       { name: "Wayplan View", path: "/wayplan-view", icon: MapIcon },
       { name: "RTO Report", path: "/rto-report", icon: FileSpreadsheet },
@@ -125,6 +128,7 @@ const NAV_GROUPS: NavGroup[] = [
       { name: "Supervisor", path: "/supervisor", icon: ShieldCheck },
       { name: "Supervisor Pickup", path: "/supervisor-pickup", icon: UserCheck },
       { name: "Supervisor Wayplan", path: "/supervisor-wayplan", icon: CheckSquare },
+      { name: "Bird’s Eye Reporting Hub", path: "/parcel-lifecycle-report", icon: FileSpreadsheet },
       { name: "Exec Ops", path: "/exec-ops", icon: Command },
     ],
   },
@@ -132,6 +136,7 @@ const NAV_GROUPS: NavGroup[] = [
     title: "Finance & Accounts",
     links: [
       { name: "Finance Portal", path: "/finance", icon: DollarSign },
+      { name: "Third-party Settlement", path: "/finance/third-party-settlement", icon: Truck },
       { name: "Merchant Settlement", path: "/finance/merchant-settlement", icon: Wallet },
       { name: "Accounting ERP", path: "/finance/accounting", icon: Calculator },
       { name: "Accounting Masters", path: "/finance/accounting-master", icon: Database },

@@ -1,0 +1,73 @@
+name: Finance Daily Cashier Reconciliation Safety
+on:
+  pull_request:
+    paths:
+      - 'sql/finance_daily_cashier_reconciliation_v1_20261123.sql'
+      - 'britium-go-live/src/components/finance/DailyCashierSettlementPanel.tsx'
+      - 'britium-go-live/src/pages/FinancePortalPage.tsx'
+      - 'britium-go-live/src/App.tsx'
+      - 'britium-go-live/src/components/finance/FinanceAssignmentReports.tsx'
+      - 'britium-go-live/src/components/finance/FinanceDailyTasks.tsx'
+      - 'britium-go-live/src/components/finance/financeAssignment*.ts'
+      - 'britium-go-live/scripts/test-finance-assignment-reports.mjs'
+      - 'britium-go-live/scripts/test-finance-daily-assignment-controls.mjs'
+      - 'supabase/migrations/*finance_assignment_evidence_workspace_v1.sql'
+      - 'supabase/migrations/*finance_daily_assignment_controls_v1.sql'
+      - 'supabase/migrations/*finance_daily_business_day_0001_v2.sql'
+      - 'britium-go-live/scripts/test-finance-daily-business-day-0001.mjs'
+      - 'britium-go-live/src/components/finance/FinancialClosingProfitability.tsx'
+      - 'britium-go-live/src/components/finance/FinancialCloseEvidencePanel.tsx'
+      - 'britium-go-live/src/components/finance/DocumentaryClosingWorkspace.tsx'
+      - 'britium-go-live/src/components/finance/MonthlyVerificationTasks.tsx'
+      - 'britium-go-live/scripts/test-monthly-verification-tasks.mjs'
+      - 'britium-go-live/scripts/test-documentary-closing-workspace.mjs'
+      - 'supabase/migrations/*financial_close_document*.sql'
+      - 'britium-go-live/src/pages/AccountingPortalPage.tsx'
+      - 'britium-go-live/src/pages/MerchantSettlementPage.tsx'
+      - 'britium-go-live/scripts/test-financial-close-evidence-v1.mjs'
+      - 'sql/financial_close_document_verification_v1_20261224.sql'
+      - 'britium-go-live/scripts/test-financial-closing-profitability.mjs'
+      - 'britium-go-live/src/components/finance/PeriodReconciliationReport.tsx'
+      - 'britium-go-live/scripts/test-period-reconciliation-report.mjs'
+      - 'britium-go-live/src/pages/RiderSettlementPage.tsx'
+      - 'britium-go-live/src/pages/RiderFieldPortalApp.tsx'
+      - 'britium-go-live/scripts/test-finance-daily-cashier-reconciliation.mjs'
+      - '.github/workflows/finance-cashier-reconciliation-safety.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cashier-reconciliation-safety:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install locked portal dependencies
+        working-directory: britium-go-live
+        run: npm ci
+      - name: Verify finance vs cashier separation, source joins, field scope and export actions
+        run: node britium-go-live/scripts/test-finance-daily-cashier-reconciliation.mjs
+      - name: Verify financial close reference-only controls
+        run: node britium-go-live/scripts/test-financial-closing-profitability.mjs
+
+      - name: Verify period reconciliation filter and Excel workbook
+        run: node britium-go-live/scripts/test-period-reconciliation-report.mjs
+
+      - name: Verify private financial close documents and Myanmar verification
+        run: node britium-go-live/scripts/test-financial-close-evidence-v1.mjs
+
+      - name: Verify closing cases, independent approval, reusable evidence and statement downloads
+        run: node britium-go-live/scripts/test-documentary-closing-workspace.mjs
+
+      - name: Verify official Finance assignment worksheets and protected source records
+        run: node britium-go-live/scripts/test-finance-assignment-reports.mjs
+      - name: Verify Finance opening checklist, optional holidays, notices and lock routes
+        run: node britium-go-live/scripts/test-finance-daily-assignment-controls.mjs
+
+      - name: Verify Finance 00:01 Myanmar cutoff, exact settlement timestamp range, and holiday controls
+        run: node britium-go-live/scripts/test-finance-daily-business-day-0001.mjs
+
+      - name: Verify 30-month task register, independent verification and no ledger mutations
+        run: node britium-go-live/scripts/test-monthly-verification-tasks.mjs

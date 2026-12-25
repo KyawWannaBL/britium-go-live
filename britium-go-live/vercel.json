@@ -54,6 +54,10 @@
       "destination": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/:z/:y/:x"
     },
     {
+      "source": "/merchant",
+      "destination": "/merchant.html"
+    },
+    {
       "source": "/login",
       "destination": "/index.html"
     },
@@ -76,9 +80,43 @@
     {
       "source": "/rider-dashboard",
       "destination": "/index.html"
+    },
+    {
+      "source": "/parcel-control",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/parcel-follow-up",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/admin-hr",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
     }
   ],
   "headers": [
+    {
+      "source": "/merchant",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/merchant.html",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store, max-age=0, must-revalidate"
+        }
+      ]
+    },
     {
       "source": "/",
       "headers": [

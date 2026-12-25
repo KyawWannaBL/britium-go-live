@@ -1,0 +1,7 @@
+# Finance daily checklist training mode — production release
+
+The Managing Director approved the temporary non-blocking production checklist setting and manual Super Admin activation. Enforcement is not scheduled or activated by this release. The seven tasks, evidence review, holiday handling, independent verification, existing payment approvals and authentication/authorization remain unchanged. Production must use genuine evidence; simulated practice records belong only in UAT.
+
+Migration equivalence: production `20261224010548_finance_daily_training_activation_v4.sql` and UAT `20261224001206_finance_daily_training_activation_v4.sql` contain the same SQL and were applied independently to their isolated databases. Do not replay either equivalent migration when integrating branches; reconcile the environment-specific migration history before a cross-branch release. The root and application-directory copies of each migration are mirrors.
+
+Production verification before frontend release: gate disabled; effective date null; zero blocking dates and activation audit entries; seven checklist tasks; 30 unchanged finance daily guard triggers. Read-only role-context checks confirmed Super Admin activation permission and Finance staff non-blocking status without activation permission. No financial or parcel record was changed by migration. Activation requires a prospective mandatory workday and management acknowledgement.

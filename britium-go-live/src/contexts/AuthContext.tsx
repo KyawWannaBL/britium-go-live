@@ -77,7 +77,7 @@ async function loadProfile(user: User | null): Promise<UserProfile | null> {
   return access;
 }
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
+export function AuthProvider({ children, signOutScope = "global" }: { children: React.ReactNode; signOutScope?: "global" | "local" }) {
   const [loading, setLoading] = useState(true);
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -115,7 +115,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const rejectSession = async (error: unknown) => {
     console.warn('Session rejected by RLS login contract:', getErrorMessage(error));
     clearSession();
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: signOutScope });
   };
 
   const verifyProfile = async (requestId: number, user: User | null) => {
@@ -223,10 +223,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     },
     signOut: async () => {
       clearSession();
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: signOutScope });
     },
     refreshProfile
-  }), [loading, session, profile]);
+  }), [loading, session, profile, signOutScope]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

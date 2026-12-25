@@ -795,7 +795,8 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, updateRow, calcula
           <MoneyBox label="လက်ခံသူ၏ ပို့ဆောင်ခအစိတ်အပိုင်း" value={c.customer_payable_delivery_component ?? c.effective_declared_delivery_charge} highlight />
           <MoneyBox label="အခြေခံပို့ဆောင်ခ" value={c.base_tariff} />
           <MoneyBox label="အလေးချိန်ထပ်ဆောင်းခ" value={c.weight_surcharge} />
-          <MoneyBox label="Britium ရပိုင်ခွင့်" value={c.net_system_delivery_charge} highlight />
+          <MoneyBox label="Britium ရပိုင်ခွင့်" value={c.britium_share_mmk ?? c.net_system_delivery_charge} highlight />
+          {c.partner_share_mmk!=null&&<MoneyBox label="အဝယ်တော် ရပိုင်ခွင့် (60%)" value={c.partner_share_mmk} />}
           <MoneyBox label="ပို့ဆောင်ခကွာခြားချက်" value={c.delivery_difference} />
           <MoneyBox label="ကုန်သည်နောက်ဆုံးရှင်းတမ်း" value={c.merchant_final_settlement_amount} highlight />
         </div>

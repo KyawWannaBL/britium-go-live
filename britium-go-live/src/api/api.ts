@@ -1,8 +1,9 @@
 // src/api.ts
 
-// Replace with your actual Supabase local/remote URL and Anon Key
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "https://dltavabvjwocknkyvwgz.supabase.co";
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRsdGF2YWJ2andvY2tua3l2d2d6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzExMTMxOTQsImV4cCI6MjA4NjY4OTE5NH0.7-9BK6L9dpCYIB-pp1WOeQxCI1DVxnSykoTRXNUHYIo";
+import { googleOAuthConfig } from "@/integrations/supabase/client";
+
+const SUPABASE_URL = googleOAuthConfig.url;
+const SUPABASE_ANON_KEY = googleOAuthConfig.anon;
 
 const API_BASE_URL = `${SUPABASE_URL}/rest/v1/rpc`;
 

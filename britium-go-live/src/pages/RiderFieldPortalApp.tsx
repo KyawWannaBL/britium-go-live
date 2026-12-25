@@ -3,6 +3,7 @@ import GoogleSignInButton from "@/components/GoogleSignInButton";
 // @ts-nocheck
 // BRITIUM_PRIMARY_FIELD_VERIFICATION_GUARD_V10_1
 import PaymentAllocationEditor from '@/components/finance/PaymentAllocationEditor';
+import DailyCashierSettlementPanel from '@/components/finance/DailyCashierSettlementPanel';
 import {validatePaymentAllocations,allocationPayload} from '@/lib/paymentAllocations';
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -1233,6 +1234,10 @@ function LoginPortal({ onSignedIn }: { onSignedIn: (session: RiderSession, paylo
           throw new Error("Google account does not match an active field assignment.");
         }
         if (resolved.must_change_password !== false) throw new Error("Complete your required UAT password change first.");
+        const {data: profile, error: profileError} = await supabase.rpc("be_login_access_profile");
+        if (profileError || !profile?.authorized || profile.auth_user_id !== user.id || profile.must_change_password !== false) {
+          throw new Error("Account access or required password change must be verified first.");
+        }
         clearAllSessions();
         const workerCode = String(resolved.worker_code);
         let payload: any = { identity: resolved, jobs: [], notifications: [], source: "auth:google" };
@@ -3417,6 +3422,7 @@ function FieldPortal() {
               <Card><small>Settlement</small><div style={{ color: C.blue, fontSize: 26, fontWeight: 900 }}>Backend</div></Card>
             </div>
             {renderJobs(codJobs, "No COD jobs", "COD records appear only when assigned pickups include COD/payment amount.", "cod")}
+            <DailyCashierSettlementPanel mode="field" client={supabase}/>
           </div>
         )}
 

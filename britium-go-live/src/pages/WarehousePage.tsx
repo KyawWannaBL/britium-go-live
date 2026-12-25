@@ -1,4 +1,5 @@
 // @ts-nocheck
+import ParcelPhotoGallery, { ParcelPhotoTabs } from "@/components/parcel/ParcelPhotoGallery";
 import React, { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { canonicalDeliveryWayId } from "@/lib/wayId";
 import { supabase } from "@/integrations/supabase/client";
@@ -17,6 +18,8 @@ import {
 
 import WarehouseCameraScanner from "@/components/warehouse/WarehouseCameraScanner";
 import WarehouseReviewedBatch from "@/components/warehouse/WarehouseReviewedBatch";
+import MerchantReturnQueue from "@/components/warehouse/MerchantReturnQueue";
+import WarehouseCustodyMonitor from "@/components/warehouse/WarehouseCustodyMonitor";
 import { WarehouseReportedHistory, reportedDateMatches } from "@/components/warehouse/WarehouseReportedHistory";
 import { warehouseQueueStatus } from "@/lib/warehouseStatus";
 import { normalizeWarehouseScan } from "@/lib/warehouseScan";
@@ -40,6 +43,11 @@ function statusClass(status?: string) {
   return "bg-slate-700/40 text-slate-300 border-slate-600/40";
 }
 
+function returnReason(row: any) {
+  return String(row?.pending_return_reason_code ||
+    (row?.scheduled_return_pending ? "CUSTOMER_REQUESTED_RESCHEDULE" : "")).trim().toUpperCase();
+}
+
 export default function WarehousePage() {
   const { profile } = useAuth();
   const currentRole = normalizeRole(profile?.role);
@@ -47,6 +55,13 @@ export default function WarehousePage() {
   const warehouseCode = isBranchManager ? `${String(profile?.branch_code || "").trim().toUpperCase()}-MAIN` : "YGN-MAIN";
   const isFinanceReadOnly = ["finance","finance-user","accountant"].includes(currentRole);
   const [loading, setLoading] = useState(true);
+  const [viewingPhotos, setViewingPhotos] = useState(false);
+  const [showMerchantReturns,setShowMerchantReturns]=useState(false);
+  const canRecordMerchantReturn = ["superadmin","super-admin","admin","operation-manager","operations-manager",
+    "branch-manager","warehouse","warehouse-staff","warehouse-supervisor","warehouse-lead","sorter","supervisor"].includes(currentRole);
+  const [showCustodyMonitor,setShowCustodyMonitor]=useState(false);
+  const canInspectCrossLedger=["superadmin","super-admin","admin","finance"].includes(currentRole);
+  const [snapshotLoadError, setSnapshotLoadError] = useState(false);
   const batchBusyRef=useRef(false);
   const [batchBusy,setBatchBusy]=useState(false);
   const [snapshot, setSnapshot] = useState<any>({ stats: {}, rows: [], reasons: [] });
@@ -74,6 +89,7 @@ export default function WarehousePage() {
   const [dateBasis,setDateBasis]=useState<"WAYBILL_CREATION"|"WAREHOUSE_ACTIVITY"|"SOURCE_OPERATION">("WAYBILL_CREATION");
   const [closeWayplanCode, setCloseWayplanCode] = useState("");
   const [message, setMessage] = useState("");
+  const [returnScanFeedback, setReturnScanFeedback] = useState<{ text: string; error: boolean } | null>(null);
   const [scanChoices,setScanChoices]=useState<any>(null);
   const [handoffArchive,setHandoffArchive]=useState<any>({rows:[],count:0});
   const [handoffArchiveExpanded,setHandoffArchiveExpanded]=useState(false);
@@ -89,13 +105,13 @@ export default function WarehousePage() {
     const needle = String(rawCode || "").trim().toUpperCase();
     if (!needle) return null;
     return rows.find((r: any) => {
-      if (!r.field_exception_pending) return false;
+      if (!r.field_exception_pending && !r.scheduled_return_pending) return false;
       return [r.canonical_delivery_way_id, r.delivery_way_id, r.display_way_id, r.waybill_no, r.tracking_no]
         .some((id) => String(id || "").trim().toUpperCase() === needle);
     }) || null;
   }, [rows]);
   const scannedFieldReturn = useMemo(() => fieldReturnForScan(scanCode), [fieldReturnForScan, scanCode]);
-  const scannedFieldReason = String(scannedFieldReturn?.pending_return_reason_code || "").trim().toUpperCase();
+  const scannedFieldReason = returnReason(scannedFieldReturn);
 
 
   const loadAll = useCallback(async (quiet=false) => {
@@ -124,9 +140,12 @@ export default function WarehousePage() {
           }))
         : null;
       setSnapshot({ ...(data || {stats:{},rows:[]}), reasons:fieldCatalog || data?.reasons || [] });
+      setSnapshotLoadError(false);
+      setMessage("");
       if(!archiveResult.error) setHandoffArchive(archiveResult.data || {rows:[],count:0});
     } catch (e: any) {
-      setMessage(e.message || "Failed to load warehouse scan data.");
+      setSnapshotLoadError(true);
+      setMessage((e.message || "Failed to load warehouse scan data.") + " — Warehouse counts are unavailable. This does not mean there are zero parcels; check Refresh or contact IT.");
     } finally {
       if(!quiet) setLoading(false);
     }
@@ -247,11 +266,16 @@ export default function WarehousePage() {
       return;
     }
     if(scanBusy.current) return;
+    const reportScanResult = (text: string, error: boolean) => {
+      if (kind === "return") setReturnScanFeedback({ text, error });
+      else setMessage(text);
+    };
+    setReturnScanFeedback(null);
     let tracking:string;
     try {tracking=normalizeWarehouseScan(code || scanCode || "");}
-    catch(error:any){setMessage(error.message);return;}
+    catch(error:any){reportScanResult(error.message, true);return;}
     if (!tracking) {
-      setMessage("Scan or enter Delivery Way / Tracking No first.");
+      reportScanResult("Scan or enter Delivery Way / Tracking No first.", true);
       return;
     }
 
@@ -288,31 +312,16 @@ export default function WarehousePage() {
       }
 
       if (kind === "return") {
-        // Source of truth: recorded field failure. Never require a second reason.
-        // The server also derives the final code from the delivery attempt state.
+        // The scanner uses the saved field reason or delivery appointment.
         const filed = fieldReturnForScan(tracking) || fieldReturnForScan(displayId);
-        const submittedReason = String(filed?.pending_return_reason_code || "").trim().toUpperCase();
-        const resolvedReason = submittedReason || String(reason || "").trim().toUpperCase();
-        let effectiveRescheduleDate = rescheduleDate || String(filed?.requested_delivery_date || filed?.next_attempt_date || "").slice(0, 10);
-        // Reuse the date already submitted by the rider where possible.
-        if (resolvedReason === "CUSTOMER_REQUESTED_RESCHEDULE" && !effectiveRescheduleDate) {
-          const prior = await supabase.from("be_delivery_reschedules_v71")
-            .select("requested_delivery_date")
-            .eq("delivery_way_id", String(filed?.canonical_delivery_way_id || filed?.delivery_way_id || tracking))
-            .order("requested_at", { ascending: false })
-            .limit(1)
-            .maybeSingle();
-          if (!prior.error && prior.data?.requested_delivery_date) {
-            effectiveRescheduleDate = String(prior.data.requested_delivery_date).slice(0, 10);
-          }
-          if (!effectiveRescheduleDate) {
-            throw new Error("The rider's dedicated delivery date could not be retrieved. Please confirm it before this return scan.");
-          }
-        }
+        const resolvedReason = returnReason(filed) || String(reason || "").trim().toUpperCase();
+        const effectiveRescheduleDate = String(
+          filed?.rescheduled_delivery_date || filed?.requested_delivery_date || filed?.next_attempt_date || rescheduleDate
+        ).slice(0, 10);
         res = await (supabase as any).rpc("be_warehouse_return_scan_v71", {
           p_tracking_no: tracking,
           p_reason_code: resolvedReason || null,
-          p_delivery_date: resolvedReason === "CUSTOMER_REQUESTED_RESCHEDULE" ? effectiveRescheduleDate : null,
+          p_delivery_date: resolvedReason === "CUSTOMER_REQUESTED_RESCHEDULE" ? effectiveRescheduleDate || null : null,
           p_actor_email: email,
           // This field is only a warehouse-specific observation, not a replacement.
           p_remark: remark || null,
@@ -322,19 +331,24 @@ export default function WarehousePage() {
 
       if (res?.error) throw res.error;
       const data = res?.data || {};
-      if (data.ok === false) throw new Error(data.reason || "Scan rejected.");
+      if (data.ok === false) throw new Error(data.message || data.reason || data.error || "Scan rejected.");
 
-      setMessage(
+      reportScanResult(
         kind === "return"
-          ? `Return Scan ${data.physical_return_scan_number || data.attempt_count || ""} saved for ${displayId}. ${data.rto ? "Explicit RTO state confirmed." : (data.next_attempt_priority ? "Parcel is returned and prioritized for the next Wayplan." : "Third physical return recorded; Operations review is required before any RTO decision.")}`
-          : `${kind.toUpperCase()} scan saved for ${displayId}.`
+          ? data.scheduled_return
+            ? `Scheduled Return Scan ${data.duplicate_return_scan ? "already recorded" : "saved"} for ${displayId}. Delivery date: ${data.requested_delivery_date} (Myanmar time).`
+            : data.duplicate_return_scan
+              ? `Return Scan ${data.physical_return_scan_number || data.attempt_count || ""} already recorded for ${displayId}. No new scan was saved.`
+              : `Return Scan ${data.physical_return_scan_number || data.attempt_count || ""} saved for ${displayId}. ${data.rto ? "Explicit RTO state confirmed." : (data.next_attempt_priority ? "Parcel is returned and prioritized for the next Wayplan." : "Third physical return recorded; Operations review is required before any RTO decision.")}`
+          : `${kind.toUpperCase()} scan saved for ${displayId}.`,
+        false
       );
 
       setScanCode("");
       if (kind === "return") setRescheduleDate("");
       await loadAll();
     } catch (e: any) {
-      setMessage(e.message || "Scan confirmation unavailable. Check the parcel status before retrying.");
+      reportScanResult(e?.message || "Scan confirmation unavailable. Check the parcel status before retrying.", true);
     } finally {
       scanBusy.current=false;
       setLoading(false);
@@ -352,7 +366,7 @@ export default function WarehousePage() {
         if(r.warehouse_scan_status !== "RECEIVED") return false;
         const stage=String(r.dispatch_workflow_stage||"").toUpperCase();
         if(["SCHEDULED_HOLD","AWAITING_RETURN_SCAN","RTO_AWAITING_RETURN_SCAN","RTO"].includes(stage)) return false;
-        if(r.return_scan_required===true || r.field_exception_pending===true) return false;
+        if (r.scheduled_return_pending || (stage !== "RETURNED_WAITING_REPLAN" && (r.return_scan_required || r.field_exception_pending))) return false;
         // All final decisions remain guarded by the server-side Wayplan eligibility RPC.
         return true;
       })
@@ -510,7 +524,7 @@ export default function WarehousePage() {
       // after the physical return scan was accepted.
       const authoritativeStage=String(row.dispatch_workflow_stage||"").toUpperCase();
       if(new Set([
-        "SCHEDULED_HOLD","RETURNED_WAITING_REPLAN","RTO",
+        "SCHEDULED_HOLD","AWAITING_RETURN_SCAN","RTO_AWAITING_RETURN_SCAN","RETURNED_WAITING_REPLAN","RTO",
         "DISPATCH_SCAN_REQUIRED","IN_WAYPLAN_AWAITING_SUPERVISOR",
         "SUPERVISOR_APPROVED_AWAITING_RELEASE"
       ]).has(authoritativeStage)) return row;
@@ -581,6 +595,11 @@ export default function WarehousePage() {
     if(r.inbound_scan_at || ["RECEIVED","WAREHOUSE_RECEIVED","WAREHOUSE_READY","READY_FOR_DELIVERY"].includes(String(r.warehouse_scan_status||r.warehouse_status||"").toUpperCase())) return "READY_FOR_WAYPLAN";
     return "PENDING";
   };
+
+  const returnScanRows = useMemo(() => operationalRows.filter((row: any) =>
+    warehouseQueueStatus(row) !== "DELIVERED" &&
+    (row.scheduled_return_pending || ["AWAITING_RETURN_SCAN", "RTO_AWAITING_RETURN_SCAN"].includes(row.dispatch_workflow_stage))
+  ), [operationalRows]);
 
   const dispatchRequiredRows=useMemo(
     ()=>operationalRows.filter((r:any)=>Boolean(r.dispatch_scan_required)),
@@ -699,17 +718,15 @@ export default function WarehousePage() {
     URL.revokeObjectURL(url);
   };
 
-  if (loading && !rows.length) {
-    return (
-      <div className="min-h-screen bg-[#07111e] p-8 text-slate-300">
-        <Loader2 className="mr-2 inline h-5 w-5 animate-spin" />
-        Loading warehouse scan lifecycle...
-      </div>
-    );
-  }
-
   return (
     <div className="min-h-screen bg-[#07111e] p-6 text-slate-100">
+      <ParcelPhotoTabs label="Warehouse Operations" viewingPhotos={viewingPhotos} onChange={setViewingPhotos} />
+      {viewingPhotos ? <ParcelPhotoGallery /> : loading && !rows.length ? (
+        <div className="p-4 text-slate-300">
+          <Loader2 className="mr-2 inline h-5 w-5 animate-spin" />
+          Loading warehouse scan lifecycle...
+        </div>
+      ) : <>
       <div className="mb-4 flex items-center justify-between border-b border-slate-800 pb-4">
         <div className="flex items-center gap-3">
           <PackageSearch className="text-[#C09B30]" />
@@ -724,6 +741,7 @@ export default function WarehousePage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
+          {canInspectCrossLedger&&<button type="button" data-open-custody-monitor="true" onClick={()=>setShowCustodyMonitor(v=>!v)} className="rounded-lg border border-amber-500 bg-amber-400/10 px-3 py-2 text-sm font-bold text-amber-200">{showCustodyMonitor?"Close custody monitor":"Custody & Missing-Way Monitor"}</button>}
           <button
             onClick={()=>void loadAll(false)}
             className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold hover:bg-blue-500"
@@ -741,6 +759,13 @@ export default function WarehousePage() {
         </div>
       </div>
 
+      <button type="button" className="rounded-xl border border-amber-500 px-4 py-2 text-sm font-bold text-amber-300"
+        aria-expanded={showMerchantReturns} onClick={() => setShowMerchantReturns(value => !value)}>
+        Returns to Merchant / ကုန်သည်ထံ ပြန်အပ်ခြင်း
+      </button>
+      {showMerchantReturns && <MerchantReturnQueue readOnly={!canRecordMerchantReturn} />}
+
+      {showCustodyMonitor&&canInspectCrossLedger&&<div className="mb-5"><WarehouseCustodyMonitor/></div>}
       {message && (
         <div className="mb-4 rounded-lg border border-amber-700 bg-amber-950/30 p-3 text-sm text-amber-200">
           {message}
@@ -761,7 +786,7 @@ export default function WarehousePage() {
           ["RTO", stats.rto],
         ].map(([k, v]: any) => (
           <div key={k} className={`rounded-xl border p-3 ${k==="DISPATCH SCAN REQUIRED" && Number(v||0)>0 ? "border-amber-500 bg-amber-950/25" : "border-slate-800 bg-[#0B2133]"}`}>
-            <div className={`text-xl font-bold ${k==="DISPATCH SCAN REQUIRED" && Number(v||0)>0 ? "text-amber-300" : "text-[#C09B30]"}`}>{v ?? 0}</div>
+            <div className={`text-xl font-bold ${k==="DISPATCH SCAN REQUIRED" && Number(v||0)>0 ? "text-amber-300" : "text-[#C09B30]"}`}>{snapshotLoadError ? "—" : (v ?? 0)}</div>
             <div className="text-xs uppercase text-slate-400">{k}</div>
           </div>
         ))}
@@ -777,6 +802,27 @@ export default function WarehousePage() {
       )}
 
       {!isFinanceReadOnly && <>
+      <section className="mb-4 rounded-xl border border-amber-600/60 bg-amber-950/20 p-4">
+        <h2 className="text-base font-bold text-amber-200">Return Scan Queue ({returnScanRows.length})</h2>
+        <p className="mb-2 text-xs text-slate-300">Scan each parcel when it physically arrives back at Warehouse. The main table filters do not affect this queue.</p>
+        {!snapshotLoadError && !returnScanRows.length && <p className="text-sm text-slate-400">No parcels awaiting a Return Scan.</p>}
+        {!!returnScanRows.length && <ul className="max-h-72 divide-y divide-slate-700 overflow-y-auto">
+          {returnScanRows.map((row: any) => {
+            const id = canonicalDeliveryWayId(row);
+            return <li key={id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <div className="text-sm">
+                <strong className="text-amber-200">{id}</strong>
+                <span className="ml-2 text-slate-300">{row.pending_return_reason_name || returnReason(row) || "Awaiting physical return"}</span>
+                {row.rescheduled_delivery_date && <span className="ml-2 text-slate-400">Appointment {row.rescheduled_delivery_date}</span>}
+              </div>
+              <button type="button" className="rounded border border-amber-600 px-3 py-1 text-xs text-amber-200"
+                onClick={() => { setScanMode("return"); setScanCode(id); scanInputRef.current?.scrollIntoView({ block: "center" }); scanInputRef.current?.focus({ preventScroll: true }); }}>
+                Open in Return Scanner
+              </button>
+            </li>;
+          })}
+        </ul>}
+      </section>
       {dispatchRequiredRows.length ? (
         <section className="mb-4 rounded-xl border border-amber-500 bg-amber-950/20 p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -880,12 +926,14 @@ export default function WarehousePage() {
           if(batchBusyRef.current)return;
           setScanChoices(null);
           if(scanMode==="dispatch") enqueueDispatchScan(code);
-          else {setScanCode(code);setMessage("Read "+code+". Choose Inbound or Return to save.");}
+          else {setReturnScanFeedback(null);setScanCode(code);setMessage("Read "+code+". Choose Inbound or Return to save.");}
         }} />
-        <p role="status" aria-live="polite" className="mb-3 font-semibold text-emerald-300">{scanChoices ? "Choose the matching pickup to continue." : scanMode==="dispatch" && dispatchProcessing ? `Continuous dispatch scanning active · ${dispatchQueueCount} queued · scanner remains ready` : loading ? "Processing scan — please wait…" : "Ready for next scan"}</p>
+        {!returnScanFeedback && (
+          <p role="status" aria-live="polite" className="mb-3 font-semibold text-emerald-300">{scanChoices ? "Choose the matching pickup to continue." : scanMode==="dispatch" && dispatchProcessing ? `Continuous dispatch scanning active · ${dispatchQueueCount} queued · scanner remains ready` : loading ? "Processing scan — please wait…" : "Ready for next scan"}</p>
+        )}
         <button type="button" disabled={!!scanChoices} className="mb-3 rounded bg-sky-700 px-3 py-2" onClick={focusScanner}>Focus scanner</button>
         <label className="mb-3 block text-sm">Scanner Enter action:
-          <select value={scanMode} onChange={e=>setScanMode(e.target.value as any)} disabled={loading} className="ml-2 rounded bg-slate-900 p-2">
+          <select value={scanMode} onChange={e=>{setReturnScanFeedback(null);setScanMode(e.target.value as any);}} disabled={loading} className="ml-2 rounded bg-slate-900 p-2">
             <option value="inbound">Inbound</option><option value="dispatch" disabled={!dispatchRequiredRows.length}>Dispatch{dispatchRequiredRows.length ? ` (${dispatchRequiredRows.length} released)` : " — Supervisor release required"}</option><option value="return">Return</option>
           </select>
         </label>
@@ -897,7 +945,7 @@ export default function WarehousePage() {
             autoComplete="off" autoCapitalize="off" spellCheck={false}
             disabled={batchBusy||(loading && scanMode!=="dispatch")}
             value={scanCode}
-            onChange={(e) => {setScanCode(e.target.value);setScanChoices(null);}}
+            onChange={(e) => {setReturnScanFeedback(null);setScanCode(e.target.value);setScanChoices(null);}}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.repeat) {
                 e.preventDefault();
@@ -926,7 +974,7 @@ export default function WarehousePage() {
 
           {scanMode === "return" && scannedFieldReason ? (
             <div className="rounded border border-emerald-700/50 bg-emerald-950/20 p-3 text-xs text-emerald-200">
-              Field-submitted reason: <strong>{scannedFieldReturn?.pending_return_reason_name || scannedFieldReason}</strong>.
+              Field-submitted reason: <strong>{scannedFieldReturn?.pending_return_reason_name || (scannedFieldReturn?.scheduled_return_pending ? "Customer requested a reschedule" : scannedFieldReason)}</strong>.
               This reason is inherited automatically; Warehouse does not need to enter it again.
             </div>
           ) : null}
@@ -935,7 +983,8 @@ export default function WarehousePage() {
               Customer dedicated delivery date *
               <input
                 type="date"
-                value={rescheduleDate}
+                value={scannedFieldReturn?.rescheduled_delivery_date || rescheduleDate}
+                disabled={Boolean(scannedFieldReturn?.rescheduled_delivery_date)}
                 min={new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Yangon"})}
                 onChange={(e)=>setRescheduleDate(e.target.value)}
                 className="mt-1 w-full rounded-lg border border-amber-700 bg-[#071827] p-2 text-slate-100 outline-none focus:border-[#C09B30]"
@@ -960,7 +1009,7 @@ export default function WarehousePage() {
               Inbound
             </button>
             <button
-              disabled={!dispatchRequiredRows.length || (loading && scanMode!=="dispatch")} onClick={() => doScan("dispatch")}
+              disabled={!dispatchRequiredRows.length || (loading && scanMode!=="dispatch")} onClick={() => {setReturnScanFeedback(null);void doScan("dispatch");}}
               className="rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Truck className="mr-1 inline h-4 w-4" />
@@ -975,6 +1024,16 @@ export default function WarehousePage() {
             </button>
           </div>
         </div>
+        {returnScanFeedback && (
+          <p
+            role={returnScanFeedback.error ? "alert" : "status"}
+            className={`mt-3 rounded-lg border p-3 text-sm ${returnScanFeedback.error
+              ? "border-red-500/60 bg-red-950/30 text-red-200"
+              : "border-emerald-700/50 bg-emerald-950/20 text-emerald-200"}`}
+          >
+            {returnScanFeedback.text}
+          </p>
+        )}
       </section>
 
       {!isBranchManager && <section className="mb-4 rounded-xl border border-slate-800 bg-[#0B2133] p-4">
@@ -1067,7 +1126,7 @@ export default function WarehousePage() {
                   <option value="DISPATCH_SCANNED">Dispatch scanned</option>
                   <option value="DELIVERED">Delivered / successful ways</option>
                   <option value="SCHEDULED_HOLD">Scheduled hold</option>
-                  <option value="AWAITING_RETURN_SCAN">Failed delivery / awaiting Return Scan</option>
+                  <option value="AWAITING_RETURN_SCAN">Awaiting physical Return Scan</option>
                   <option value="RETURNED_WAITING_REPLAN">Returned / waiting replan</option>
                   <option value="RTO">RTO</option>
                 </select>
@@ -1189,6 +1248,8 @@ export default function WarehousePage() {
                           <AlertTriangle className="mr-1 h-3 w-3" />
                           RTO
                         </span>
+                      ) : r.scheduled_return_pending ? (
+                        <span className="text-amber-300">Scheduled Return Scan required</span>
                       ) : r.field_exception_pending ? (
                         <span className="inline-flex items-center rounded-full border border-orange-500/30 bg-orange-500/15 px-2 py-1 text-xs font-semibold text-orange-300">
                           Return Scan required · Attempt {r.pending_return_attempt_no || "-"}
@@ -1238,6 +1299,7 @@ export default function WarehousePage() {
           )}
         </div>
       </section>
+      </>}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { uatServerSupabase } from "../src/lib/uatServerSupabase.mjs";
 const pageHeaders = {
   "Cache-Control": "no-store",
   "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
@@ -31,8 +32,7 @@ export default {
         });
       }
 
-      const u = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "").trim().replace(/\/+$/, "");
-      const k = String(process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || "").trim();
+      const { url: u, key: k } = uatServerSupabase();
 
       if (!u || !k) {
         console.error("[Britium recovery verify] missing_supabase_env");

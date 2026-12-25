@@ -17,6 +17,7 @@ export default defineConfig({
     target: "chrome87",
     cssTarget: "chrome80",
     rollupOptions: {
+      input: { enterprise: path.resolve(__dirname, "index.html"), merchant: path.resolve(__dirname, "merchant.html") },
       output: {
         manualChunks(id) {
           if (!id.includes("node_modules")) return undefined;

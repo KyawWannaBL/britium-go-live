@@ -1,8 +1,10 @@
 // @ts-nocheck
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { masterDataWorkbook } from "@/lib/masterDataWorkbook";
 import {
   Database,
+  Download,
   Edit,
   FileSpreadsheet,
   Layers,
@@ -18,6 +20,7 @@ const TRANSLATIONS = {
     title: "Master Data Center",
     subtitle: "Dynamic entity management driven by backend configuration.",
     refresh: "Sync Data",
+    download: "Download All Master Data",
     importBtn: "Upload Excel",
     newRecord: "Add Record",
     noRecords: "No active records found for this entity.",
@@ -35,6 +38,7 @@ const TRANSLATIONS = {
     title: "အခြေခံဒေတာ ဗဟိုဌာန",
     subtitle: "စနစ်၏ အဓိကအချက်အလက်များကို ဗဟိုမှစီမံခြင်း။",
     refresh: "ဒေတာရယူမည်",
+    download: "အခြေခံဒေတာ အားလုံး ဒေါင်းလုဒ်လုပ်မည်",
     importBtn: "Excel တင်မည်",
     newRecord: "အသစ်ထည့်မည်",
     noRecords: "အချက်အလက်များ မရှိသေးပါ။",
@@ -104,12 +108,104 @@ function normalizeRecord(row: any) {
   return { ...row, payload };
 }
 
+
+function HistoricalMasterSourcePanel({ onClose }: { onClose: () => void }) {
+  const pageSize = 100;
+  const [draft, setDraft] = useState({ way: "", merchant: "", from: "", to: "" });
+  const [filter, setFilter] = useState(draft);
+  const [page, setPage] = useState(0);
+  const [rows, setRows] = useState<any[]>([]);
+  const [total, setTotal] = useState(0);
+  const [sourceTotal, setSourceTotal] = useState<number | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const inputClass = "w-full rounded-xl border border-[#1a3a5c] bg-[#061524] p-2 text-white";
+  const actionClass = "rounded-xl border border-[#38bdf8] px-4 py-2 font-bold disabled:opacity-40";
+  const labels = ["Pickup ID", "Pickup date", "Delivery Way ID", "Merchant", "Recipient name", "Recipient phone", "Recipient town", "Recipient address", "Item price", "Deli fee (OS)", "COD (OS)", "Std deli", "Max deli", "Weight", "Surcharge", "Final COD", "Destination", "General remarks"];
+  useEffect(() => {
+    let alive = true;
+    async function loadReference() {
+      setBusy(true); setError(""); setRows([]); setTotal(0);
+      try {
+        const batches = await (supabase as any).from("be_historical_master_source_batches_v1").select("expected_rows").eq("state","PUBLISHED");
+        if (batches.error) throw batches.error;
+        const count = (batches.data || []).reduce((n: number, b: any) => n + Number(b.expected_rows || 0), 0);
+        if (!alive) return;
+        setSourceTotal(count);
+        if (!count) return;
+        let q = (supabase as any).from("be_historical_master_source_v1").select("delivery_way_id,pickup_date,merchant_code_source,source_values,source_sheet,source_row,date_provenance,source_issues,payment_blocked", { count: "exact" });
+        if (filter.way.trim()) q = q.eq("delivery_way_id", filter.way.trim().toUpperCase());
+        if (filter.merchant.trim()) q = q.eq("merchant_code_source", filter.merchant.trim().toUpperCase());
+        if (filter.from) q = q.gte("pickup_date", filter.from);
+        if (filter.to) q = q.lte("pickup_date", filter.to);
+        const result = await q.order("pickup_date", { ascending: true }).order("delivery_way_id", { ascending: true }).range(page * pageSize, (page + 1) * pageSize - 1);
+        if (result.error) throw result.error;
+        if (!alive) return;
+        setRows(result.data || []); setTotal(result.count ?? 0);
+      } catch (e: any) {
+        if (alive) setError(e?.message || "Could not load historical references.");
+      } finally { if (alive) setBusy(false); }
+    }
+    void loadReference();
+    return () => { alive = false; };
+  }, [filter, page, refresh]);
+  return <main className="min-h-screen w-full max-w-full bg-[#061524] p-4 text-[#c8dff0] lg:p-6">
+    <section className="mx-auto max-w-[1800px] space-y-4">
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#1a3a5c] bg-[#0b2236] p-4">
+        <div>
+          <h1 className="text-2xl font-black">Historical Master Source</h1>
+          <p className="mt-1 text-sm text-[#9cc2d9]">Read-only reference records. No delivery outcome, payment status, payable balance or operational job is established by this source.</p>
+        </div>
+        <button type="button" className={actionClass} onClick={onClose}>Back to Master Data</button>
+      </header>
+      <section className="space-y-3 rounded-2xl border border-[#1a3a5c] bg-[#0b2236] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <strong className="text-lg">{sourceTotal === null ? "Loading" : sourceTotal.toLocaleString()} published source records</strong>
+          <span className="rounded-lg border border-amber-500 px-3 py-1 text-xs font-bold text-amber-300">REFERENCE ONLY · PAYMENT BLOCKED</span>
+        </div>
+        <form className="grid gap-3 md:grid-cols-2 xl:grid-cols-5" onSubmit={e => { e.preventDefault(); if (draft.from && draft.to && draft.from > draft.to) { setError("The end date must not precede the start date."); return; } setPage(0); setFilter({...draft}); }}>
+          <label className="text-xs font-bold">Exact Way ID<input className={inputClass} value={draft.way} onChange={e => setDraft({...draft, way:e.target.value})} placeholder="D0401-ABC-001"/></label>
+          <label className="text-xs font-bold">Source merchant code<input className={inputClass} value={draft.merchant} onChange={e => setDraft({...draft, merchant:e.target.value})} placeholder="All codes"/></label>
+          <label className="text-xs font-bold">Pickup date from<input type="date" className={inputClass} value={draft.from} onChange={e => setDraft({...draft, from:e.target.value})}/></label>
+          <label className="text-xs font-bold">Pickup date to<input type="date" className={inputClass} value={draft.to} onChange={e => setDraft({...draft, to:e.target.value})}/></label>
+          <div className="flex items-end gap-2"><button className={actionClass} disabled={busy} type="submit">Search</button><button className={actionClass} disabled={busy} type="button" onClick={() => { const blank={way:"",merchant:"",from:"",to:""}; setDraft(blank);setFilter(blank);setPage(0); }}>Clear</button></div>
+        </form>
+        {error && <p role="alert" className="rounded-lg bg-rose-950 p-3 text-rose-200">{error}</p>}
+        {busy ? <p aria-live="polite">Loading historical references…</p> : sourceTotal === 0 ? <p>No published records available for your account. Super Admin access is required.</p> : <>
+          <div className="flex flex-wrap items-center justify-between gap-2"><span>{total.toLocaleString()} matching Ways</span><button className={actionClass} type="button" onClick={() => setRefresh(v=>v+1)}>Refresh</button></div>
+          <div className="max-w-full overflow-x-auto">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead><tr>{[...labels,"Merchant code (source)","Date provenance","Source sheet","Source row","Source issues"].map(label => <th key={label} className="whitespace-nowrap border-b border-[#38bdf8] bg-[#12314a] p-2">{label}</th>)}</tr></thead>
+              <tbody>{rows.map(row => {
+                const cells = Array.isArray(row.source_values) ? row.source_values.slice(0,18) : [];
+                cells[1] = row.pickup_date;
+                return <tr key={row.delivery_way_id} className="border-b border-[#1a3a5c]">
+                  {[...cells,row.merchant_code_source,row.date_provenance,row.source_sheet,row.source_row,row.source_issues].map((v,i)=><td key={i} className={i===7||i===17||i===22 ? "min-w-[260px] whitespace-pre-wrap p-2" : "whitespace-nowrap p-2"}>{v === null || v === undefined || v === "" ? "—" : String(v)}</td>)}
+                </tr>;
+              })}</tbody>
+            </table>
+          </div>
+          {!rows.length && <p>No matching historical source records.</p>}
+          <div className="flex flex-wrap items-center gap-3">
+            <button className={actionClass} disabled={page===0 || busy} type="button" onClick={()=>setPage(p=>p-1)}>Previous</button>
+            <span>Page {page+1} of {Math.max(1,Math.ceil(total/pageSize))}</span>
+            <button className={actionClass} disabled={(page+1)*pageSize>=total || busy} type="button" onClick={()=>setPage(p=>p+1)}>Next</button>
+          </div>
+        </>}
+      </section>
+    </section>
+  </main>;
+}
+
 export default function MasterDataPage() {
+  const [historicalOpen, setHistoricalOpen] = useState(false);
   const activeLang: "en" | "my" = "en";
   const t = TRANSLATIONS[activeLang];
 
   const [snapshot, setSnapshot] = useState<any>({ tabs: [], records_by_dataset: {}, source: "" });
   const [loading, setLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [activeDatasetKey, setActiveDatasetKey] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [message, setMessage] = useState("");
@@ -192,6 +288,22 @@ export default function MasterDataPage() {
     return activeData.filter((row: any) => JSON.stringify(row.payload || row).toLowerCase().includes(query));
   }, [activeData, searchQuery]);
 
+  const downloadAll = async () => {
+    setExporting(true);
+    setErrorMessage("");
+    try {
+      const { data, error } = await supabase.rpc("be_master_data_page_snapshot");
+      if (error) throw error;
+      if (!data || data.ok === false) throw new Error("Master Data synchronization failed.");
+      const workbook = masterDataWorkbook(XLSX, normalizeSnapshot(data));
+      XLSX.writeFile(workbook, "Britium_Master_Data.xlsx", { compression: true });
+    } catch (error: any) {
+      setErrorMessage(error?.message || "Unable to download master data.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const actorEmail = async () => {
     const {data}=await supabase.auth.getUser();
     return data.user?.email || "masterdata@britiumexpress.com";
@@ -272,6 +384,8 @@ export default function MasterDataPage() {
     }
   };
 
+  if (historicalOpen) return <HistoricalMasterSourcePanel onClose={()=>setHistoricalOpen(false)}/>;
+
   return (
     <main className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#061524] p-3 text-[#c8dff0] sm:p-4 lg:p-6">
       <div className="mx-auto w-full max-w-[1800px] space-y-4">
@@ -289,6 +403,17 @@ export default function MasterDataPage() {
               <span className="text-[#f6b84b]">{t.source}:</span> {snapshot.source || "RPC be_master_data_page_snapshot"}
               {lastSynced ? <span className="ml-2">• {lastSynced}</span> : null}
             </div>
+            <button type="button" onClick={() => setHistoricalOpen(true)} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-[#f6b84b] px-4 text-xs font-black text-[#f6b84b] hover:bg-[#12314a]">
+              <Database size={15}/> Historical Master Source
+            </button>
+            <button
+              type="button"
+              onClick={() => void downloadAll()}
+              disabled={loading || exporting}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-[#38bdf8] px-4 text-xs font-black text-[#9cc2d9] hover:bg-[#12314a] disabled:opacity-60"
+            >
+              <Download size={15} /> {exporting ? t.loading : t.download}
+            </button>
             <button
               type="button"
               onClick={() => void loadSnapshot()}
