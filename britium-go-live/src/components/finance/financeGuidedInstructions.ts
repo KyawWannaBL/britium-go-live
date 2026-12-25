@@ -1,4 +1,4 @@
-import {specs,type Kind,type Patch,type SheetSpec} from "./financeAssignmentModel";
+import {specs,type Kind,type Patch} from "./financeAssignmentModel";
 import {rawValue} from "./financeAssignmentWorkbook";
 import * as XLSX from "xlsx";
 export type Guide={steps:string[];evidence:string;source:string;check:string};
@@ -36,7 +36,8 @@ export function questionReview(wb:XLSX.WorkBook,patch:Patch){
  for(let r=7;r<=266;r++){const q=String(rawValue(es,patch,evidence,"C"+r)??"");if(/^Q\d{3}$/.test(q)&&notBlank(rawValue(es,patch,evidence,"E"+r))&&notBlank(rawValue(es,patch,evidence,"F"+r)))linked.set(q,(linked.get(q)||0)+1);}
  return Array.from({length:104},(_,i)=>{const r=i+7,id=String(val("B",r)??""),na=val("K",r)==="မသက်ဆိုင်";const missing:string[]=[];
   if(!notBlank(val("E",r)))missing.push("E — အဖြေ");if(!notBlank(val("G",r)))missing.push("G — အညွှန်း");if(!notBlank(val("I",r)))missing.push("I — တာဝန်ခံ");if(!notBlank(val("J",r)))missing.push("J — ပြီးစီးရက်");if(na&&!notBlank(val("H",r)))missing.push("H — မသက်ဆိုင်ရသည့် အကြောင်းပြချက်");if(!linked.get(id))missing.push("Q ID ဖြင့် ချိတ်ထားသော ဖိုင်နှင့် အညွှန်း");
-  const reviewReady=val("M",r)==="အတည်ပြုပြီး"&&["N","O","P"].every(c=>notBlank(val(c,r)));
+  const submitted=val("K",r)==="တင်ပြပြီး"||na;if(!submitted)missing.push("K — တင်ပြမှုအခြေအနေ");
+  const reviewReady=submitted&&val("M",r)==="အတည်ပြုပြီး"&&["N","O","P"].every(c=>notBlank(val(c,r)));
   return {row:r,id,category:String(val("C",r)??""),question:String(val("D",r)??""),missing,linked:linked.get(id)||0,reviewReady,draftState:missing.length?"ဖြည့်ရန်ကျန်":reviewReady?"စိစစ်ချက် ရေးသွင်းထား":"သီးခြားစိစစ်ရန်"};
  });
 }
@@ -57,7 +58,7 @@ export function appendGuidedInstructions(wb:XLSX.WorkBook,kind:Kind,patch:Patch)
  // This is an input indicator only. No draft cell is treated as verified accounting evidence.
  if(kind==="questions"){
   const q=questionReview(wb,patch);
-  addSheet(wb,"Q Input follow-up",[["မူကြမ်း အချက်အလက် စစ်ရန် — System approval မဟုတ်"],["Q ID","Excel row","အပိုင်း","မေးခွန်း","ဖြည့်ရန်ကျန်","ချိတ်ဆက်ဖိုင်အညွှန်းအရေအတွက်","မူကြမ်းစိစစ်ချက်"],...q.map(x=>[x.id,x.row,x.category,x.question,x.missing.join(" | "),x.linked,x.draftState])],[14,12,12,100,90,25,42]);
+  addSheet(wb,"Q Input follow-up",[["Export ပြုလုပ်ချိန်၏ မူကြမ်းအချက်အလက် — System approval မဟုတ်; အသစ်ပြန်ထုတ်၍ Refresh လုပ်ပါ"],["Q ID","Excel row","အပိုင်း","မေးခွန်း","ဖြည့်ရန်ကျန်","ချိတ်ဆက်ဖိုင်အညွှန်းအရေအတွက်","မူကြမ်းစိစစ်ချက်"],...q.map(x=>[x.id,x.row,x.category,x.question,x.missing.join(" | "),x.linked,x.draftState])],[14,12,12,100,90,25,42]);
  }else{
   const r=reportReview(wb,patch);addSheet(wb,"Report input follow-up",[["မူကြမ်း အချက်အလက် စစ်ရန် — System approval မဟုတ်"],["Report ID","Excel row","Worksheet","အစီရင်ခံစာ","ဖြည့်ရန်ကျန်","MD decision (draft)","အခြေအနေ"],...r.map(x=>[x.id,x.row,x.sheet,x.report,x.missing.join(" | "),x.decision,x.draftState])],[15,12,32,70,90,24,40]);
  }

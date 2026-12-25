@@ -41,15 +41,16 @@ const sourceMap:Record<string,[string,string][]>={
 export default function FinanceCloseVerification({guided=false,onDirtyChange,onOpenSource}:{guided?:boolean;onDirtyChange?:(dirty:boolean)=>void;onOpenSource?:(target:string)=>void}={}){
  const [context,setContext]=useState<{uid:string;admin:boolean}|null>(null);
  const [tasks,setTasks]=useState<Task[]>([]),[people,setPeople]=useState<Person[]>([]);
- const [selected,setSelected]=useState(""),[filter,setFilter]=useState(guided?"OPEN":"ALL"),[search,setSearch]=useState("");
+ const [selected,setSelected]=useState(()=>{try{return guided?sessionStorage.getItem("britium-guided-fc-selected")??"":""}catch{return ""}}),[filter,setFilter]=useState(guided?"OPEN":"ALL"),[search,setSearch]=useState("");
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [assignee,setAssignee]=useState(""),[reviewer,setReviewer]=useState("");
  const [notes,setNotes]=useState(""),[reference,setReference]=useState(""),[reviewNote,setReviewNote]=useState("");
  const [evidence,setEvidence]=useState<Evidence[]>([]),[events,setEvents]=useState<Event[]>([]);
  const [file,setFile]=useState<File|null>(null),[retry,setRetry]=useState<{id:string;path:string;name:string}|null>(null);
- const [checked,setChecked]=useState(false),[evidenceLoaded,setEvidenceLoaded]=useState("");
+ const [checked,setChecked]=useState(false),[evidenceLoaded,setEvidenceLoaded]=useState(""),[evidenceRefresh,setEvidenceRefresh]=useState(0);
  const lock=useRef(false);
  const t=tasks.find(x=>x.id===selected);
+ useEffect(()=>{if(guided&&selected)try{sessionStorage.setItem("britium-guided-fc-selected",selected)}catch{}},[guided,selected]);
  const load=useCallback(async()=>{
    const c=fail(await db.rpc("be_fc_context_v1"));setContext(c);
    const rows:Task[]=fail(await db.from("be_fc_tasks_v1").select("*").order("id"))??[];
@@ -65,8 +66,8 @@ export default function FinanceCloseVerification({guided=false,onDirtyChange,onO
    let ignore=false;setEvidenceLoaded("");setEvidence([]);setEvents([]);
    if(t){Promise.all([db.from("be_fc_evidence_v1").select("*").eq("task_id",t.id).order("created_at"),db.from("be_fc_audit_v1").select("*").eq("task_id",t.id).order("created_at",{ascending:false})]).then(([a,b])=>{if(!ignore){setEvidence(fail(a)??[]);setEvents(fail(b)??[]);setEvidenceLoaded(t.id);}}).catch(e=>{if(!ignore)setError(message(e));});}
    return()=>{ignore=true;};
- },[t]);
- async function run(fn:()=>Promise<void>){if(lock.current)return;lock.current=true;setBusy(true);setError("");setNotice("");try{await fn();await load();setNotice("မှတ်တမ်းတင်ပြီးပါပြီ။");}catch(e){setError(message(e));}finally{setBusy(false);lock.current=false;}}
+ },[t?.id,evidenceRefresh]);
+ async function run(fn:()=>Promise<void>){if(lock.current)return;lock.current=true;setBusy(true);setError("");setNotice("");try{await fn();await load();setEvidenceRefresh(n=>n+1);setNotice("မှတ်တမ်းတင်ပြီးပါပြီ။");}catch(e){setError(message(e));}finally{setBusy(false);lock.current=false;}}
  const canEdit=!!t&&context?.uid===t.assignee&&["PENDING","IN_PROGRESS","RETURNED","BLOCKED"].includes(t.status);
  const canReview=!!t&&context?.uid===t.reviewer&&t.status==="SUBMITTED"&&t.assignee!==t.reviewer;
  const canAssign=!!t&&context?.admin&&["PENDING","IN_PROGRESS","RETURNED","BLOCKED"].includes(t.status);
