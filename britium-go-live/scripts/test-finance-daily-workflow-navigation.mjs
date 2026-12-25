@@ -15,7 +15,7 @@ const dailyStatus={ok:true,today:date,work_date:date,starts_on:date,workday:true
 let gate=dailyStatus,confirmAnswer=true,refreshes=0;
 const api={rpc:async(name,args)=>{calls.push({name,args});return {data:name==="be_finance_daily_status_v1"?dailyStatus:{source_date:date},error:null};}};
 const browser={localStorage:{getItem:()=>null,setItem:()=>{}},confirm:()=>confirmAnswer};
-const stub=(name)=>props=>React.createElement("div",{"data-workflow":name,...(props.section?{"data-section":props.section}:{}),...(props.readOnly?{"data-read-only":true}:{})},name);
+const stub=(name)=>props=>React.createElement("div",{"data-workflow":name,...(props.section||props.kind?{"data-section":props.section||props.kind}:{}),...(props.allowClear===false?{"data-clear-disabled":true}:{}),...(props.readOnly?{"data-read-only":true}:{})},name);
 const assignment=stub("FinanceAssignmentReports");
 const load=(file,resolveImport)=>{
  const mod={exports:{}};
@@ -55,9 +55,9 @@ await click("Complete daily tasks");
 assert.equal(scrolls.at(-1),"finance-panel-assignment");
 const routes=[
  ["Register actual receipt","cashier","DailyCashierSettlementPanel",null],
- ["Clear team settlement","field","FinancePortalLivePage","wayplans"],
- ["Review COD differences","cod","FinancePortalLivePage","cod"],
- ["Review provider settlements","third-party","ThirdPartySettlementPanel",null],
+ ["Review team settlement","field","FinancePortalLivePage","wayplans"],
+ ["Review COD differences","cod","UatSettlementReview","COD"],
+ ["Review provider settlements","third-party","UatSettlementReview","PROVIDER"],
  ["Review monthly financial close","closing","FinanceCloseVerification",null],
  ["Download daily report","reports","FinanceSettlementDayEvents",null],
 ];
@@ -68,6 +68,7 @@ for(const [label,tab,component,section] of routes){
  assert.equal(scrolls.at(-1),"finance-panel-"+tab);
  assert.equal(focuses.at(-1),"finance-panel-"+tab);
  assert.match(locations.at(-1),new RegExp("tab="+tab));
+ if(tab==="field")assert.equal(panel().findByProps({"data-workflow":"FinancePortalLivePage"}).props["data-clear-disabled"],true);
  if(tab==="reports"){
   assert.equal(panel().findByProps({"data-workflow":"DailyCashierSettlementPanel"}).props["data-read-only"],true);
   const workflows=panel().findAll(n=>n.type==="div"&&n.props["data-workflow"]).map(n=>n.props["data-workflow"]);

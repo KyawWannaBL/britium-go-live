@@ -440,7 +440,7 @@ function codSums(rows:any[]) {
   return s;
 }
 
-export function FinancePortalLivePage({section="overview"}:{section?:"overview"|"wayplans"|"cod"}) {
+export function FinancePortalLivePage({section="overview",allowClear=true}:{section?:"overview"|"wayplans"|"cod";allowClear?:boolean}) {
   const {role:financeRole}=useAuth();
   const canReviewCod=["finance","accountant","superadmin","super_admin"].includes(String(financeRole||"").toLowerCase());
   const [collectionRefresh,setCollectionRefresh]=useState(0);
@@ -558,6 +558,7 @@ export function FinancePortalLivePage({section="overview"}:{section?:"overview"|
   }
 
   async function clearSettlement(row:any) {
+    if (!allowClear) return;
     setSettlementBusy(row.wayplan_id);
     setSettlementMessage("");
     const { data, error } = await (supabase as any).rpc("be_finance_field_settlement_clear_v1", {
@@ -647,7 +648,7 @@ export function FinancePortalLivePage({section="overview"}:{section?:"overview"|
           <div style={{ display:"flex", justifyContent:"space-between", gap:12, alignItems:"center", flexWrap:"wrap", marginBottom:12 }}>
             <div>
               <h2 id="financial-settlement" style={{ margin:0 }}>Financial Settlement</h2>
-              <div style={{ color:C.sub, fontSize:12, marginTop:4 }}>Finance + assigned Rider/Driver/Helper must electronically sign. Clear is blocked until all required signatures and collection reconciliation are complete.</div>
+              <div style={{ color:C.sub, fontSize:12, marginTop:4 }}>Finance + assigned Rider/Driver/Helper must electronically sign. Clear is blocked until all required signatures and collection reconciliation are complete.</div>{!allowClear&&<p role="status" style={{color:C.gold,fontSize:12}}>UAT: signatures are available; final clearance is blocked until the COD, commission and merchant posting chain is verified.</p>}
             </div>
             <input aria-label="Settlement date" type="date" disabled={!!settlementBusy} value={settlementDate} onChange={(e)=>setSettlementDate(e.target.value)} style={{...input(),width:170}} />
           </div>
@@ -675,7 +676,7 @@ export function FinancePortalLivePage({section="overview"}:{section?:"overview"|
                 <div style={{display:"flex",flexWrap:"wrap",gap:8,marginTop:12}}>
                   <input value={signedNames[r.wayplan_id]||""} onChange={(e)=>setSignedNames({...signedNames,[r.wayplan_id]:e.target.value})} placeholder="Finance signer full name" style={{...input(),flex:"1 1 180px",width:"auto",minWidth:0,boxSizing:"border-box"}} />
                   <button disabled={settlementBusy===r.wayplan_id || r.status==="CLEARED"} onClick={()=>signFinance(r)} style={btn("blue")}>Finance Sign</button>
-                  <button disabled={settlementBusy===r.wayplan_id || r.status==="CLEARED"} onClick={()=>clearSettlement(r)} style={btn(r.status==="CLEARED"?"green":"gold")}>{r.status==="CLEARED"?"Cleared":"Clear Settlement"}</button>
+                  <button disabled={!allowClear || settlementBusy===r.wayplan_id || r.status==="CLEARED"} title={!allowClear?"UAT clearance requires the verified COD, commission and merchant posting chain":undefined} onClick={()=>clearSettlement(r)} style={btn(r.status==="CLEARED"?"green":"gold")}>{r.status==="CLEARED"?"Cleared":"Clear Settlement"}</button>
                 </div>
                 <div style={{marginTop:10,fontSize:11,color:C.sub}}>
                   Signatures: Finance {r.signature_status?.finance?"✓":"—"} · Rider {r.signature_status?.rider?"✓":"—"} · Driver {r.signature_status?.driver?"✓":"—"} · Helper {r.signature_status?.helper?"✓":"—"}
