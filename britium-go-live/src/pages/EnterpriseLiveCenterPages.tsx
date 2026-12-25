@@ -36,6 +36,10 @@ const C = {
   red: "#f87171",
 };
 
+function sourceMoney(v: any, incomplete=false) {
+  return v == null ? "Not available" : money(v) + (incomplete ? " (recorded only)" : "");
+}
+
 function money(v: any) {
   return `${Number(v || 0).toLocaleString()} Ks`;
 }
@@ -493,6 +497,7 @@ export function FinancePortalLivePage({section="overview",initialDay}:{section?:
         settlement_queue: center?.settlement_queue ?? codFallback?.count ?? 0,
         live_wayplans: Array.isArray(live?.rows) ? live.rows : [],
         live_work_date: live?.work_date,
+        live_cashier_receipt_basis: live?.cashier_receipt_basis,
         partial_error: !center ? (codFallback ? "Finance overview temporarily unavailable; COD queue loaded independently." : "COD queue unavailable; please refresh.") : !live ? "Live wayplan totals temporarily unavailable." : "",
       };
     },
@@ -583,10 +588,14 @@ export function FinancePortalLivePage({section="overview",initialDay}:{section?:
     failed:a.failed+Number(r.failed_ways||0),
     left:a.left+Number(r.remaining_ways||0),
     opening:a.opening+Number(r.opening_cod_amount||0),
-    cash:a.cash+Number(r.cash_collected||0),
-    mobile:a.mobile+Number(r.mobile_banking_collected||0),
-    collected:a.collected+Number(r.actual_collected||0),
-  }),{totalWays:0,dropped:0,failed:0,left:0,opening:0,cash:0,mobile:0,collected:0});
+    cash:a.cash+Number(r.cashier_cash_receipts||0),
+    mobile:a.mobile+Number(r.cashier_digital_receipts||0),
+    other:a.other+Number(r.cashier_other_receipts||0),
+    collected:a.collected+Number(r.cashier_total_receipts||0),
+    unknown:a.unknown+Number(r.unknown_receipt_count||0),
+    openingUnknown:a.openingUnknown+Number(r.opening_cod_unknown_count||0),
+  }),{totalWays:0,dropped:0,failed:0,left:0,opening:0,cash:0,mobile:0,other:0,collected:0,unknown:0,openingUnknown:0});
+  const receiptSourceAvailable=!state.loading&&s.live_cashier_receipt_basis==="CASHIER_WORK_DATE_V1";
 
   return (
     <main style={{ background: C.bg, color: C.text, padding: "8px 0 16px", borderRadius: 16 }}>
@@ -603,23 +612,25 @@ export function FinancePortalLivePage({section="overview",initialDay}:{section?:
         {section==="wayplans"&&settlementMessage && <div style={{ border: `1px solid ${C.green}`, color: C.green, borderRadius: 14, padding: 12 }}>{settlementMessage}</div>}
 
         {section==="overview"&&<SummaryCards cards={[
-          { label: "Today Revenue", value: money(s.today_revenue), color: C.green },
-          { label: "Opening COD", value: money(liveTotals.opening), color: C.gold },
+          { label: "Today cashier receipts (all registered, not revenue)", value: sourceMoney(state.loading?null:s.today_cashier_receipts), color: C.green },
+          { label: "Opening COD", value: sourceMoney(!receiptSourceAvailable||(liveTotals.totalWays>0&&liveTotals.openingUnknown>=liveTotals.totalWays)?null:liveTotals.opening,liveTotals.openingUnknown>0), color: C.gold },
           { label: "Total Ways", value: liveTotals.totalWays, color: C.blue },
           { label: "Dropped", value: liveTotals.dropped, color: C.green },
           { label: "Failed", value: liveTotals.failed, color: C.red },
           { label: "Still Left", value: liveTotals.left, color: C.gold },
-          { label: "Cash Collected", value: money(liveTotals.cash), color: C.green },
-          { label: "Mobile Banking", value: money(liveTotals.mobile), color: C.blue },
-          { label: "Actual Collected", value: money(liveTotals.collected), color: C.green },
-          { label: "Workforce Pending", value: money(ws.pending_amount), color: C.gold },
+          { label: "Wayplan cashier cash receipts", value: sourceMoney(receiptSourceAvailable?liveTotals.cash:null), color: C.green },
+          { label: "Wayplan cashier digital receipts", value: sourceMoney(receiptSourceAvailable?liveTotals.mobile:null), color: C.blue },
+          { label: "Wayplan mixed / unclassified receipts", value: sourceMoney(receiptSourceAvailable?liveTotals.other:null), color: C.blue },
+          { label: "Recorded Wayplan cashier receipts", value: sourceMoney(receiptSourceAvailable?liveTotals.collected:null), color: C.green },
+          { label: "Delivered today without today’s receipt", value: receiptSourceAvailable?liveTotals.unknown:"Not available", color: C.gold },
+          { label: "Workforce Pending", value: sourceMoney(state.loading?null:ws.pending_amount), color: C.gold },
         ]} />}
 
         {section==="overview"&&<Card>
           <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:12, flexWrap:"wrap", marginBottom:12 }}>
             <div>
               <h2 style={{ margin:0 }}>Live Wayplan Financial Status</h2>
-              <div style={{ color:C.sub, fontSize:12, marginTop:4 }}>Vehicle, driver, rider/helper, total Ways, opening COD, dropped/failed/remaining, cash and mobile collections.</div>
+              <div style={{ color:C.sub, fontSize:12, marginTop:4 }}>Vehicle, driver, rider/helper, opening COD and registered cashier receipts for the selected work date. Missing receipts are not confirmed zero collections. Mixed receipt amounts are not assumed to be cash or digital.</div>
             </div>
             <Badge status="LIVE" />
           </div>
@@ -633,13 +644,15 @@ export function FinancePortalLivePage({section="overview",initialDay}:{section?:
               { key: "rider_name", label: "Rider", render:(r)=><>{text(r.rider_name)}<div style={{fontSize:11,color:C.sub}}>{text(r.rider_code)}</div></> },
               { key: "helper_name", label: "Helper", render:(r)=><>{text(r.helper_name)}<div style={{fontSize:11,color:C.sub}}>{text(r.helper_code)}</div></> },
               { key: "total_ways", label: "Total Ways", align:"right" },
-              { key: "opening_cod_amount", label: "Opening COD", align:"right", render:(r)=>money(r.opening_cod_amount) },
+              { key: "opening_cod_amount", label: "Opening COD", align:"right", render:(r)=>sourceMoney(!receiptSourceAvailable||(Number(r.total_ways)>0&&Number(r.opening_cod_unknown_count)>=Number(r.total_ways))?null:r.opening_cod_amount,Number(r.opening_cod_unknown_count)>0) },
               { key: "dropped_ways", label: "Dropped", align:"right" },
               { key: "failed_ways", label: "Failed", align:"right" },
               { key: "remaining_ways", label: "Left", align:"right" },
-              { key: "cash_collected", label: "Cash", align:"right", render:(r)=>money(r.cash_collected) },
-              { key: "mobile_banking_collected", label: "Mobile", align:"right", render:(r)=>money(r.mobile_banking_collected) },
-              { key: "actual_collected", label: "Actual", align:"right", render:(r)=>money(r.actual_collected) },
+              { key: "cashier_cash_receipts", label: "Cashier cash", align:"right", render:(r)=>sourceMoney(r.cashier_cash_receipts) },
+              { key: "cashier_digital_receipts", label: "Cashier digital", align:"right", render:(r)=>sourceMoney(r.cashier_digital_receipts) },
+              { key: "cashier_other_receipts", label: "Mixed / other", align:"right", render:(r)=>sourceMoney(r.cashier_other_receipts) },
+              { key: "cashier_total_receipts", label: "Registered receipts", align:"right", render:(r)=>sourceMoney(r.cashier_total_receipts) },
+              { key: "unknown_receipt_count", label: "Delivered today without receipt", align:"right", render:(r)=>r.unknown_receipt_count??"Not available" },
             ]}
           />
         </Card>}
