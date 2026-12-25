@@ -36,6 +36,10 @@ const C = {
   red: "#f87171",
 };
 
+function sourceMoney(v: any, incomplete=false) {
+  return v == null ? "Not available" : money(v) + (incomplete ? " (recorded only)" : "");
+}
+
 function money(v: any) {
   return `${Number(v || 0).toLocaleString()} Ks`;
 }
@@ -587,7 +591,9 @@ export function FinancePortalLivePage({section="overview",allowClear=true}:{sect
     cash:a.cash+Number(r.cash_collected||0),
     mobile:a.mobile+Number(r.mobile_banking_collected||0),
     collected:a.collected+Number(r.actual_collected||0),
-  }),{totalWays:0,dropped:0,failed:0,left:0,opening:0,cash:0,mobile:0,collected:0});
+    unknown:a.unknown+Number(r.unknown_receipt_count||0),
+    openingUnknown:a.openingUnknown+(r.opening_cod_amount==null?1:0),
+  }),{totalWays:0,dropped:0,failed:0,left:0,opening:0,cash:0,mobile:0,collected:0,unknown:0,openingUnknown:0});
 
   return (
     <main style={{ background: C.bg, color: C.text, padding: "8px 0 16px", borderRadius: 16 }}>
@@ -600,27 +606,28 @@ export function FinancePortalLivePage({section="overview",allowClear=true}:{sect
         {state.error && <div style={{ border: `1px solid ${C.red}`, color: C.red, borderRadius: 14, padding: 12 }}>{state.error}</div>}
         {state.data?.partial_error && <div role="alert" style={{ color: C.gold, padding: 12 }}>{state.data.partial_error}</div>}
         {section==="wayplans"&&<div style={{display:"flex",gap:12,flexWrap:"wrap"}}><button type="button" style={btn("gold")} onClick={()=>document.getElementById("financial-settlement")?.scrollIntoView({behavior:"smooth"})}>Financial Settlement — Sign &amp; Clear</button><Link to="/rider-settlement" style={{color:C.gold,padding:10}}>Rider / Driver / Helper signatures</Link></div>}
-        {section==="overview"&&<FinanceCollectionTotals refreshKey={collectionRefresh}/>}
+        {section==="overview"&&<FinanceCollectionTotals refreshKey={collectionRefresh} archiveAvailable={false}/>}
         {section==="wayplans"&&settlementMessage && <div style={{ border: `1px solid ${C.green}`, color: C.green, borderRadius: 14, padding: 12 }}>{settlementMessage}</div>}
 
         {section==="overview"&&<SummaryCards cards={[
-          { label: "Today Revenue", value: money(s.today_revenue), color: C.green },
-          { label: "Opening COD", value: money(liveTotals.opening), color: C.gold },
+          { label: "Cashier receipts today (not revenue)", value: sourceMoney(s.today_cashier_receipts), color: C.green },
+          { label: "Opening COD", value: sourceMoney(state.loading||!s.live_work_date?null:liveTotals.opening,liveTotals.openingUnknown>0), color: C.gold },
           { label: "Total Ways", value: liveTotals.totalWays, color: C.blue },
           { label: "Dropped", value: liveTotals.dropped, color: C.green },
           { label: "Failed", value: liveTotals.failed, color: C.red },
           { label: "Still Left", value: liveTotals.left, color: C.gold },
-          { label: "Cash Collected", value: money(liveTotals.cash), color: C.green },
-          { label: "Mobile Banking", value: money(liveTotals.mobile), color: C.blue },
-          { label: "Actual Collected", value: money(liveTotals.collected), color: C.green },
-          { label: "Workforce Pending", value: money(ws.pending_amount), color: C.gold },
+          { label: "Cashier cash receipts", value: sourceMoney(state.loading||!s.live_work_date?null:liveTotals.cash,liveTotals.unknown>0), color: C.green },
+          { label: "Cashier digital receipts", value: sourceMoney(state.loading||!s.live_work_date?null:liveTotals.mobile,liveTotals.unknown>0), color: C.blue },
+          { label: "Recorded cashier receipts", value: sourceMoney(state.loading||!s.live_work_date?null:liveTotals.collected,liveTotals.unknown>0), color: C.green },
+          { label: "Delivered Ways without today’s receipts", value: s.live_work_date?liveTotals.unknown:"Not available", color: C.gold },
+          { label: "Workforce pending (posting source not synchronized)", value: sourceMoney(ws.pending_amount), color: C.gold },
         ]} />}
 
         {section==="overview"&&<Card>
           <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:12, flexWrap:"wrap", marginBottom:12 }}>
             <div>
               <h2 style={{ margin:0 }}>Live Wayplan Financial Status</h2>
-              <div style={{ color:C.sub, fontSize:12, marginTop:4 }}>Vehicle, driver, rider/helper, total Ways, opening COD, dropped/failed/remaining, cash and mobile collections.</div>
+              <div style={{ color:C.sub, fontSize:12, marginTop:4 }}>Vehicle, driver, rider/helper, total Ways, opening COD, dropped/failed/remaining, and cashier receipts for the selected work date. Missing receipts are not confirmed zero collections.</div>
             </div>
             <Badge status="LIVE" />
           </div>
@@ -634,13 +641,13 @@ export function FinancePortalLivePage({section="overview",allowClear=true}:{sect
               { key: "rider_name", label: "Rider", render:(r)=><>{text(r.rider_name)}<div style={{fontSize:11,color:C.sub}}>{text(r.rider_code)}</div></> },
               { key: "helper_name", label: "Helper", render:(r)=><>{text(r.helper_name)}<div style={{fontSize:11,color:C.sub}}>{text(r.helper_code)}</div></> },
               { key: "total_ways", label: "Total Ways", align:"right" },
-              { key: "opening_cod_amount", label: "Opening COD", align:"right", render:(r)=>money(r.opening_cod_amount) },
+              { key: "opening_cod_amount", label: "Opening COD", align:"right", render:(r)=>sourceMoney(r.opening_cod_amount) },
               { key: "dropped_ways", label: "Dropped", align:"right" },
               { key: "failed_ways", label: "Failed", align:"right" },
               { key: "remaining_ways", label: "Left", align:"right" },
-              { key: "cash_collected", label: "Cash", align:"right", render:(r)=>money(r.cash_collected) },
-              { key: "mobile_banking_collected", label: "Mobile", align:"right", render:(r)=>money(r.mobile_banking_collected) },
-              { key: "actual_collected", label: "Actual", align:"right", render:(r)=>money(r.actual_collected) },
+              { key: "cash_collected", label: "Cash", align:"right", render:(r)=>sourceMoney(r.cash_collected,r.unknown_receipt_count>0) },
+              { key: "mobile_banking_collected", label: "Mobile", align:"right", render:(r)=>sourceMoney(r.mobile_banking_collected,r.unknown_receipt_count>0) },
+              { key: "actual_collected", label: "Actual", align:"right", render:(r)=>sourceMoney(r.actual_collected,r.unknown_receipt_count>0) },
             ]}
           />
         </Card>}
@@ -771,7 +778,7 @@ export function CodSettlementLivePage() {
           { label: "Expected collection", value: money(s.total_expected), color: C.gold },
           { label: "Delivered COD", value: s.delivered_cod_count || 0, color: C.gold },
         ]} />
-        <FinanceCollectionTotals refreshKey={collectionRefresh}/>
+        <FinanceCollectionTotals refreshKey={collectionRefresh} archiveAvailable={false}/>
         <Card>
           <div data-cod-report-actions="true" style={{display:"flex",alignItems:"flex-start",gap:8,flexWrap:"wrap",marginBottom:12,maxWidth:"100%",minWidth:0}}>
             <button type="button" disabled={!filtered.length||state.loading} onClick={()=>void downloadCodExcel()} style={{padding:"10px 14px",borderRadius:9,background:"#f6b84b",color:"#061524",fontWeight:900}}>Export filtered Excel (.xlsx)</button>

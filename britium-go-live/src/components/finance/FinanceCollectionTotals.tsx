@@ -6,18 +6,18 @@ import {exportFinanceExcel,printFinancePdf,type FinanceReport} from '@/lib/finan
 const money=(value:unknown)=>Number(value||0).toLocaleString('en-US',{maximumFractionDigits:2});
 const collectionDisplay=(row:any,key:string)=>{const monetary=['total_collected','cash_collected','digital_collected','unclassified_collected','confirmed_total','pending_total'].includes(key);if(monetary&&Number(row?.unknown_count||0)>0&&Number(row?.total_collected||0)===0)return 'Not recorded';if(monetary&&(row?.[key]===null||row?.[key]===undefined))return 'Not recorded';return money(row?.[key]);};
 const field:React.CSSProperties={minHeight:40,padding:8,color:'#eef8ff',background:'#061524',border:'1px solid #35516a',borderRadius:6};
-export default function FinanceCollectionTotals({refreshKey=0}:{refreshKey?:number}){
+export default function FinanceCollectionTotals({refreshKey=0,archiveAvailable=true}:{refreshKey?:number;archiveAvailable?:boolean}){
  const [from,setFrom]=useState('2026-11-01'),[to,setTo]=useState(''),[group,setGroup]=useState('PERSON');
  const [rows,setRows]=useState<any[]>([]),[error,setError]=useState(''),[loading,setLoading]=useState(false);
  const [ground,setGround]=useState<any>(null),[groundError,setGroundError]=useState('');
  const [reviewQueue,setReviewQueue]=useState<any[]>([]),[reviewError,setReviewError]=useState('');
  const [exportError,setExportError]=useState('');
- useEffect(()=>{let active=true;(async()=>{try{
+ useEffect(()=>{if(!archiveAvailable){setReviewQueue([]);setReviewError("Historical production source was deliberately not copied to UAT.");return;}let active=true;(async()=>{try{
  const data=await completeReport(supabase,"be_report_ground_page_v2",{p_from:"2026-10-20",p_to:"2026-10-22"},r=>JSON.stringify([r.source_sheet,r.source_row,r.sheet_date,r.delivery_way_id]),()=>active);
  if(active){setReviewQueue(Array.isArray(data.rows)?data.rows:[]);setReviewError('');}
- }catch(e:any){if(active)setReviewError(e?.message||'Review queue unavailable');}})();return()=>{active=false;};},[refreshKey]);
+ }catch(e:any){if(active)setReviewError(e?.message||'Review queue unavailable');}})();return()=>{active=false;};},[refreshKey,archiveAvailable]);
 
- useEffect(()=>{let active=true;(async()=>{try{const {data,error}=await (supabase as any).rpc('be_finance_ground_reported_totals_v1',{p_from:'2026-10-20',p_to:'2026-10-22'});if(error||!data?.ok)throw new Error(error?.message||data?.error||'Unavailable');if(active)setGround(data);}catch(e:any){if(active)setGroundError(e.message);}})();return()=>{active=false};},[refreshKey]);
+ useEffect(()=>{if(!archiveAvailable){setGround(null);setGroundError("Historical production source was deliberately not copied to UAT.");return;}let active=true;(async()=>{try{const {data,error}=await (supabase as any).rpc('be_finance_ground_reported_totals_v1',{p_from:'2026-10-20',p_to:'2026-10-22'});if(error||!data?.ok)throw new Error(error?.message||data?.error||'Unavailable');if(active)setGround(data);}catch(e:any){if(active)setGroundError(e.message);}})();return()=>{active=false};},[refreshKey,archiveAvailable]);
  useEffect(()=>{let active=true;if(from&&to&&from>to){setLoading(false);setError('Start date must be on or before end date.');setRows([]);return;}
  setLoading(true);setRows([]);setError('');
  (async()=>{try{const {data,error}=await (supabase as any).rpc('be_finance_collection_totals_v215',{p_from:from||null,p_to:to||null,p_group:group});if(error||!data?.ok)throw new Error(error?.message||data?.message||data?.error||'Unable to load collection totals.');if(active)setRows(Array.isArray(data.rows)?data.rows:[]);}catch(e:any){if(active)setError(e.message);}finally{if(active)setLoading(false);}})();return()=>{active=false;};
