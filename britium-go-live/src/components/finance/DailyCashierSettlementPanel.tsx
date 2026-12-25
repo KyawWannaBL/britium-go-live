@@ -16,7 +16,7 @@ type Way={
  finance_settlement_reference:string|null;wayplan_finance_status:string|null;sync_status:string;
 };
 const fields=[
- ["work_date","Settlement date"],["delivery_way_id","Waybill ID"],["wayplan_id","Wayplan ID"],
+ ["work_date","Wayplan/cashier work date"],["delivery_way_id","Waybill ID"],["wayplan_id","Wayplan ID"],
  ["listed_in_wayplan","In Wayplan (Yes/No)"],["wayplan_team_assigned","Assigned team (Yes/No)"],["cashier_worker_is_assigned","Cashier worker assignment match"],
  ["rider_code","Rider"],["driver_code","Driver"],["helper_code","Helper"],
  ["data_entry_cod_amount","Data Entry COD MMK"],["data_entry_actual_collect","Data Entry actual_collect (raw)"],
@@ -155,7 +155,7 @@ export default function DailyCashierSettlementPanel({mode="finance",client,readO
     wayplan_team_assigned:r.wayplan_team_assigned?"Yes":"No",
     cashier_worker_is_assigned:r.cashier_worker_is_assigned==null?"Not recorded":r.cashier_worker_is_assigned?"Yes":"No"
    }));
-   await downloadParcelXlsx(rows as unknown as Record<string,unknown>[],fields,from,to,"Britium_Cashier_Waybill_Reconciliation_"+from+"_to_"+to+".xlsx");
+   await downloadParcelXlsx(rows as unknown as Record<string,unknown>[],fields,from,to,"Britium_Cashier_Waybill_Reconciliation_"+from+"_to_"+to+".xlsx","Britium Express — Daily Cashier & Waybill Reconciliation","Wayplan/cashier work date (Myanmar)");
   }catch(e){setError(String(e instanceof Error?e.message:e));}
   finally{setBusy(false);}
  }
@@ -165,10 +165,11 @@ export default function DailyCashierSettlementPanel({mode="finance",client,readO
    if(!pop)throw Error("Browser popup blocked");
    const rows=view.map(r=>({
     ...r,listed_in_wayplan:r.listed_in_wayplan?"Yes":"No",
-    wayplan_team_assigned:r.wayplan_team_assigned?"Yes":"No"
+    wayplan_team_assigned:r.wayplan_team_assigned?"Yes":"No",
+    cashier_worker_is_assigned:r.cashier_worker_is_assigned==null?"Not recorded":r.cashier_worker_is_assigned?"Yes":"No"
    }));
    if(!rows.length)throw Error("No matching ways");
-   renderParcelPdf(pop,rows as unknown as Record<string,unknown>[],fields,from,to);
+   renderParcelPdf(pop,rows as unknown as Record<string,unknown>[],fields,from,to,"Britium Express — Daily Cashier & Waybill Reconciliation","Wayplan/cashier work date (Myanmar)");
   }catch(e){pop?.close();setError(String(e instanceof Error?e.message:e));}
   finally{setBusy(false);}
  }
