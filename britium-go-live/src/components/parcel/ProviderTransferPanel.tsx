@@ -3,6 +3,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import { TRANSFER_WAYPLAN_PARCEL_LIMIT } from "@/lib/transferWayplanBulkImport";
 import ProviderTransferBulkLoad from "./ProviderTransferBulkLoad";
+import WarehouseProviderDailyPanel from "./WarehouseProviderDailyPanel";
 
 type Row = {
   canonical_delivery_way_id?: string;
@@ -231,8 +232,8 @@ export default function ProviderTransferPanel({ onDraftCreated }: { onDraftCreat
     });
   }
 
-  if (!isManager) return null;
-  return <details className="mb-4 rounded-xl border border-slate-700 bg-[#0B2133] p-4"
+  if (!isManager) return <WarehouseProviderDailyPanel onRegistered={onDraftCreated} />;
+  return <><WarehouseProviderDailyPanel onRegistered={onDraftCreated} /><details className="mb-4 rounded-xl border border-slate-700 bg-[#0B2133] p-4"
     onToggle={event => { if (event.currentTarget.open && !flags && !busy) void act(refresh); }}>
     <summary className="cursor-pointer font-bold text-slate-100">Provider and branch handovers</summary>
     <div className="my-3 flex flex-wrap items-center gap-3">
@@ -362,5 +363,5 @@ export default function ProviderTransferPanel({ onDraftCreated }: { onDraftCreat
         <button className={button} disabled={busy || !staged || !mixedSite}>Verify mixed route</button>
       </form>
     </section>}
-  </details>;
+  </details></>;
 }
