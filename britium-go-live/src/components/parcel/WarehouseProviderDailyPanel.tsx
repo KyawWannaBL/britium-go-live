@@ -6,12 +6,20 @@ type Assignment = { way_id: string; provider_code: string; provider_reference?: 
 type Reminder = { id: string; registered_at: string; due_at: string; source_name: string; parcel_count: number };
 type Status = { ok: true; branch: string; today: string; starts_on: string | null; active: boolean;
   can_activate: boolean; can_register: boolean; pending_count: number; signed_off: boolean; wayplan_blocked: boolean;
-  pending: Assignment[]; evidence_due: Reminder[] };
+  pending: Assignment[]; evidence_due: Reminder[]; eligible_count?: number; registered_today?: number; no_parcels_allowed?: boolean; signoff_kind?: "NO_PARCELS"|"ASSIGNMENTS_COMPLETE"|null };
 const LIMIT = 500;
 const BUCKET = "be-wh-provider-daily-evidence-v1";
 const HEADERS = ["Delivery Way ID", "Provider Code", "Provider Reference", "Notes"];
 const field = "mt-1 block min-h-10 w-full rounded bg-white px-2 text-slate-950";
 const button = "rounded bg-cyan-700 px-3 py-2 font-semibold text-white disabled:opacity-50";
+const guidedClass = " ring-2 ring-amber-300 ring-offset-2 ring-offset-slate-950 motion-safe:animate-pulse";
+export function warehouseDailyNext(status: Status|null, downloaded: boolean) {
+  if (!status?.can_register) return null;
+  if (status.pending_count>0) return downloaded ? "upload" : "download";
+  if (status.signed_off) return status.evidence_due?.length ? "evidence" : "done";
+  if (status.no_parcels_allowed===true) return "no-parcels";
+  return "complete";
+}
 const describe = (e: unknown) => e instanceof Error ? e.message : String(e);
 const dateTime = (s: string) => new Date(s).toLocaleString("en-GB", { timeZone: "Asia/Yangon" });
 const normalize = (s: string) => s.trim().toUpperCase().replace(/[\s_]+/g," ");
@@ -63,7 +71,7 @@ async function template(rows: Assignment[], branch: string) {
     ["စာရင်းသွင်းပြီး ၂၄ နာရီပြည့်မှ အထောက်အထားတင်ရန် သတိပေးမည်။ ပစ္စည်းလွှဲပြောင်းလက်ခံမှုနှင့် COD ကို ဤနေရာတွင် အတည်မပြုပါနှင့်။"],
     ["Use the existing provider correction workflow for a different provider; this file cannot change tariffs or booked routing."],
     ["If the queue exceeds 500, upload the first file, refresh and download the next batch."],
-    ["Complete daily assignment after the queue reaches zero, including days with no provider parcels."]
+    ["Complete daily assignment after the queue reaches zero. For a genuinely empty day, click No parcel today in the portal."]
   ]);
   guide["!cols"]=[{wch:120}];utils.book_append_sheet(book,guide,"Instructions");
   writeFile(book,"Britium_Provider_Daily_"+branch+".xlsx");
@@ -77,6 +85,7 @@ export default function WarehouseProviderDailyPanel({onRegistered}:{onRegistered
   const [status,setStatus]=useState<Status|null>(null);
   const [busy,setBusy]=useState(false),[message,setMessage]=useState(""),[error,setError]=useState("");
   const [start,setStart]=useState(""),[reason,setReason]=useState("");
+  const [downloadedKey,setDownloadedKey]=useState("");
   const importInput=useRef<HTMLInputElement>(null);
   const running=useRef(false),version=useRef(0);
   const refresh=useCallback(async ()=>{
@@ -104,7 +113,7 @@ export default function WarehouseProviderDailyPanel({onRegistered}:{onRegistered
       const rows=await readAssignments(file);
       const result=await rpc<{registered:number;already_registered:number}>("be_wh_provider_daily_register_v1",{p_branch:activeBranch,p_rows:rows,p_source_name:file.name});
       setMessage(result.registered+" parcels registered; "+result.already_registered+" already registered. အထောက်အထားကို ၂၄ နာရီပြည့်မှ တင်ရန် သတိပေးပါမည်။");
-      onRegistered?.();await refresh();
+      setDownloadedKey("");onRegistered?.();await refresh();
     });
   }
   async function uploadEvidence(reminder:Reminder,file:File){
@@ -129,6 +138,17 @@ export default function WarehouseProviderDailyPanel({onRegistered}:{onRegistered
       setReason("");setMessage(pause?"Training mode restored.":"Enforcement start date saved.");await refresh();
     });
   }
+  const guideKey=status?status.branch+":"+status.today:"";
+  const next=warehouseDailyNext(status,downloadedKey===guideKey);
+  const activeGuide=(step:string)=>!busy&&next===step?guidedClass:"";
+  const nextInstructions:Record<string,string>={
+    download:"Step 1 — Download pending assignments / အဆင့် ၁ — ကျန်ရှိစာရင်း Excel ရယူပါ။",
+    upload:"Step 2 — Fill and upload the Excel file / အဆင့် ၂ — Excel ဖြည့်၍ စာရင်းတင်ပါ။",
+    "no-parcels":"Confirm no provider parcels today / ယနေ့ ပြင်ပဝန်ဆောင်မှုပို့ရန် ပါဆယ်မရှိကြောင်း အတည်ပြုပါ။",
+    complete:"Step 3 — Complete daily assignment / အဆင့် ၃ — နေ့စဉ်တာဝန် ပြီးစီးကြောင်း အတည်ပြုပါ။",
+    evidence:"Daily assignment complete — upload overdue supporting documents / နေ့စဉ်တာဝန် ပြီးစီးပါပြီ။ ၂၄ နာရီပြည့် အထောက်အထား တင်ပါ။",
+    done:status?.signoff_kind==="NO_PARCELS"?"No parcels confirmed today / ယနေ့ ပါဆယ်မရှိကြောင်း အတည်ပြုပြီး။":"Daily assignment complete / နေ့စဉ်တာဝန် ပြီးစီးပါပြီ။"
+  };
   if(!allowed)return null;
   return <section className="mb-4 rounded-xl border border-cyan-700 bg-[#0B2133] p-4 text-slate-100" aria-label="Warehouse daily provider assignment">
     <div className="flex flex-wrap items-center gap-3 justify-between">
@@ -153,14 +173,18 @@ export default function WarehouseProviderDailyPanel({onRegistered}:{onRegistered
       </div>
       {status.wayplan_blocked&&<p role="alert" className="mb-3 rounded bg-amber-950 p-3 text-amber-200">Wayplan creation blocked until daily provider registration is complete. နေ့စဉ်တာဝန် ပြီးစီးမှ Wayplan ဖန်တီးနိုင်ပါမည်။</p>}
       <p className="text-sm text-slate-300">Download the source-backed template, register up to 500 parcels at once, then complete the day. No evidence or approval at initial upload. Physical custody, delivery and COD remain separate.</p>
+      {next&&<p role="status" className="mt-3 rounded border border-amber-500/60 bg-amber-950/30 p-3 font-semibold text-amber-100">{nextInstructions[next]}</p>}
       {status.can_register&&<div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className={button} disabled={busy} onClick={()=>void act(()=>template([],status.branch))}>Blank Excel template</button>
-        <button type="button" className={button} disabled={busy||!status.pending_count} onClick={()=>void act(()=>template(status.pending.slice(0,LIMIT),status.branch))}>Download pending assignments ({Math.min(LIMIT,status.pending_count)})</button>
+        <button type="button" className={button+activeGuide("download")} aria-current={next==="download"?"step":undefined} disabled={busy||!status.pending_count} onClick={()=>void act(async()=>{await template(status.pending.slice(0,LIMIT),status.branch);setDownloadedKey(guideKey);})}>Download pending assignments ({Math.min(LIMIT,status.pending_count)})</button>
         <input hidden ref={importInput} type="file" accept=".xlsx,.xls,.csv" onChange={importFile}/>
-        <button type="button" className={button} disabled={busy} onClick={()=>importInput.current?.click()}>Bulk upload / စာရင်းတင်ရန်</button>
-        <button type="button" className={button} disabled={busy||status.pending_count>0||(status.signed_off&&!status.pending_count)} onClick={()=>void act(async()=>{
+        <button type="button" className={button+activeGuide("upload")} aria-current={next==="upload"?"step":undefined} disabled={busy} onClick={()=>importInput.current?.click()}>Bulk upload / စာရင်းတင်ရန်</button>
+        {status.no_parcels_allowed===true?<button type="button" className={button+activeGuide("no-parcels")} aria-current={next==="no-parcels"?"step":undefined} disabled={busy} onClick={()=>void act(async()=>{
+          await rpc("be_wh_provider_daily_no_parcels_v1",{p_branch:status.branch,p_work_date:status.today});setMessage("No provider parcels confirmed for "+status.today+".");await refresh();
+        })}>No parcel today / ယနေ့ ပါဆယ်မရှိပါ</button>:
+        <button type="button" className={button+activeGuide("complete")} aria-current={next==="complete"?"step":undefined} disabled={busy||status.pending_count>0||(status.signed_off&&!status.pending_count)} onClick={()=>void act(async()=>{
           await rpc("be_wh_provider_daily_complete_v1",{p_branch:status.branch});setMessage("Daily provider assignment completed.");await refresh();
-        })}>Complete daily assignment</button>
+        })}>Complete daily assignment</button>}
       </div>}
       {status.pending_count>0&&<details className="mt-3 rounded border border-slate-600 p-2">
         <summary className="cursor-pointer">Pending provider parcels ({status.pending_count})</summary>
@@ -171,9 +195,9 @@ export default function WarehouseProviderDailyPanel({onRegistered}:{onRegistered
       </details>}
       {status.evidence_due.length>0&&<div role="status" className="mt-4 rounded border border-amber-600 bg-amber-950/30 p-3">
         <h3 className="font-semibold text-amber-200">24-hour supporting document reminders / ၂၄ နာရီပြည့် အထောက်အထားတင်ရန်</h3>
-        {status.evidence_due.map(r=><div key={r.id} className="mt-2 flex flex-wrap items-center gap-3 border-t border-slate-600 pt-2 text-sm">
+        {status.evidence_due.map((r,index)=><div key={r.id} className="mt-2 flex flex-wrap items-center gap-3 border-t border-slate-600 pt-2 text-sm">
           <div className="flex-1 min-w-0"><p className="break-all">{r.source_name} · {r.parcel_count} parcels</p><p className="text-slate-300">Due {dateTime(r.due_at)} (Myanmar)</p></div>
-          {status.can_register&&<label className={button+" cursor-pointer"}>Upload evidence<input className="sr-only" type="file" disabled={busy} accept=".pdf,.png,.jpg,.jpeg,.xlsx" onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void uploadEvidence(r,f);}}/></label>}
+          {status.can_register&&<label className={button+" cursor-pointer"+(index===0?activeGuide("evidence"):"")} aria-current={index===0&&next==="evidence"?"step":undefined}>Upload evidence<input className="sr-only" type="file" disabled={busy} accept=".pdf,.png,.jpg,.jpeg,.xlsx" onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void uploadEvidence(r,f);}}/></label>}
         </div>)}
       </div>}
       {status.can_activate&&<form onSubmit={e=>configure(e)} className="mt-4 grid gap-2 border-t border-slate-600 pt-3 sm:grid-cols-2">
@@ -186,3 +210,4 @@ export default function WarehouseProviderDailyPanel({onRegistered}:{onRegistered
     </>}
   </section>;
 }
+
