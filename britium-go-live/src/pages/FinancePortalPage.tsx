@@ -20,12 +20,14 @@ import DocumentaryClosingWorkspace from "@/components/finance/DocumentaryClosing
 import MonthlyVerificationTasks from "@/components/finance/MonthlyVerificationTasks";
 import FinanceCloseVerification from "@/components/finance/FinanceCloseVerification";
 import FinanceUnfinishedVerification from "@/components/finance/FinanceUnfinishedVerification";
+import ManagementAuditQueries from "@/components/finance/ManagementAuditQueries";
 import FinancialCloseEvidencePanel from "@/components/finance/FinancialCloseEvidencePanel";
 import FinancialClosingProfitability from "@/components/finance/FinancialClosingProfitability";
 import PeriodReconciliationReport from "@/components/finance/PeriodReconciliationReport";
 
 const sections=[
  {id:"assignment",label:"Daily Finance Tasks & Reports",mm:"နေ့စဉ် ဘဏ္ဍာရေးတာဝန်နှင့် အစီရင်ခံစာ",icon:FileCheck2,color:"#facc15",description:"Complete opening verification and the official Finance worksheets.",action:"Complete daily tasks"},
+ {id:"audit-queries",label:"Management Audit Queries",mm:"စီမံခန့်ခွဲမှု ဘဏ္ဍာရေးမေးမြန်းချက်များ",icon:ClipboardCheck,color:"#22c55e",description:"Respond to specific management findings with source evidence and approval; no financial postings.",action:"Open audit queries"},
  {id:"unfinished",label:"Unfinished Verification",mm:"မပြီးစီးသေးသော တိုက်စစ်မှု",icon:ClipboardCheck,color:"#2dd4bf",description:"Complete outstanding evidence tasks with step-by-step Myanmar instructions.",action:"Open guided verification"},
  {id:"overview",label:"Overview",mm:"ခြုံငုံကြည့်ရှုမှု",icon:LayoutDashboard,color:"#38bdf8",description:"See today's money, Wayplans and live field-collection health.",action:"Review live position"},
  {id:"cashier",label:"Cashier Intake",mm:"ငွေလက်ခံမှတ်တမ်း",icon:WalletCards,color:"#34d399",description:"Register verified cash receipts and compare each Way ID with Data Entry.",action:"Record actual receipt"},
@@ -43,6 +45,7 @@ type FinanceTab=typeof sections[number]["id"];
 const valid=(v:string|null):v is FinanceTab=>sections.some(s=>s.id===v);
 const guidance:Record<FinanceTab,{headline:string;steps:string[];note:string}>={
  assignment:{headline:"Review the daily checklist and independent verification",steps:["Review the previous day’s matched records and opening evidence","Complete the predefined checklists and independent review","Use official assignment worksheets and supporting documents"],note:"Sundays and registered holidays are optional. Mandatory enforcement begins only from the Super Admin-approved start date."},
+ "audit-queries":{headline:"တင်ပြပြီးသားစာရင်းမှ ကွာဟချက်များကိုသာ ရှင်းလင်းရန်",steps:["သက်ဆိုင်ရာ မေးခွန်းနှင့် မူရင်းတန်ဖိုးကို ကြည့်ပါ။","ရှိပြီးသား အထောက်အထားနှင့် ဖြေကြားချက် တင်ပါ။","စီမံခန့်ခွဲမှုမှ သီးခြားစိစစ်၍ အတည်ပြုပါ။"],note:"ငွေစာရင်းကို အလိုအလျောက် မပြောင်းလဲပါ။"},
  unfinished:{headline:"မပြီးစီးသေးသော ဘဏ္ဍာရေးတာဝန် တစ်ခုချင်း ဖြေရှင်းရန်",steps:["တာဝန်နှင့် သက်ဆိုင်ရာကာလကို ရွေးပါ။","စာရင်း၊ အထောက်အထားနှင့် ကွာခြားချက်ကို တိုက်စစ်ပါ။","သီးခြားစိစစ်ပြီးမှ အတည်ပြုပါ။"],note:"အတည်ပြုပြီးမှ ပြီးစီးသည်။ ငွေစာရင်း အလိုအလျောက် မတင်ပါ။"},
  overview:{headline:"Start with verified sources",steps:["Review live collection indicators","Inspect Wayplan and team status","Open the relevant workflow tab to act"],note:"An amount shown in the overview is not, by itself, evidence of bank receipt."},
  cashier:{headline:"Record real cash custody",steps:["Filter by Myanmar business date and worker","Select an original Way ID and verify the assigned team","Enter actual MMK, payment type and independent receipt reference","Review the difference and register the cashier entry"],note:"A cashier receipt never automatically marks COD SETTLED or the parcel DELIVERED."},
@@ -133,7 +136,7 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
    else setNavigationNotice(language==="my"?"ဘဏ္ဍာရေး ခွင့်ပြုချက် စစ်ဆေးနေပါသည်။ အခြေအနေ ပြန်တင်ပြီး ထပ်မံကြိုးစားပါ။":"Finance authorization is not ready. Refresh status and retry.");
    return false;
   }
-  if(active==="unfinished"&&next!==active&&guidedDirty.current&&!window.confirm("မသိမ်းရသေးသော ဘဏ္ဍာရေးမှတ်တမ်းများရှိသည်။ အခြားလုပ်ငန်းသို့ သွားမည်လား။"))return false;
+  if((active==="unfinished"||active==="audit-queries")&&next!==active&&guidedDirty.current&&!window.confirm("မသိမ်းရသေးသော ဘဏ္ဍာရေးမှတ်တမ်းများရှိသည်။ အခြားလုပ်ငန်းသို့ သွားမည်လား။"))return false;
   if(active==="assignment"&&next!==active&&assignmentDirty.current&&!window.confirm(language==="my"?"မူကြမ်းမသိမ်းဘဲ Finance Assignment Reports မှ ထွက်မည်လား။":"Leave Finance Assignment Reports without saving the draft?"))return false;
   setNavigationNotice("");
   return true;
@@ -288,6 +291,7 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
    <div ref={panelRef} tabIndex={-1} id={"finance-panel-"+active} role="tabpanel" aria-labelledby={"finance-tab-"+active} className="scroll-mt-44 outline-none animate-in fade-in slide-in-from-bottom-1 duration-300">
     {active!=="assignment"&&<div className="mb-3 flex justify-start"><button type="button" onClick={()=>setTab("assignment")} className="inline-flex items-center gap-2 rounded-lg border border-sky-400/40 px-3 py-2 text-sm text-sky-100 hover:bg-sky-400/15 focus-visible:outline focus-visible:outline-sky-400"><ChevronLeft size={16}/>{language==="my"?"နေ့စဉ် ဘဏ္ဍာရေးတာဝန်များသို့ ပြန်ရန်":"Back to Daily Finance Tasks"}</button></div>}
     {active==="assignment"&&<div className="space-y-4"><FinanceDailyTasks language={language} businessDate={daily.status?.today} initialDay={workDate} onRefresh={()=>void daily.refresh()} onOpenSource={openTaskSource}/><div id="assignment-report-workspace" className="scroll-mt-44"><FinanceAssignmentReports language={language} onDirtyChange={trackAssignmentDirty} canRegisterTemplate={daily.status?.can_manage_holidays===true}/></div><FinancialCloseEvidencePanel screen="closing" initialMonth={params.get("closeMonth")} initialStream={params.get("closeWorkstream")} onOpenClosing={(month,stream)=>{if(canOpenWorkflow("closing"))navigate("/finance?tab=closing&focus=workflow&closeMonth="+month+"&closeWorkstream="+stream);}}/></div>}
+    {active==="audit-queries"&&<ManagementAuditQueries onDirtyChange={trackGuidedDirty}/>}
     {active==="unfinished"&&<FinanceUnfinishedVerification onDirtyChange={trackGuidedDirty} onOpenSource={openGuidedSource} onOpenReports={openGuidedReports} initialMonth={params.get("closeMonth")} dailyPending={daily.status?.tasks.filter(t=>t.stage!=="VERIFIED").length}/>}
     {active==="overview"&&<FinancePortalLivePage section="overview"/>}
     {active==="cashier"&&<DailyCashierSettlementPanel mode="finance" initialDay={workDate} initialFrom={sourceFrom} initialThrough={sourceTo}/>}
@@ -313,4 +317,5 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
   </div>
  </main>;
 }
+
 
