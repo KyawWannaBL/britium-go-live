@@ -1,6 +1,6 @@
 // LIVE: pickup submit uses be_submit_pickup_request canonical backend.
 import { revisedFeePolicyApplies } from "@/lib/revisedFeePolicy";
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Package, Download, UploadCloud, Calendar, Filter, Printer } from "lucide-react";
 
@@ -89,6 +89,9 @@ const t = TRANSLATIONS[activeLang];
   const [merchantOptionsError, setMerchantOptionsError] = useState("");
   const [autofilling, setAutofilling] = useState(false);
   const [merchantQuery, setMerchantQuery] = useState("");
+  const [submittingPickup, setSubmittingPickup] = useState(false);
+  const submittingPickupRef = useRef(false);
+  const pickupAttemptRef = useRef<{ key: string; id: string; confirmed: boolean } | null>(null);
 
   const [formData, setFormData] = useState({
     dateFrom: "",
@@ -100,7 +103,7 @@ const t = TRANSLATIONS[activeLang];
     declaredItemValue: "",
     contactPerson: "",
     phone: "",
-    pickupDate: new Date().toISOString().split("T")[0],
+    pickupDate: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Yangon", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()),
     address: "",
     township: "",
     city: "",
@@ -197,8 +200,9 @@ const t = TRANSLATIONS[activeLang];
     setFormData(prev => ({ ...prev, [e.target.name]: e.target.value }));
   };
 
-  // --- FIX 3: Submit button is currently inactive ---
+  // Submit a pickup once; an intentional same-day addition gets a separate ID.
   async function submitPickupRequest() {
+    if (submittingPickupRef.current) return;
     if (!formData.merchantCode) {
       alert(activeLang === "my"
         ? "Merchant Master ထဲမှ merchant ကို စာရိုက်ရှာပြီး suggestion တစ်ခု ရွေးပါ။"
@@ -224,26 +228,58 @@ const t = TRANSLATIONS[activeLang];
       remark: formData.instructions
     };
 
-    const { data, error } = await supabase.rpc("be_submit_pickup_request", {
-      p_payload: payload
+    // Keep the same request token for retries of unchanged form details.
+    // The backend returns the existing result if a response was lost.
+    const key = JSON.stringify(payload);
+    let attempt = pickupAttemptRef.current;
+    if (!attempt || attempt.key !== key) {
+      attempt = { key, id: crypto.randomUUID(), confirmed: false };
+      pickupAttemptRef.current = attempt;
+    }
+    const submission = attempt;
+    const submit = () => supabase.rpc("be_submit_pickup_request", {
+      p_payload: {
+        ...payload,
+        pickup_submission_id: submission.id,
+        allow_additional_pickup: submission.confirmed,
+      }
     });
 
-    if (error) {
-      console.error(error);
-      alert(error.message);
-      return;
+    submittingPickupRef.current = true;
+    setSubmittingPickup(true);
+    try {
+      let { data, error } = await submit();
+      if (!error && data?.code === "PICKUP_ALREADY_EXISTS" && data?.can_register_additional === true && !submission.confirmed) {
+        const confirmed = window.confirm(activeLang === "my"
+          ? "ဤကုန်သည်အတွက် ယနေ့ Pickup တစ်ခု ရှိပြီးသားဖြစ်ပါသည်။ ယခင်စာရင်းကို မပြောင်းဘဲ Pickup အသစ် ထပ်မံစာရင်းသွင်းမည်လား။"
+          : "A pickup already exists for this merchant/date and ID. Register a separate additional pickup now? The previous pickup will remain unchanged.");
+        if (!confirmed) {
+          pickupAttemptRef.current = null;
+          return;
+        }
+        submission.confirmed = true;
+        ({ data, error } = await submit());
+      }
+      if (error) {
+        alert(error.message);
+        return;
+      }
+      if (data?.ok !== true) {
+        alert(data?.message || data?.error || data?.code || "Pickup request could not be submitted. Please check the form and try again.");
+        return;
+      }
+      pickupAttemptRef.current = null;
+      const success = activeLang === "my" ? "Pickup တောင်းဆိုမှု အောင်မြင်ပါသည်" : "Pickup request submitted successfully";
+      alert(data.pickup_id ? success + " · " + data.pickup_id : success);
+
+      setMerchantQuery("");
+      setFormData(prev => ({ ...prev, merchantCode: "", businessType: "", contactPerson: "", phone: "", address: "", township: "", instructions: "" }));
+    } catch (error: unknown) {
+      alert(error instanceof Error ? error.message : "Could not confirm the pickup submission. Retry the same form to check its result safely.");
+    } finally {
+      submittingPickupRef.current = false;
+      setSubmittingPickup(false);
     }
-
-    if (data?.ok !== true) {
-      alert(data?.message || data?.error || data?.code || "Pickup request could not be submitted. Please check the form and try again.");
-      return;
-    }
-
-    alert(activeLang === "my" ? "Pickup တောင်းဆိုမှု အောင်မြင်ပါသည်" : "Pickup request submitted successfully");
-
-    // Optional: clear form after submit
-    setMerchantQuery("");
-    setFormData(prev => ({ ...prev, merchantCode: "", businessType: "", contactPerson: "", phone: "", address: "", township: "", instructions: "" }));
   }
 
   // --- STYLING (Matches User Liveups perfectly) ---
@@ -282,8 +318,8 @@ const t = TRANSLATIONS[activeLang];
             <button onClick={() => window.print()} className="flex items-center justify-center gap-2 bg-transparent hover:bg-[#1a3a5c] text-[#c8dff0] px-5 py-3 rounded-xl text-sm font-medium transition-colors whitespace-nowrap border border-[#1a3a5c]">
               <Printer size={16}/> {t.btnPrint}
             </button>
-            <button onClick={submitPickupRequest} className="flex items-center justify-center gap-2 bg-[#f6b84b] hover:bg-[#e5a93a] text-[#061524] px-6 py-3 rounded-xl text-sm font-bold transition-colors whitespace-nowrap shadow-[0_0_15px_rgba(246,184,75,0.2)]">
-              <UploadCloud size={18}/> {t.btnSubmit}
+            <button type="button" onClick={submitPickupRequest} disabled={submittingPickup} className="flex items-center justify-center gap-2 bg-[#f6b84b] hover:bg-[#e5a93a] text-[#061524] px-6 py-3 rounded-xl text-sm font-bold transition-colors whitespace-nowrap shadow-[0_0_15px_rgba(246,184,75,0.2)] disabled:opacity-50 disabled:cursor-not-allowed">
+              <UploadCloud size={18}/> {submittingPickup ? t.loading : t.btnSubmit}
             </button>
           </div>
         </div>
