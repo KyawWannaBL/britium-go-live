@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+const wh=fs.readFileSync(process.argv[2]||'src/components/parcel/WarehouseProviderDailyPanel.tsx','utf8');
+const fin=fs.readFileSync(process.argv[3]||'src/components/finance/FinanceDailyTasks.tsx','utf8');
+const fn=(src,name,signature)=> {
+ const match=src.match(new RegExp('export function '+name+'\\([^\\n]+\\) \\{[\\s\\S]*?\\n\\}'));
+ assert(match,name+' not found');
+ return new Function('return ('+match[0].replace('export function '+name+'('+signature+')','function '+name+'('+signature.split(',').map(x=>x.split(':')[0].trim()).join(',')+')')+')')();
+};
+const warehouse=fn(wh,'warehouseDailyNext','status: Status|null, downloaded: boolean');
+const finance=fn(fin,'financeDailyNext','tasks: DailyTask[], canSubmit: boolean');
+const s={can_register:true,pending_count:0,signed_off:false,no_parcels_allowed:true};
+assert.equal(warehouse(null,false),null);
+assert.equal(warehouse({...s,can_register:false},false),null);
+assert.equal(warehouse(s,false),'no-parcels');
+assert.equal(warehouse({...s,signed_off:true},false),'done');
+assert.equal(warehouse({...s,signed_off:true,evidence_due:[{}]},false),'evidence');
+assert.equal(warehouse({...s,pending_count:6},false),'download');
+assert.equal(warehouse({...s,pending_count:6},true),'upload');
+assert.equal(warehouse({...s,no_parcels_allowed:false},true),'complete');
+assert.equal(warehouse({...s,no_parcels_allowed:undefined},false),'complete');
+const pending={stage:'PENDING'},verified={stage:'VERIFIED'},submitted={stage:'SUBMITTED',can_verify:false,can_return:false},returned={stage:'RETURNED'},review={...submitted,can_verify:true},exception={...submitted,can_return:true};
+assert.equal(finance([verified,submitted,pending],true),pending);
+assert.equal(finance([verified,submitted],true),undefined);
+assert.equal(finance([pending,review],false),review);
+assert.equal(finance([verified,exception],false),exception);
+assert.equal(finance([verified,returned],true),returned);
+assert.equal(finance([verified,pending],false),undefined);
+for(const src of [wh,fin]){assert(src.includes('motion-safe:animate-pulse'));assert(src.includes('aria-current='));}
+assert(wh.includes('be_wh_provider_daily_no_parcels_v1'));
+assert(wh.includes('p_work_date:status.today'));
+console.log('PASS: 15 guidance-state cases and accessible action linkage');
