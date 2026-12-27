@@ -118,10 +118,10 @@ export const hubReports: Definition[] = [
     columns(["account_code", "Account"], ["account_name", "Account name"], ["account_type", "Type"],
       amount("debit_amount", "Cumulative debit"), amount("credit_amount", "Cumulative credit"), amount("amount", "Net balance"))),
   defined("cash", "Cash flow", "accounting", posted,
-    columns(["account_code", "Account"], ["account_name", "Account name"], amount("inflows", "Inflows"), amount("outflows", "Outflows"), amount("net_movement", "Net movement")),
+    columns(["account_code", "Account"], ["account_name", "Account name"], amount("inflows", "Inflows"), amount("outflows", "Outflows"), amount("net_movement", "Net movement"), ["posted_lines","Posted lines","number"]),
     "periodic", "cash_flow"),
   defined("positions", "Receivables & payables", "accounting", "Closing balance through the end date",
-    columns(["metric", "Ledger position"], amount("amount", "Closing balance")), "periodic", "receivables_payables"),
+    columns(["metric", "Ledger position"], amount("amount", "Closing balance"), ["posted_lines","Posted lines","number"]), "periodic", "receivables_payables"),
   defined("channels", "Payment channel activity", "accounting", "Finance submission entry date",
     columns(["payment_method", "Method"], ["submissions", "Submissions", "number"], amount("total_activity", "Recorded activity")), "periodic", "payment_channels",
     "Recorded finance activity may combine different transaction types. Use Cash Flow for posted net cash movement."),
@@ -137,11 +137,6 @@ export const hubReports: Definition[] = [
   defined("flags", "Accounting exceptions", "accounting", "Accounting exception date",
     columns(["created_at", "Recorded"], ["flag_no", "Flag"], ["severity", "Severity"], ["status", "Status"], ["reason", "Reason"], amount("amount", "Flag amount")), "audit", "fraud_flags"),
 ];
-
-const periodLabels: Record<string, string> = {
-  accounts_receivable_closing: "Accounts receivable", accounts_payable_closing: "Accounts payable",
-  rider_payable_closing: "Rider payable", cod_pending_remittance_closing: "COD pending remittance",
-};
 
 const rowArray = (input: unknown): Row[] => Array.isArray(input) ? input : [];
 
@@ -170,6 +165,7 @@ export async function loadHubReport(
   const params = { p_from: period.from, p_to: period.to };
   let rows: Row[];
   let summary: Row | null = null;
+  let sourceNote: string | undefined;
   if (source === "hub") {
     const data = await rpc("be_birds_eye_finance_report_v1", {
       p_report: ["cogs", "overheads"].includes(id) ? "pnl" : id,
@@ -181,9 +177,16 @@ export async function loadHubReport(
     if (id === "overheads") rows = rows.filter(row => row.account_type === "EXPENSE");
   } else if (source === "periodic") {
     const data = await rpc("be_accounting_periodic_report_v2", params, signal);
-    rows = id === "positions"
-      ? Object.entries(periodLabels).map(([key, metric]) => ({ metric, amount: data[section!]?.[key] }))
-      : rowArray(data[section!]?.rows);
+    if(id==="positions"){
+      if(!Array.isArray(data.receivables_payables?.rows))throw Error("Posted account-family report not available; refresh after synchronization.");
+      rows=rowArray(data.receivables_payables.rows);
+      sourceNote="Posted MMK ledger balances through "+period.to+". "+String(data.posted_journals_through??"Unknown")+" posted journals through this date. Zero with zero posted lines means no GL posting in that account family, not proof that all operational settlements are paid. Outstanding operational merchant/provider batches are separate.";
+    }else if(id==="cash"){
+      if(typeof data.cash_flow?.posted_lines!=="number")throw Error("Posted cash-account report not available; refresh after synchronization.");
+      rows=rowArray(data.cash_flow.rows);
+      if(!rows.length)rows=[{account_code:"—",account_name:"No posted cash/bank/wallet movements",inflows:0,outflows:0,net_movement:0,posted_lines:0}];
+      sourceNote=String(data.posted_journals_in_period??"Unknown")+" posted MMK journals in period; "+String(data.cash_flow.posted_lines)+" posted cash/bank/wallet lines. Includes existing cash, bank, wallet, cash-in-transit and holding account codes. No posted movements is not proof of no real receipts or payments; verify source statements and unposted activity.";
+    }else rows=rowArray(data[section!]?.rows);
   } else {
     const data = await rpc("be_accounting_audit_report_v2", { ...params, p_limit: 1000 }, signal);
     rows = rowArray(data[section!]);
@@ -210,7 +213,7 @@ export async function loadHubReport(
       generatedAt: new Date(), filters: { From: period.from, Through: period.to, "Date basis": basis,
         "Exact Way ID": id === "parcel-finance" ? way.trim() || undefined : undefined },
       columns: definition.columns, rows: formatRows(rows, definition.columns),
-      note: definition.note || "Source-backed internal report. Blank amounts indicate that no value was recorded.",
+      note: sourceNote || definition.note || "Source-backed internal report. Blank amounts indicate that no value was recorded.",
     },
   };
 }
@@ -227,3 +230,4 @@ export async function loadWayFinance(way: string, period: ReportPeriod, signal?:
     filters: { "Way ID": way, "Date basis": "All recorded linked financial history" }, note: wayNote,
   };
 }
+
