@@ -1,0 +1,6 @@
+-- UAT-only constraint alignment with production: permits existing THIRD_PARTY_TRANSFER mode.
+alter table public.be_data_entry_parcel_details
+ drop constraint be_data_entry_delivery_mode_v19_ck,
+ drop constraint be_data_entry_handoff_station_v19_ck,
+ add constraint be_data_entry_delivery_mode_v19_ck check (delivery_route_mode is null or delivery_route_mode in ('DOORSTEP_MAP','ROYAL_EXPRESS','HIGHWAY_BUS_STATION','THIRD_PARTY_TRANSFER')),
+ add constraint be_data_entry_handoff_station_v19_ck check (delivery_route_mode is null or (delivery_route_mode='DOORSTEP_MAP' and location_required and handoff_station_code is null and handoff_station_name is null) or (delivery_route_mode in ('ROYAL_EXPRESS','THIRD_PARTY_TRANSFER') and not location_required and handoff_station_code is null and handoff_station_name is null) or (delivery_route_mode='HIGHWAY_BUS_STATION' and not location_required and handoff_station_code in ('AUNG_MINGALAR','DAGON_AYAR_THIRI','OTHER') and length(btrim(coalesce(handoff_station_name,'')))>=3));
