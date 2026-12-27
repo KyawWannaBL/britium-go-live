@@ -29,4 +29,9 @@ assert.equal(finance([verified,pending],false),undefined);
 for(const src of [wh,fin]){assert(src.includes('motion-safe:animate-pulse'));assert(src.includes('aria-current='));}
 assert(wh.includes('be_wh_provider_daily_no_parcels_v1'));
 assert(wh.includes('p_work_date:status.today'));
+assert(fin.includes('DailyTrainingReadiness openInitially'));
+assert(wh.includes('DailyTrainingReadiness'));
+assert(fin.includes('const guide=(en:string,my:string)'));
+assert(wh.includes('setDownloadedKey("");onRegistered?.();await refresh()'));
+assert(wh.includes('ပြီးစီးကြောင်း အတည်ပြုရန်'));
 console.log('PASS: 15 guidance-state cases and accessible action linkage');
