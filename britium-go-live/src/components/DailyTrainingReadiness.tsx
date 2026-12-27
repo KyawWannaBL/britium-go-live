@@ -1,4 +1,5 @@
 import {useCallback,useEffect,useRef,useState} from "react";
+import StaffDailyReadiness from "@/components/StaffDailyReadiness";
 import {supabase} from "@/integrations/supabase/client";
 
 type FinanceDay={day:string;optional:boolean;holiday:string|null;total:number;verified:number;submitted:number;returned:number;pending:number;open_exceptions:number};
@@ -31,6 +32,7 @@ export default function DailyTrainingReadiness({openInitially=false}:{openInitia
   <summary className="cursor-pointer text-lg font-bold text-sky-200">Super Admin · နေ့စဉ်တာဝန်ပြီးစီးမှုနှင့် အဆင်သင့်ဖြစ်မှု / Daily training readiness</summary>
   <div className="mt-3 space-y-4">
    <p className="text-sm text-slate-300">ဤစာရင်းသည် လက်ရှိမှတ်တမ်းများကိုသာ ဖော်ပြပါသည်။ ဝန်ထမ်းကျွမ်းကျင်မှုကို Super Admin ကိုယ်တိုင်ဆုံးဖြတ်ပြီး စတင်ရက်ကို သီးခြားသတ်မှတ်ရပါမည်။ အလိုအလျောက် မဖြစ်မနေ သတ်မှတ်ခြင်း မရှိပါ။ <span className="block">Recorded task completion is evidence for your decision, not an automatic assessment of staff proficiency. This monitor never activates enforcement.</span></p>
+   {open&&<StaffDailyReadiness/>}
    <div className="flex flex-wrap items-end gap-3"><label className="text-sm">နောက်ဆုံးရက်များ / History <select className="ml-2 rounded border border-slate-500 bg-slate-900 p-2" value={days} onChange={e=>{setData(null);setDays(Number(e.target.value));}}>{[7,14,30].map(d=><option key={d} value={d}>{d} ရက် / days</option>)}</select></label><button type="button" className={button} disabled={loading} onClick={()=>void refresh()}>ပြန်တင်ရန် / Refresh</button>{data&&<span className="text-xs text-slate-400">Updated: {new Date(data.generated_at).toLocaleString("en-GB",{timeZone:"Asia/Yangon"})} MMT</span>}</div>
    {loading&&!data&&<p role="status">ရယူနေပါသည် / Loading actual records…</p>}
    {error&&<p role="alert" className="rounded bg-red-950 p-3 text-red-200">မှတ်တမ်းမရနိုင်ပါ / Status unavailable — {error}. Do not interpret as zero completion.</p>}
