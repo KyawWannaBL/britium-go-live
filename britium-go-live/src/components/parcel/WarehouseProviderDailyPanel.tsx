@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import DailyTrainingReadiness from "@/components/DailyTrainingReadiness";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -103,7 +104,7 @@ export default function WarehouseProviderDailyPanel({onRegistered}:{onRegistered
   },[allowed,refresh]);
   async function act(action:()=>Promise<void>){
     if(running.current)return;running.current=true;setBusy(true);setMessage("");setError("");
-    try{await action();}catch(e){setError(describe(e));}finally{running.current=false;setBusy(false);}
+    try{await action();window.dispatchEvent(new Event("britium-warehouse-control-changed"));}catch(e){setError(describe(e));}finally{running.current=false;setBusy(false);}
   }
   async function importFile(e:ChangeEvent<HTMLInputElement>){
     const file=e.target.files?.[0];e.target.value="";
@@ -168,15 +169,15 @@ export default function WarehouseProviderDailyPanel({onRegistered}:{onRegistered
       <div className="my-3 flex flex-wrap items-center gap-3 text-sm">
         <span className="rounded bg-slate-800 px-3 py-2">{status.branch} · {status.today}</span>
         <span className="rounded bg-slate-800 px-3 py-2">{status.active?"Mandatory":status.starts_on?"Scheduled: "+status.starts_on:"Training / မပိတ်သေးပါ"}</span>
-        <span className="rounded bg-slate-800 px-3 py-2">Unregistered: {status.pending_count}</span>
-        <span className="rounded bg-slate-800 px-3 py-2">{status.signed_off&&!status.pending_count?"Daily task complete":"Daily task incomplete"}</span>
+        <span className="rounded bg-slate-800 px-3 py-2">Unregistered / တင်ရန်ကျန်: {status.pending_count}</span>
+        <span className="rounded bg-slate-800 px-3 py-2">{status.signed_off&&!status.pending_count?"Daily task complete / ပြီးစီး":"Daily task incomplete / မပြီးသေး"}</span>
       </div>
       {status.wayplan_blocked&&<p role="alert" className="mb-3 rounded bg-amber-950 p-3 text-amber-200">Wayplan creation blocked until daily provider registration is complete. နေ့စဉ်တာဝန် ပြီးစီးမှ Wayplan ဖန်တီးနိုင်ပါမည်။</p>}
-      <p className="text-sm text-slate-300">Download the source-backed template, register up to 500 parcels at once, then complete the day. No evidence or approval at initial upload. Physical custody, delivery and COD remain separate.</p>
+      <p className="text-sm text-slate-300">Download the source-backed template, register up to 500 parcels at once, then complete the day. No evidence or approval at initial upload. Physical custody, delivery and COD remain separate.<span className="block">Excel စာရင်းကို အများဆုံး ပါဆယ် ၅၀၀ စီ ဖြည့်တင်ပါ။ အစတွင် အထောက်အထားနှင့် အတည်ပြုချက် မလိုပါ။ ၂၄ နာရီပြည့်မှ အထောက်အထားတင်ရန် သတိပေးပါမည်။ ပစ္စည်းလက်လွှဲခြင်း၊ ပို့ဆောင်ခြင်းနှင့် COD ငွေစာရင်းကို သီးခြားဆောင်ရွက်ပါ။</span></p>
       {next&&<p role="status" className="mt-3 rounded border border-amber-500/60 bg-amber-950/30 p-3 font-semibold text-amber-100">{nextInstructions[next]}</p>}
       {status.can_register&&<div className="mt-3 flex flex-wrap gap-2">
-        <button type="button" className={button} disabled={busy} onClick={()=>void act(()=>template([],status.branch))}>Blank Excel template</button>
-        <button type="button" className={button+activeGuide("download")} aria-current={next==="download"?"step":undefined} disabled={busy||!status.pending_count} onClick={()=>void act(async()=>{await template(status.pending.slice(0,LIMIT),status.branch);setDownloadedKey(guideKey);})}>Download pending assignments ({Math.min(LIMIT,status.pending_count)})</button>
+        <button type="button" className={button} disabled={busy} onClick={()=>void act(()=>template([],status.branch))}>Blank Excel template / Excel နမူနာပုံစံ</button>
+        <button type="button" className={button+activeGuide("download")} aria-current={next==="download"?"step":undefined} disabled={busy||!status.pending_count} onClick={()=>void act(async()=>{await template(status.pending.slice(0,LIMIT),status.branch);setDownloadedKey(guideKey);})}>Download pending assignments / ကျန်စာရင်းရယူရန် ({Math.min(LIMIT,status.pending_count)})</button>
         <input hidden ref={importInput} type="file" accept=".xlsx,.xls,.csv" onChange={importFile}/>
         <button type="button" className={button+activeGuide("upload")} aria-current={next==="upload"?"step":undefined} disabled={busy} onClick={()=>importInput.current?.click()}>Bulk upload / စာရင်းတင်ရန်</button>
         {status.no_parcels_allowed===true?<button type="button" className={button+activeGuide("no-parcels")} aria-current={next==="no-parcels"?"step":undefined} disabled={busy} onClick={()=>void act(async()=>{
@@ -184,7 +185,7 @@ export default function WarehouseProviderDailyPanel({onRegistered}:{onRegistered
         })}>No parcel today / ယနေ့ ပါဆယ်မရှိပါ</button>:
         <button type="button" className={button+activeGuide("complete")} aria-current={next==="complete"?"step":undefined} disabled={busy||status.pending_count>0||(status.signed_off&&!status.pending_count)} onClick={()=>void act(async()=>{
           await rpc("be_wh_provider_daily_complete_v1",{p_branch:status.branch});setMessage("Daily provider assignment completed.");await refresh();
-        })}>Complete daily assignment</button>}
+        })}>Complete daily assignment / နေ့စဉ်တာဝန် ပြီးစီးကြောင်း အတည်ပြုရန်</button>}
       </div>}
       {status.pending_count>0&&<details className="mt-3 rounded border border-slate-600 p-2">
         <summary className="cursor-pointer">Pending provider parcels ({status.pending_count})</summary>
@@ -197,9 +198,10 @@ export default function WarehouseProviderDailyPanel({onRegistered}:{onRegistered
         <h3 className="font-semibold text-amber-200">24-hour supporting document reminders / ၂၄ နာရီပြည့် အထောက်အထားတင်ရန်</h3>
         {status.evidence_due.map((r,index)=><div key={r.id} className="mt-2 flex flex-wrap items-center gap-3 border-t border-slate-600 pt-2 text-sm">
           <div className="flex-1 min-w-0"><p className="break-all">{r.source_name} · {r.parcel_count} parcels</p><p className="text-slate-300">Due {dateTime(r.due_at)} (Myanmar)</p></div>
-          {status.can_register&&<label className={button+" cursor-pointer"+(index===0?activeGuide("evidence"):"")} aria-current={index===0&&next==="evidence"?"step":undefined}>Upload evidence<input className="sr-only" type="file" disabled={busy} accept=".pdf,.png,.jpg,.jpeg,.xlsx" onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void uploadEvidence(r,f);}}/></label>}
+          {status.can_register&&<label className={button+" cursor-pointer"+(index===0?activeGuide("evidence"):"")} aria-current={index===0&&next==="evidence"?"step":undefined}>Upload evidence / အထောက်အထားတင်ရန်<input className="sr-only" type="file" disabled={busy} accept=".pdf,.png,.jpg,.jpeg,.xlsx" onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void uploadEvidence(r,f);}}/></label>}
         </div>)}
       </div>}
+      {status.can_activate&&<DailyTrainingReadiness/>}
       {status.can_activate&&<form onSubmit={e=>configure(e)} className="mt-4 grid gap-2 border-t border-slate-600 pt-3 sm:grid-cols-2">
         <h3 className="font-semibold sm:col-span-2">Super Admin • Mandatory enforcement / မဖြစ်မနေ စတင်မည့်ရက်</h3>
         <label>Myanmar start date<input className={field} type="date" min={status.today} value={start} onChange={e=>setStart(e.target.value)} required disabled={busy}/></label>

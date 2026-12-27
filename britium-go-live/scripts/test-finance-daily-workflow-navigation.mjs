@@ -24,7 +24,7 @@ const load=(file,resolveImport)=>{
  vm.runInNewContext(result.outputText,{module:mod,exports:mod.exports,require:resolveImport,URLSearchParams,window:browser,document:{title:""},requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout,clearTimeout},{filename:file});
  return mod.exports;
 };
-const daily=load("src/components/finance/FinanceDailyTasks.tsx",id=>id==="@/integrations/supabase/client"?{supabase:api}:require(id));
+const daily=load("src/components/finance/FinanceDailyTasks.tsx",id=>id==="@/integrations/supabase/client"?{supabase:api}:id==="@/components/DailyTrainingReadiness"?{default:stub("DailyTrainingReadiness")}:require(id));
 const portal=load("src/pages/FinancePortalPage.tsx",id=>{
  if(id.endsWith("FinanceDailyTasks"))return {...daily,useFinanceDailyControl:()=>({status:gate,error:gate?"":"Fixture status unavailable",refresh:async()=>{refreshes++;}})};
  if(id.endsWith("FinanceAssignmentReports"))return {default:assignment};
