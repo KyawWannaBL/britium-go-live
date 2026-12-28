@@ -14,8 +14,8 @@ try {
   const { resolveDataEntryServiceProvider, DATA_ENTRY_HANDOFF_STATIONS } = routing;
   const tariffs = [
     { destination_key: "မြောက်ဒဂုံ", destination_name: "မြောက်ဒဂုံ", provider_code: "BRITIUM" },
-    { destination_key: "ချမ်းအေးသာစံ", destination_name: "ချမ်းအေးသာစံ", provider_code: "DK DELIVERY" },
-    { destination_key: "ဇမ္ဗူသီရိ", destination_name: "ဇမ္ဗူသီရိ", provider_code: "NPT BRANCH" },
+    { destination_key: "ချမ်းအေးသာစံ", destination_name: "ချမ်းအေးသာစံ", provider_code: "MDY BRANCH" },
+    { destination_key: "ဇမ္ဗူသီရိ", destination_name: "ဇမ္ဗူသီရိ", provider_code: "SKY DELI" },
     { destination_key: "တောင်ကြီး", destination_name: "တောင်ကြီး", provider_code: "ROYAL EXPRESS" },
   ];
   const resolve = (township, itemPrice = "", address = "") => resolveDataEntryServiceProvider(
@@ -29,12 +29,18 @@ try {
     (({ providerCode, routeRegion, deliveryMode, mapRequired }) => ({ providerCode, routeRegion, deliveryMode, mapRequired }))(resolve("မြောက်ဒဂုံ")),
     { providerCode: "BRITIUM", routeRegion: "YANGON", deliveryMode: "DOORSTEP_MAP", mapRequired: true },
   );
-  assert.equal(resolve("ချမ်းအေးသာစံ").providerCode, "DK DELIVERY");
+  assert.equal(resolve("ချမ်းအေးသာစံ").providerCode, "MDY BRANCH");
   assert.equal(resolve("ချမ်းအေးသာစံ").routeRegion, "MANDALAY");
-  assert.equal(resolve("ဇမ္ဗူသီရိ").providerCode, "NPT BRANCH");
+  assert.equal(resolve("ဇမ္ဗူသီရိ").providerCode, "SKY DELI");
   assert.equal(resolve("ဇမ္ဗူသီရိ").routeRegion, "NAYPYITAW");
 
-  for (const township of ["တပ်ကုန်း", "လယ်ဝေး", "တောင်ကြီး"]) {
+  for (const township of ["တပ်ကုန်း", "လယ်ဝေး", "Elar"]) {
+    const sky = resolve(township, 1);
+    assert.equal(sky.providerCode, "SKY DELI", township);
+    assert.equal(sky.routeRegion, "NAYPYITAW", township);
+    assert.equal(sky.mapRequired, true, township);
+  }
+  for (const township of ["တောင်ကြီး"]) {
     const initial = resolve(township);
     const hasRoyalTariff = township === "တောင်ကြီး";
     assert.equal(initial.providerCode, hasRoyalTariff ? "ROYAL EXPRESS" : "H.TERMINAL DROP-OFF", township);

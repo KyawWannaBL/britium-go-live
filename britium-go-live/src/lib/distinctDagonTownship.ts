@@ -7,7 +7,7 @@ export function distinctDagonTownship(township: unknown, address: unknown = ""):
    ["မြောက်ဒဂုံ",["မြောက်ဒဂုံ","ဒဂုံမြို့သစ်မြောက်ပိုင်း","northdagon","dagonmyothitnorth"]],
    ["တောင်ဒဂုံ",["တောင်ဒဂုံ","ဒဂုံမြို့သစ်တောင်ပိုင်း","southdagon","dagonmyothitsouth"]],
    ["အရှေ့ဒဂုံ",["အရှေ့ဒဂုံ","ဒဂုံမြို့သစ်အရှေ့ပိုင်း","eastdagon","dagonmyothiteast"]],
-   ["ဒဂုံဆိပ်ကမ်း",["ဒဂုံဆိပ်ကမ်း","ဒဂုံမြို့သစ်ဆိပ်ကမ်း","dagonseikkan","dagonmyothitseikkan"]],
+   ["ဒဂုံဆိပ်ကမ်း",["ဒဂုံဆိပ်ကမ်း","ဒဂုံဆိပ်ကမ်းမြို့သစ်","ဒဂုံမြို့သစ်ဆိပ်ကမ်း","dagonseikkan","dagonmyothitseikkan"]],
   ] as const;
   const parts = String(v ?? "").split(/[,၊;\n။]/).map(compact);
   const hits=variants.filter(([,names])=>names.some(n=>addressMode
