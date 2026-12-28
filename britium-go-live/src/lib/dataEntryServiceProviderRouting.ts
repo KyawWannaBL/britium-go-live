@@ -139,6 +139,20 @@ const YANGON_BRITIUM_OUTREACH_SERVICE_AREA = keySet([
   "Thongwa", "Thone Gwa", "သုံးခွ",
 ]);
 
+const YANGON_BRITIUM_CORE_SERVICE_AREA = keySet([
+  // Approved direct-routing core townships from the active Britium tariff master.
+  // Do not guess Royal during a catalog refresh. Explicit partner exceptions
+  // (AWT and configured Dagon routes) are evaluated first.
+  "Ahlone", "အလုံ", "Bahan", "ဗဟန်း", "Botataung", "ဗိုလ်တထောင်",
+  "Dawbon", "ဒေါပုံ", "Hlaing", "လှိုင်", "Insein", "အင်းစိန်",
+  "Kamayut", "ကမာရွတ်", "Kyauktada", "ကျောက်တံတား", "Kyeemyindaing", "ကြည့်မြင်တိုင်",
+  "Lanmadaw", "လမ်းမတော်", "Latha", "လသာ", "Mayangone", "မရမ်းကုန်း",
+  "Mingala Taungnyunt", "မင်္ဂလာတောင်ညွန့်", "North Okkalapa", "မြောက်ဥက္ကလာပ",
+  "Pabedan", "ပန်းဘဲတန်း", "Pazundaung", "ပုဇွန်တောင်", "Sanchaung", "San Chaung", "စမ်းချောင်း",
+  "Shwepyitha", "ရွှေပြည်သာ", "South Okkalapa", "တောင်ဥက္ကလာပ",
+  "Tamwe", "တာမွေ", "Thaketa", "သာကေတ", "Thingangyun", "သင်္ဃန်းကျွန်း", "Yankin", "ရန်ကင်း",
+]);
+
 export function stripServiceProviderDecoration(value: unknown): string {
   return String(value ?? "")
     .replace(/[（(]\s*(?:royal(?:\s+express)?|dk(?:\s+delivery)?|grs|npt(?:\s+branch)?|h\.?\s*terminal(?:\s+drop-?off)?)\s*[)）]/gi, " ")
@@ -231,7 +245,7 @@ function computeDataEntryServiceProvider(
   const isAyeyarwadyRegion=/^(ဧရာဝတီတိုင်း(?:ဒေသကြီး)?|(?:Ayeyarwady|Ayeyarwaddy|Irrawaddy) Region)$/i.test(cleanTownship);
   const inputKey=compactLocationKey(cleanTownship);
   const directMatches=tariffOptions.filter(option=>[compactLocationKey(option.destination_name),compactLocationKey(option.destination_key)].includes(inputKey)&&Boolean(inputKey));
-  const explicitTownship=Boolean(dagonTownship)||directMatches.length>0||[NAYPYITAW_ROYAL_EXCEPTIONS,MANDALAY_BRANCH_SERVICE_AREA,NAYPYITAW_BRANCH_SERVICE_AREA,YANGON_BRITIUM_OUTREACH_SERVICE_AREA].some(set=>set.has(inputKey));
+  const explicitTownship=Boolean(dagonTownship)||directMatches.length>0||[NAYPYITAW_ROYAL_EXCEPTIONS,MANDALAY_BRANCH_SERVICE_AREA,NAYPYITAW_BRANCH_SERVICE_AREA,YANGON_BRITIUM_OUTREACH_SERVICE_AREA,YANGON_BRITIUM_CORE_SERVICE_AREA].some(set=>set.has(inputKey));
   const candidateKeys = new Set((explicitTownship
     ? [inputKey]
     : [inputKey,compactLocationKey(postal.township),compactLocationKey(postal.townshipMm)]).filter(Boolean));
@@ -272,7 +286,9 @@ function computeDataEntryServiceProvider(
     routeRegion = "NAYPYITAW";
     deliveryMode = "DOORSTEP_MAP";
     mapRequired = true;
-  } else if (dagonTownship || [...candidateKeys].some((candidate) => YANGON_BRITIUM_OUTREACH_SERVICE_AREA.has(candidate))) {
+  } else if (dagonTownship || [...candidateKeys].some((candidate) => YANGON_BRITIUM_OUTREACH_SERVICE_AREA.has(candidate)) ||
+    ([...candidateKeys].some(candidate=>YANGON_BRITIUM_CORE_SERVICE_AREA.has(candidate))
+      && (exactMatches.length===0 || Boolean(preferredTariff(exactMatches,"BRITIUM"))))) {
     providerCode = "BRITIUM";
     reason = "EXACT_BRITIUM_ROUTE";
     routeRegion = "YANGON";
@@ -280,7 +296,8 @@ function computeDataEntryServiceProvider(
     mapRequired = true;
   } else {
     const hintedProvider = dataEntryProviderHint(raw);
-    const exact = preferredTariff(exactMatches, hintedProvider);
+    // Prefer an active Britium tariff over a stale provider label on a draft/import.
+    const exact = preferredTariff(exactMatches, "BRITIUM") || preferredTariff(exactMatches, hintedProvider) || preferredTariff(exactMatches, "");
     const exactProvider = exact?.provider_code.toUpperCase() as DataEntryProviderCode | undefined;
     if (exactProvider === "BRITIUM") {
       providerCode = "BRITIUM";

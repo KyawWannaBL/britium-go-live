@@ -126,7 +126,9 @@ export default function MultiVanPlanner({ rows, region, onSaved }: { rows: Stop[
 
   const available = (items: any[], key: string): Resource[] => (items || []).map((x) => ({
     ...x,
-    available: x.mobile_auth_ready !== false && !(context?.busy || []).some((b: any) => [b.driver_code, b.rider_code, b.helper_code, b[key]].filter(Boolean).includes(x.id)),
+    // Planning availability is different from physical dispatch availability.
+    available: x.mobile_auth_ready !== false,
+    physically_busy: !isRiderOnlyVehicle(x.id) && (context?.busy || []).some((b: any) => [b.driver_code, b.rider_code, b.helper_code, b[key]].filter(Boolean).includes(x.id)),
   }));
   const branch = region === "YANGON" ? "YGN" : region === "MANDALAY" ? "MDY" : "NPT";
   const baseVehicles = available(
@@ -702,29 +704,8 @@ export default function MultiVanPlanner({ rows, region, onSaved }: { rows: Stop[
       return;
     }
 
-    let plansForSave = plans;
-    const removedBusyHelpers: string[] = [];
-    try {
-      // Refresh physical crew availability immediately before creation. Helper is optional:
-      // if it became busy after preview, remove it rather than failing the whole Wayplan.
-      const fresh = await supabase.rpc("be_multi_van_context");
-      if (!fresh.error && fresh.data) {
-        const physicallyBusyCodes = new Set<string>();
-        for (const item of fresh.data.busy || []) {
-          [item?.driver_code,item?.rider_code,item?.helper_code].filter(Boolean).forEach((code:any)=>physicallyBusyCodes.add(String(code)));
-        }
-        plansForSave = plans.map((plan) => {
-          if (plan.crew_mode === "EMERGENCY_MANUAL" || !plan.helper_code || !physicallyBusyCodes.has(String(plan.helper_code))) return plan;
-          removedBusyHelpers.push(crewName(helpers, plan.helper_code) || String(plan.helper_code));
-          return {...plan,helper_code:""};
-        });
-        if (removedBusyHelpers.length) setPlans(plansForSave);
-      }
-    } catch {
-      // The backend performs the authoritative crew guard; continue if this optional refresh fails.
-    }
-
-    setMessage(`Creating ${plansForSave.length} reviewed Wayplan${plansForSave.length === 1 ? "" : "s"} for ${plansForSave.reduce((sum, plan) => sum + plan.rows.length, 0)} parcels…${removedBusyHelpers.length ? " Busy optional Helper assignment removed automatically." : ""}`);
+    const plansForSave = plans;
+    setMessage(`Creating ${plansForSave.length} reviewed Wayplan${plansForSave.length === 1 ? "" : "s"} for ${plansForSave.reduce((sum, plan) => sum + plan.rows.length, 0)} parcels…`);
     const payload = {
       region_code: region,
       planning_mode: isYangonMaster ? "YANGON_MASTER_MULTI_TRIP" : "STANDARD_50_75",
@@ -772,7 +753,7 @@ export default function MultiVanPlanner({ rows, region, onSaved }: { rows: Stop[
 
       const createdWayplans = Array.isArray(data.wayplans) ? data.wayplans : [];
       const createdIds = createdWayplans.map((wayplan: any) => String(wayplan?.wayplan_id || "")).filter(Boolean);
-      setMessage(`${createdWayplans.length} road-reviewed Wayplan${createdWayplans.length === 1 ? "" : "s"} created for ${data.parcel_count || 0} parcels across ${data.wave_count || 1} fleet wave(s).${removedBusyHelpers.length ? ` Optional busy Helper removed: ${removedBusyHelpers.join(", ")}.` : ""} Next: review the CREATED Wayplan/manifest, complete Supervisor approval + mandatory Dispatch scan, then publish Dispatch.`);
+      setMessage(`${createdWayplans.length} road-reviewed Wayplan${createdWayplans.length === 1 ? "" : "s"} created for ${data.parcel_count || 0} parcels across ${data.wave_count || 1} fleet wave(s). Next: review the CREATED Wayplan/manifest, complete Supervisor approval + mandatory Dispatch scan, then publish Dispatch.`);
       setPlans([]);
       request.current = null;
       await onSaved({ ...data, created_wayplan_ids: createdIds });
@@ -815,16 +796,16 @@ export default function MultiVanPlanner({ rows, region, onSaved }: { rows: Stop[
       if (String(plan.emergency_substitution_reason || "").trim().length < 5) readinessIssues.push(`${label}: enter an emergency substitution reason of at least 5 characters.`);
     } else if (riderOnly) {
       if (!plan.rider_code) readinessIssues.push(`${label}: choose a Rider for the Motor Bike/Bicycle.`);
-      else if (riders.find((x) => x.id === plan.rider_code)?.available === false) readinessIssues.push(`${label}: selected Rider is busy or lacks active Rider App authentication. Choose another available Rider.`);
+      else if (riders.find((x) => x.id === plan.rider_code)?.available === false) readinessIssues.push(`${label}: selected Rider lacks active Rider App authentication. Choose another available Rider.`);
     } else {
       if (!plan.driver_code) readinessIssues.push(`${label}: choose a Driver for the selected vehicle.`);
-      else if (drivers.find((x) => x.id === plan.driver_code)?.available === false) readinessIssues.push(`${label}: selected Driver is busy or lacks active Field App authentication. Choose another available Driver.`);
+      else if (drivers.find((x) => x.id === plan.driver_code)?.available === false) readinessIssues.push(`${label}: selected Driver lacks active Field App authentication. Choose another available Driver.`);
     }
   });
   plans.forEach((plan, index) => {
     if (plan.crew_mode === "EMERGENCY_MANUAL" || !plan.helper_code) return;
     const helper = helpers.find((x) => x.id === plan.helper_code);
-    if (!helper || helper.available === false) readinessIssues.push((plan.master?.routeCode || "route " + (index + 1)) + ": selected Helper is busy or lacks active Field App authentication. Choose No helper or an available Helper.");
+    if (!helper || helper.available === false) readinessIssues.push((plan.master?.routeCode || "route " + (index + 1)) + ": selected Helper lacks active Field App authentication. Choose No helper or an available Helper.");
   });
   roadInvalidPlans.forEach((plan, index) => readinessIssues.push(`${plan.master?.routeCode || `route ${index + 1}`}: road optimization is incomplete.`));
   if (oversized.length) readinessIssues.push("Split any route above 75 parcels before creation.");
@@ -843,6 +824,7 @@ export default function MultiVanPlanner({ rows, region, onSaved }: { rows: Stop[
     </>}
     <p style={{ margin: 0 }}>Straight-line/geographic fallback is not accepted for automatic Wayplan creation. Temporary billing-safe mode uses Mapbox road routing first; Google Routes remains available as recovery and can be restored as primary later. Review each active route on the whole-route map before creation.</p>
 
+    <p style={{ margin: 0, color: "#f6b84b" }}>Create additional Wayplans anytime, including for crew or fleet currently on a trip. A later trip remains CREATED until the current active trip is finished. / တစ်နေ့အတွင်း Wayplan ထပ်မံဖန်တီးနိုင်သည်။ လက်ရှိခရီးစဉ်ပြီးမှ နောက်ခရီးစဉ်ကို Dispatch ပြုလုပ်ပါ။</p>
     <div data-wayplan-selection-summary-v52="true" style={{ border: "1px solid #38566b", borderRadius: 10, padding: 10, background: "#102b45" }}>
       <strong>{rows.length} selected parcel{rows.length === 1 ? "" : "s"} · {pickupBatches.length} pickup batch{pickupBatches.length === 1 ? "" : "es"} detected</strong>
       <div style={{ marginTop: 4, fontSize: 12 }}>{rows.length ? (pickupBatches.length ? "Pickup batches are resolved from pickup_id / pickup_way_id and legacy consolidated IDs." : "No pickup batch reference is attached to the selected parcels; planning can still use All selected pickups, but the source data should be reviewed.") : "Select parcels from the Ready for Wayplan queue first."}</div>
@@ -889,12 +871,12 @@ export default function MultiVanPlanner({ rows, region, onSaved }: { rows: Stop[
           const riderOnly = isRiderOnlyVehicle(plan.vehicle_code);
           return <>
             <div data-vehicle-driven-crew-v148="true" style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 10 }}>
-              <label>Vehicle * <select style={field} disabled={busy} value={plan.vehicle_code} onChange={(e) => selectVehicle(i, e.target.value)}><option value="">Choose vehicle first</option>{vehicles.map((x) => <option key={x.id} value={x.id} disabled={x.available === false}>{x.name}{x.available === false ? ((x as any).mobile_auth_ready === false ? " — AUTH MAPPING REQUIRED" : " — BUSY · active route") : " — AVAILABLE"}</option>)}</select></label>
+              <label>Vehicle * <select style={field} disabled={busy} value={plan.vehicle_code} onChange={(e) => selectVehicle(i, e.target.value)}><option value="">Choose vehicle first</option>{vehicles.map((x) => <option key={x.id} value={x.id} disabled={x.available === false}>{x.name}{x.available === false ? " — AUTH MAPPING REQUIRED" : x.physically_busy ? " — ON ROUTE · plan next trip only" : " — AVAILABLE"}</option>)}</select></label>
               <label>Crew mode <select style={field} disabled={busy || !vehicleSelected} value={plan.crew_mode || "ROSTER"} onChange={(e) => patchPlan(i, { crew_mode: e.target.value as any, driver_code: "", rider_code: "", helper_code: "", manual_driver_name: "", manual_rider_name: "", manual_helper_name: "" })}><option value="ROSTER">Normal roster</option><option value="EMERGENCY_MANUAL">Emergency substitution</option></select></label>
               {!emergency && <>
-                <label>Driver {vehicleSelected && !riderOnly ? "*" : "(disabled)"} <select style={field} disabled={busy || !vehicleSelected || riderOnly} value={riderOnly ? "" : plan.driver_code} onChange={(e) => patchPlan(i, { driver_code: e.target.value })}><option value="">{riderOnly ? "Disabled for Motor Bike/Bicycle" : "Choose name"}</option>{drivers.map((x) => <option key={x.id} value={x.id} disabled={x.available === false && x.id !== plan.driver_code}>{x.name}{x.available === false ? ((x as any).mobile_auth_ready === false ? " — AUTH MAPPING REQUIRED" : " — BUSY · active route") : " — AVAILABLE"}</option>)}</select></label>
-                <label>Rider {vehicleSelected && riderOnly ? "*" : "(disabled)"} <select data-rider-vehicle-mode-v148="true" style={field} disabled={busy || !vehicleSelected || !riderOnly} value={riderOnly ? (plan.rider_code || "") : ""} onChange={(e) => patchPlan(i, { rider_code: e.target.value })}><option value="">{riderOnly ? "Choose Rider" : "Disabled for van/car/truck"}</option>{riders.map((x) => <option key={x.id} value={x.id} disabled={x.available === false && x.id !== plan.rider_code}>{x.name}{x.available === false ? ((x as any).mobile_auth_ready === false ? " — AUTH MAPPING REQUIRED" : " — BUSY · active route") : " — AVAILABLE"}</option>)}</select></label>
-                <label>Helper (optional) <select style={field} disabled={busy || !vehicleSelected || riderOnly} value={riderOnly ? "" : plan.helper_code} onChange={(e) => patchPlan(i, { helper_code: e.target.value })}><option value="">{riderOnly ? "Disabled for Motor Bike/Bicycle" : "No helper"}</option>{helpers.map((x) => <option key={x.id} value={x.id} disabled={x.available === false && x.id !== plan.helper_code}>{x.name}{x.available === false ? ((x as any).mobile_auth_ready === false ? " — AUTH MAPPING REQUIRED" : " — BUSY · active route") : " — AVAILABLE"}</option>)}</select></label>
+                <label>Driver {vehicleSelected && !riderOnly ? "*" : "(disabled)"} <select style={field} disabled={busy || !vehicleSelected || riderOnly} value={riderOnly ? "" : plan.driver_code} onChange={(e) => patchPlan(i, { driver_code: e.target.value })}><option value="">{riderOnly ? "Disabled for Motor Bike/Bicycle" : "Choose name"}</option>{drivers.map((x) => <option key={x.id} value={x.id} disabled={x.available === false && x.id !== plan.driver_code}>{x.name}{x.available === false ? " — AUTH MAPPING REQUIRED" : x.physically_busy ? " — ON ROUTE · plan next trip only" : " — AVAILABLE"}</option>)}</select></label>
+                <label>Rider {vehicleSelected && riderOnly ? "*" : "(disabled)"} <select data-rider-vehicle-mode-v148="true" style={field} disabled={busy || !vehicleSelected || !riderOnly} value={riderOnly ? (plan.rider_code || "") : ""} onChange={(e) => patchPlan(i, { rider_code: e.target.value })}><option value="">{riderOnly ? "Choose Rider" : "Disabled for van/car/truck"}</option>{riders.map((x) => <option key={x.id} value={x.id} disabled={x.available === false && x.id !== plan.rider_code}>{x.name}{x.available === false ? " — AUTH MAPPING REQUIRED" : x.physically_busy ? " — ON ROUTE · plan next trip only" : " — AVAILABLE"}</option>)}</select></label>
+                <label>Helper (optional) <select style={field} disabled={busy || !vehicleSelected || riderOnly} value={riderOnly ? "" : plan.helper_code} onChange={(e) => patchPlan(i, { helper_code: e.target.value })}><option value="">{riderOnly ? "Disabled for Motor Bike/Bicycle" : "No helper"}</option>{helpers.map((x) => <option key={x.id} value={x.id} disabled={x.available === false && x.id !== plan.helper_code}>{x.name}{x.available === false ? " — AUTH MAPPING REQUIRED" : x.physically_busy ? " — ON ROUTE · plan next trip only" : " — AVAILABLE"}</option>)}</select></label>
               </>}
             </div>
 
