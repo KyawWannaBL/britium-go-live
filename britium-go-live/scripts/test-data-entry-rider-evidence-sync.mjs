@@ -6,6 +6,7 @@ import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import test from 'node:test';
 import * as groupingClient from '../src/lib/wayIdGroupingClient.ts';
+import * as exactCollection from '../src/lib/exactCollection.ts';
 const legacyGroupingResponse={ok:true,managed:false,pickup_date:null,rows:[],protected_sequences:[]};
 
 const page=fs.readFileSync(new URL('../src/pages/DataEntryFinancialV2Page.tsx',import.meta.url),'utf8');
@@ -14,7 +15,7 @@ function parse(source){return ts.createSourceFile('page.tsx',source,ts.ScriptTar
 function transpile(source){return ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS}}).outputText;}
 function findFunction(name,source=page){let found;function walk(n){if(ts.isFunctionDeclaration(n)&&n.name?.text===name)found=n;ts.forEachChild(n,walk);}walk(parse(source));assert.ok(found,`Actual production function ${name}`);return transpile(found.getText());}
 function production(name,env,source=page){
- const dependencies={...groupingClient,setGroupingPickupState(){},...env};
+ const dependencies={...groupingClient,...exactCollection,setGroupingPickupState(){},...env};
  if(name!=='groupingLocked'&&!dependencies.groupingLocked)dependencies.groupingLocked=Function(findFunction('groupingLocked')+';return groupingLocked;')();
  return Function(...Object.keys(dependencies),findFunction(name,source)+`;return ${name};`)(...Object.values(dependencies));
 }
@@ -265,6 +266,7 @@ test('registration grid opens the exact cross-pickup parcel and shares recipient
  const mocks={
   '@/integrations/supabase/client':{supabase},
   '@/lib/dataEntryRecipientHistory':recipientPhone,
+  '@/lib/exactCollection':exactCollection,
   '@/components/BufferedDataEntryInput':{default:BufferedInput},
   '@/lib/registrationStreetMaster':{loadRegistrationStreetMaster:async()=>[]},
   '@/lib/registrationAddress':{showRegistrationHighwayOptions:()=>false},

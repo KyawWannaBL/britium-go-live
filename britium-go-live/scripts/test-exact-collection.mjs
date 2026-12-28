@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { validCollectionAmount, collectionPricingForMethod, exactCollectionMismatch, expectedCollectionPreview } from "../src/lib/exactCollection.ts";
+
+const exact="EXACT_COLLECTION_AMOUNT";
+const itemPlus="ITEM_PRICE_PLUS_DECLARED_DELIVERY";
+assert.equal(expectedCollectionPreview(exact,5500,0),5500);
+assert.equal(expectedCollectionPreview(exact,"5500",undefined),5500);
+assert.equal(expectedCollectionPreview(exact,0,0),0);
+assert.equal(expectedCollectionPreview(exact,"",0),null);
+assert.equal(expectedCollectionPreview(itemPlus,5500,6500),6500);
+assert.equal(expectedCollectionPreview(itemPlus,5500,null),null);
+for(const value of ["", " ", null, undefined, -1, 1.5, NaN, false]) assert.equal(validCollectionAmount(value),null);
+assert.equal(validCollectionAmount(0),0);
+assert.equal(exactCollectionMismatch(exact,5500,"5500"),null);
+assert.equal(exactCollectionMismatch(exact,0,0),null);
+assert.match(exactCollectionMismatch(exact,5500,0),/5500.*0 MMK/);
+assert.match(exactCollectionMismatch(exact,5500,null),/no valid amount/);
+assert.match(exactCollectionMismatch(exact,"",0),/Enter the exact/);
+assert.equal(exactCollectionMismatch(itemPlus,5500,0),null);
+const stale={collectionOverride:0,lengthCm:20,widthCm:30,heightCm:40,packageCount:1};
+assert.deepEqual(collectionPricingForMethod(exact,stale),{lengthCm:20,widthCm:30,heightCm:40,packageCount:1});
+assert.deepEqual(collectionPricingForMethod(exact,{collectionOverride:2500}),{});
+assert.equal(stale.collectionOverride,0,"must not mutate existing drafts");
+assert.equal(collectionPricingForMethod(itemPlus,stale),stale,"other methods retain deliberate overrides");
+assert.equal(collectionPricingForMethod(exact,undefined),undefined);
+
+const page=readFileSync(new URL("../src/pages/DataEntryFinancialV2Page.tsx",import.meta.url),"utf8");
+assert.match(page,/const pricing=collectionPricingForMethod\(row.amount_entry_type,row.collectionPricing\)/);
+assert.match(page,/collection_pricing_input:collectionPricing/);
+assert.match(page,/const inputData=registrationCollectionPricing\(pricing\)/);
+assert.match(page,/const savePayload=await registrationSavePayload\(row,selectedPickup\)/);
+assert.match(page,/const finalCod=expectedCollectionPreview\(row.amount_entry_type/);
+assert.match(page,/if \(isExact\(row.amount_entry_type\)\) return exactCollectionMismatch/);
+assert.match(page,/key!=="collectionOverride"\|\|!isExact\(type\)/);
+console.log("Exact COD regression: 5500, legacy zero override, explicit zero, blank, other pricing methods, display and save paths PASS");
