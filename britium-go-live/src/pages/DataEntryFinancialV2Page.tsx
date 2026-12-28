@@ -3735,7 +3735,7 @@ export default function DataEntryFinancialV2Page() {
 
 
   function toDateTimeLocalValue(date:Date):string{
-    const shifted=new Date(date.getTime()-date.getTimezoneOffset()*60_000);
+    const shifted=new Date(date.getTime()+390*60_000); // Myanmar (UTC+06:30), not browser timezone.
     return shifted.toISOString().slice(0,16);
   }
 
@@ -3746,17 +3746,16 @@ export default function DataEntryFinancialV2Page() {
       return;
     }
     const now=new Date();
-    let from=new Date(now);
-    if(range==="TODAY"){
-      from.setHours(0,0,0,0);
-    }else if(range==="LAST_24_HOURS"){
+    const local=new Date(now.getTime()+390*60_000);
+    const midnight=Date.UTC(local.getUTCFullYear(),local.getUTCMonth(),local.getUTCDate())-390*60_000;
+    let from=new Date(midnight);
+    if(range==="LAST_24_HOURS"){
       from=new Date(now.getTime()-24*60*60*1000);
     }else if(range==="THIS_MONTH"){
-      from=new Date(now.getFullYear(),now.getMonth(),1,0,0,0,0);
-    }else{
-      const day=(now.getDay()+6)%7;
-      from.setDate(now.getDate()-day);
-      from.setHours(0,0,0,0);
+      from=new Date(Date.UTC(local.getUTCFullYear(),local.getUTCMonth(),1)-390*60_000);
+    }else if(range==="THIS_WEEK"){
+      const day=(local.getUTCDay()+6)%7;
+      from=new Date(midnight-day*86400000);
     }
     setDownloadFrom(toDateTimeLocalValue(from));
     setDownloadTo(toDateTimeLocalValue(now));
@@ -3769,7 +3768,7 @@ export default function DataEntryFinancialV2Page() {
     if(Number.isNaN(date.getTime())) return raw;
     return date.toLocaleString("en-GB",{
       year:"numeric",month:"2-digit",day:"2-digit",
-      hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false
+      hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false,timeZone:"Asia/Yangon"
     });
   }
 
@@ -3862,14 +3861,15 @@ export default function DataEntryFinancialV2Page() {
     setDownloadBusy(true);
     setDownloadMessage("");
     try{
-      const fromDate=downloadFrom?new Date(downloadFrom):null;
-      const toDate=downloadTo?new Date(downloadTo):null;
+      const fromDate=downloadFrom?new Date(downloadFrom+":00+06:30"):null;
+      // The through minute is inclusive.
+      const toDate=downloadTo?new Date(downloadTo+":59.999+06:30"):null;
       if(fromDate && Number.isNaN(fromDate.getTime())) throw new Error("Invalid From date/time.");
       if(toDate && Number.isNaN(toDate.getTime())) throw new Error("Invalid To date/time.");
       if(fromDate && toDate && fromDate.getTime()>toDate.getTime()) throw new Error("From date/time must be earlier than To date/time.");
       if(downloadScope==="CURRENT_PICKUP" && !selectedPickup) throw new Error("Select a pickup before using Current pickup only.");
 
-      const pageSize=1000;
+      const pageSize=250;
       let offset=0;
       const records:any[]=[];
       while(true){
@@ -3879,6 +3879,7 @@ export default function DataEntryFinancialV2Page() {
           .order("saved_at",{ascending:true})
           .order("pickup_id",{ascending:true})
           .order("parcel_sequence",{ascending:true})
+          .order("delivery_way_id",{ascending:true})
           .range(offset,offset+pageSize-1);
         if(fromDate) query=query.gte("saved_at",fromDate.toISOString());
         if(toDate) query=query.lte("saved_at",toDate.toISOString());
@@ -3914,7 +3915,7 @@ export default function DataEntryFinancialV2Page() {
         "State / Region":text(row.region_state),
         "Recipient Address":text(row.recipient_address),
         "Customer Tier":text(row.customer_tier),
-        "Service Provider":text(row.financial_quote?.service_provider_code),
+        "Service Provider":text(row.financial_quote?.service_provider_code||row.service_provider_code),
         "Handoff Provider":text(row.registration_handoff?.provider),
         "Physical Receiving Site":text(row.registration_handoff?.site),
         "Origin Branch":text(row.registration_handoff?.branch),
@@ -4015,7 +4016,8 @@ export default function DataEntryFinancialV2Page() {
       summarySheet["!cols"]=[{wch:22},{wch:48}];
       XLSX.utils.book_append_sheet(workbook,summarySheet,"Export Summary");
 
-      XLSX.writeFile(workbook,filename+".xlsx",{compression:true});
+      const bytes=XLSX.write(workbook,{bookType:"xlsx",type:"array",compression:true});
+      downloadRegistrationBlob(filename+".xlsx",new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
       setDownloadMessage("Downloaded "+records.length.toLocaleString("en-US")+" Data Entry registration record(s).");
     }catch(error:any){
       setDownloadMessage(error?.message||"Unable to download Data Entry registration information.");
@@ -4316,10 +4318,10 @@ export default function DataEntryFinancialV2Page() {
             </div>
 
             <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_auto]">
-              <Field label="From date & time">
+              <Field label="From date & time (Myanmar)">
                 <input type="datetime-local" className={inputClass} value={downloadFrom} onChange={(e)=>setDownloadFrom(e.target.value)}/>
               </Field>
-              <Field label="To date & time">
+              <Field label="Through date & time (Myanmar)">
                 <input type="datetime-local" className={inputClass} value={downloadTo} onChange={(e)=>setDownloadTo(e.target.value)}/>
               </Field>
               <Field label="Registration scope">
