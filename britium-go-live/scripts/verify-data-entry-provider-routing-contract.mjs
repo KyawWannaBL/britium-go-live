@@ -22,7 +22,8 @@ try {
     { destination_key: "မြောက်ဒဂုံ", destination_name: "မြောက်ဒဂုံ", provider_code: "BRITIUM" },
     { destination_key: "မြောက်ဒဂုံ (royal)", destination_name: "မြောက်ဒဂုံ (Royal)", provider_code: "ROYAL EXPRESS" },
     { destination_key: "ချမ်းအေးသာစံ", destination_name: "ချမ်းအေးသာစံ", provider_code: "MDY BRANCH" },
-    { destination_key: "ဇမ္ဗူသီရိ", destination_name: "ဇမ္ဗူသီရိ", provider_code: "NPT BRANCH" },
+    { destination_key: "ဇမ္ဗူသီရိ", destination_name: "ဇမ္ဗူသီရိ", provider_code: "SKY DELI" },
+    { destination_key: "စမ်းချောင်း", destination_name: "စမ်းချောင်း", provider_code: "BRITIUM", standard_rate_mmk: 4000 },
     { destination_key: "တပ်ကုန်း", destination_name: "တပ်ကုန်း", provider_code: "ROYAL EXPRESS" },
     { destination_key: "တောင်ကြီး (royal)", destination_name: "တောင်ကြီး (Royal)", provider_code: "ROYAL EXPRESS" },
   ];
@@ -49,10 +50,14 @@ try {
     "ဒက္ခိဏသီရိ", "Det Khi Na Thi Ri Township",
     "ပုဗ္ဗသီရိ", "Poke Ba Thi Ri Township",
     "ဥတ္တရသီရိ", "Oke Ta Ra Thi Ri Township",
-  ]) assert.equal(providerFor(township), "NPT BRANCH", township);
+  ]) assert.equal(providerFor(township), "SKY DELI", township);
 
-  assert.equal(providerFor("တပ်ကုန်း"), "ROYAL EXPRESS");
-  assert.equal(providerFor("Lewe Township", "", { itemPrice: 125000 }), "ROYAL EXPRESS");
+  assert.equal(providerFor("တပ်ကုန်း"), "SKY DELI");
+  assert.equal(providerFor("Lewe Township", "", { itemPrice: 125000 }), "SKY DELI");
+  for (const alias of ["Sanchaung","San Chaung","စမ်းချောင်း","စမ်းချောင်းမြို့နယ်","စမ်းချောင်း (Royal Express)"]) {
+    assert.equal(providerFor(alias, "Yangon", { requestedProvider:"ROYAL EXPRESS" }), "BRITIUM");
+    assert.equal(resolveDataEntryServiceProvider(alias,"Yangon",[],{}).providerCode,"BRITIUM");
+  }
   assert.equal(providerFor("Pyinoolwin Township", "", { itemPrice: 125000 }), "ROYAL EXPRESS");
   assert.equal(providerFor("တောင်ကြီး"), "ROYAL EXPRESS");
   assert.equal(providerFor("Some Unsupported Township"), "");
@@ -93,7 +98,7 @@ try {
     "utf8",
   );
   assert.match(page, /DATA_ENTRY_DELIVERY_ROUTING_WAYPLAN_REGIONS_V19_20260903/);
-  assert.match(page, /\["ROYAL EXPRESS","MDY BRANCH","DK DELIVERY","NPT BRANCH","H\.TERMINAL DROP-OFF","GRS"\]/);
+  assert.match(page, /"BRITIUM","ROYAL EXPRESS","MDY BRANCH","DK DELIVERY","NPT BRANCH","SKY DELI","A WERE TAW DELIVERY SERVICE"/);
   assert.match(page, /fallbackUnknownToRoyal:true/);
   assert.match(page, /resolvedProvider=text\(e\.data\?\.service_provider_code/);
   assert.match(migration, /OUTSIDE_CORE_ROYAL_WITH_ITEM_PRICE/);

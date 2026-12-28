@@ -42,7 +42,7 @@ try {
   assert.equal(route('Unknown', '', [], {postalCode:'0501001'}).township, 'Unknown');
   assert.equal(route('unmatched input', '', [], {fallbackUnknownToRoyal:true}).providerCode, '');
   assert.equal(route('unmatched input', '', [], {fallbackUnknownToRoyal:true}).township, 'unmatched input');
-  assert.equal(route('Pyinmana', '', []).providerCode, 'NPT BRANCH');
+  assert.equal(route('Pyinmana', '', []).providerCode, 'SKY DELI');
   const rates = [{destination_key:'HLAING',destination_name:'လှိုင်',provider_code:'BRITIUM'}];
   assert.equal(route('Hlaing', 'Mandalay', rates).providerCode, 'BRITIUM');
   assert.equal(route('Hlaingtharya (West)', '', []).providerCode, 'BRITIUM');

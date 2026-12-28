@@ -94,7 +94,7 @@ export function registrationPickupDate(pickupDate="",createdAt="") {
   return new Intl.DateTimeFormat("en-CA", {timeZone:"Asia/Yangon",year:"numeric",month:"2-digit",day:"2-digit"}).format(created);
 }
 
-export const REGISTRATION_PROVIDERS = ["BRITIUM", "DK DELIVERY", "MDY BRANCH", "NPT BRANCH", "ROYAL EXPRESS", "H.TERMINAL DROP-OFF", "GRS"];
+export const REGISTRATION_PROVIDERS = ["BRITIUM", "DK DELIVERY", "MDY BRANCH", "NPT BRANCH", "SKY DELI", "A WERE TAW DELIVERY SERVICE", "ROYAL EXPRESS", "H.TERMINAL DROP-OFF", "GRS"];
 
 export function registrationMasterDataWorkbook(xlsx: typeof import("xlsx"), merchants: RegistrationMerchant[]) {
   const workbook = xlsx.utils.book_new();
