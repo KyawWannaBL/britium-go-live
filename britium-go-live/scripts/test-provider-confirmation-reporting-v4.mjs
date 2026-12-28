@@ -21,6 +21,24 @@ function workbook(rows,formula=false){
  return {name:"fixture.xlsx",size:a.byteLength,arrayBuffer:async()=>a};
 }
 const h=excel.custodyHeaders;
+const guides=excel.custodyFieldGuidance;
+assert.equal(guides.length,4);
+assert.deepEqual(guides.map(f=>f.header),h.slice(1));
+assert(guides.every(f=>f.helpMy.length>10&&f.example.startsWith("e.g.")));
+const blank={manifest:"",receiver:"",receipt:"",proof:""};
+assert.equal(excel.nextCustodyEvidence(blank).key,"manifest");
+assert.equal(excel.nextCustodyEvidence({...blank,manifest:"REAL-MANIFEST"}).key,"receiver");
+assert.equal(excel.nextCustodyEvidence({...blank,manifest:"REAL-MANIFEST",receiver:"Ko Receiver"}).key,"receipt");
+assert.equal(excel.nextCustodyEvidence({...blank,manifest:"REAL-MANIFEST",receiver:"Ko Receiver",receipt:"signed-receipt.pdf"}).key,"proof");
+assert.equal(excel.nextCustodyEvidence({manifest:"REAL-MANIFEST",receiver:"Ko Receiver",receipt:"signed-receipt.pdf",proof:"signed-receipt.pdf"}),undefined);
+assert.equal(excel.nextCustodyEvidence({manifest:"M".repeat(501),receiver:"Ko Receiver",receipt:"signed-receipt.pdf",proof:"signed-receipt.pdf"}).key,"manifest");
+const book=excel.buildConfirmationWorkbook(h);
+const dataRows=XLSX.utils.sheet_to_json(book.Sheets.Confirmations,{header:1});
+assert.deepEqual(dataRows,[h],"example values must not become uploadable data rows");
+const instructionRows=XLSX.utils.sheet_to_json(book.Sheets.Instructions,{header:1});
+for(const field of guides){const row=instructionRows.find(r=>r[0]===field.header);assert(row);assert.equal(row[2],field.helpMy);assert.equal(row[3],field.example);}
+assert(!XLSX.utils.sheet_to_json(excel.buildConfirmationWorkbook(excel.csHeaders).Sheets.Instructions,{header:1}).some(r=>r[0]==="Manifest Reference"),"CS template unaffected");
+
 assert.deepEqual(await excel.readConfirmationFile(workbook([h,[" way-1 ","Manifest","Actual receiver","Receipt","Proof"]]),h),[["WAY-1","Manifest","Actual receiver","Receipt","Proof"]]);
 await assert.rejects(()=>excel.readConfirmationFile(workbook([h,["WAY-1","M","R","R","P"],["way-1","M","R","R","P"]]),h),/duplicate/);
 await assert.rejects(()=>excel.readConfirmationFile(workbook([h,["W","M","R","R","P"]],true),h),/formulas/);
@@ -59,4 +77,47 @@ assert(cs.includes("be_cs_thirdparty_confirm_bulk_v2"));
 const custody=fs.readFileSync("src/components/parcel/ProviderCustodyForm.tsx","utf8");
 assert(custody.includes("be_provider_custody_lookup_v2"));
 assert(custody.includes("be_provider_custody_bulk_v2"));
+assert(custody.includes('aria-describedby={helpId}'));
+assert(custody.includes('className={isNext?pulse:'));
+assert(custody.includes('window.confirm("Confirm the supporting document is the actual signed receipt'));
+const React=require("react");const Renderer=require("react-test-renderer");const {act}=Renderer;
+const originalWindow=globalThis.window;
+globalThis.window={setTimeout:(fn)=>setTimeout(fn,0),confirm:()=>true};
+const custodyCalls=[];
+const custodyDb={rpc:async(name,args)=>{
+ custodyCalls.push({name,args});
+ if(name==="be_provider_transfer_capabilities_v1")return {data:{ok:true,custody_enabled:true}};
+ if(name==="be_provider_custody_lookup_v2")return {data:{ok:true,delivery_way_id:args.p_way_id,wayplan_id:"TRANSFER-001",provider_code:"RE",site_code:"SITE",ready:args.p_way_id!=="WAIT-001"}};
+ if(name==="be_provider_custody_bulk_v2")return {data:{ok:true,confirmed:1}};
+ throw Error("Unexpected RPC "+name);
+}};
+const Form=load("src/components/parcel/ProviderCustodyForm.tsx",{"@/integrations/supabase/client":{supabase:custodyDb},"@/lib/providerConfirmationImport":excel}).default;
+let tree;
+try{
+ await act(async()=>{tree=Renderer.create(React.createElement(Form));});
+ const field=name=>tree.root.findAllByType("input").find(x=>x.props["aria-label"]===name);
+ const btn=label=>tree.root.findAllByType("button").find(x=>String(x.props.children).includes(label));
+ assert.equal(field(h[1]).props.disabled,true);
+ assert.equal(btn("Confirm physical provider custody").props.disabled,true);
+ await act(async()=>field("Delivery Way ID").props.onChange({target:{value:"WAIT-001"}}));
+ await act(async()=>{await new Promise(r=>setTimeout(r,15));});
+ assert.equal(field(h[1]).props.disabled,true,"unready way cannot enter evidence");
+ await act(async()=>field("Delivery Way ID").props.onChange({target:{value:"WAY-001"}}));
+ await act(async()=>{await new Promise(r=>setTimeout(r,15));});
+ assert.equal(field("Transfer Wayplan ID").props.value,"TRANSFER-001");assert.equal(field("Provider Code").props.value,"RE");assert.equal(field("Approved Site Code").props.value,"SITE");
+ assert.equal(field(h[1]).props["aria-current"],"step");
+ await act(async()=>field(h[1]).props.onChange({target:{value:"ACTUAL-MANIFEST"}}));
+ assert.equal(field(h[2]).props["aria-current"],"step");
+ await act(async()=>field(h[2]).props.onChange({target:{value:"Actual Receiver"}}));
+ assert.equal(field(h[3]).props["aria-current"],"step");
+ await act(async()=>field(h[4]).props.onChange({target:{value:"actual-signed-receipt.jpg"}}));
+ assert.equal(btn("Confirm physical provider custody").props.disabled,true);
+ await act(async()=>btn("Use the signed receipt file reference").props.onClick());
+ assert.equal(field(h[3]).props.value,"actual-signed-receipt.jpg");
+ assert.equal(btn("Confirm physical provider custody").props.disabled,false);
+ assert.equal(custodyCalls.filter(c=>c.name==="be_provider_custody_bulk_v2").length,0,"no writes before final explicit confirmation");
+ await act(async()=>btn("Confirm physical provider custody").props.onClick());
+ const posted=custodyCalls.find(c=>c.name==="be_provider_custody_bulk_v2").args.p_rows[0];
+ assert.equal(posted.receipt,"actual-signed-receipt.jpg");assert.equal(posted.proof,"actual-signed-receipt.jpg");assert.equal(posted.wayplan_id,"TRANSFER-001");
+}finally{if(tree)await act(async()=>tree.unmount());globalThis.window=originalWindow;}
 console.log("PASS provider confirmation/reporting: Excel validation, scope-linked source UI, guarded previews, cash zero semantics, AR/AP values and exportable rows");
