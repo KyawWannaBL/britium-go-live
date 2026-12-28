@@ -1,6 +1,7 @@
 import { loadRegistrationStreetMaster } from "@/lib/registrationStreetMaster";
 import { registrationAddress, showRegistrationHighwayOptions, type RegistrationAddressParts, type RegistrationStreet } from "@/lib/registrationAddress";
 import { HANDOFF_FIELDS, handoffOptionLabel, loadRegistrationHandoffOptions, type RegistrationHandoff, type RegistrationHandoffOptions } from "@/lib/registrationHandoff";
+import { collectionPricingForMethod, exactCollectionMismatch, expectedCollectionPreview, validCollectionAmount } from "@/lib/exactCollection";
 import { additionalCbmCharge, hasRegistrationCollectionInputs, readRegistrationPricingAudit, registrationCollectionPricing, writeRegistrationPricingAudit, type RegistrationCollectionInputs } from "@/lib/registrationCollectionPricing";
 import { registrationMerchantCode, registrationOfficialWayId } from "@/lib/dataEntryRegistrationIdentity";
 import WayIdStagingPanel, {type WayIdStagingPanelHandle} from "@/components/workflow/WayIdStagingPanel";
@@ -329,8 +330,8 @@ function readyForAutomaticQuote(row:ParcelRow,pickup:Pickup,options:TariffOption
   if(row.saved||row.skipped||row.waybillPublished||!row.recipient_name.trim()||!row.delivery_address.trim()||
     !row.recipient_phone.trim()||!(Number(row.weight_kg)>0)||!routeReady(row,options)) return false;
   if(isConsolidatedBulkPickup(pickup)&&!consolidatedMerchantInput(pickup,row)) return false;
+  if(isExact(row.amount_entry_type)) return validCollectionAmount(row.merchant_stated_total_amount)!==null;
   if(row.collectionPricing?.collectionOverride!==undefined&&row.collectionPricing.collectionOverride!=="") return true;
-  if(isExact(row.amount_entry_type)) return row.merchant_stated_total_amount!=="";
   return row.delivery_charges!==""&&(row.amount_entry_type==="DELIVERY_CHARGE_ONLY"||row.item_price!=="");
 }
 function codFeePreview(codValue: unknown, paymentType: unknown = "COD") {
@@ -455,6 +456,7 @@ function envelope(data: any) {
   };
 }
 function receiverQuoteMismatch(row: ParcelRow, quote: Record<string, any>): string | null {
+  if (isExact(row.amount_entry_type)) return exactCollectionMismatch(row.amount_entry_type,row.merchant_stated_total_amount,quote.cod_amount);
   const receiverPaid = ['ITEM_PRICE_PLUS_DECLARED_DELIVERY', 'TOTAL_AMOUNT_INCLUDING_DELIVERY', 'DELIVERY_CHARGE_ONLY'].includes(row.amount_entry_type);
   if (!receiverPaid || quote.validation_status === 'ERROR') return null;
   const surcharges = Number(quote.backend_calculated_delivery_surcharges);
@@ -475,6 +477,7 @@ function envelopeMessage(v: any): string {
   return e.join(" ") || w.join(" ") || text(v.data?.validation_message);
 }
 function payload(row: ParcelRow, pickup: Pickup) {
+  const collectionPricing=collectionPricingForMethod(row.amount_entry_type,row.collectionPricing);
   const {numbers: [primary, secondary]} = parseRegistrationPhones(row.recipient_phone);
   const p: Record<string, unknown> = {
     pickup_id: row.pickup_id,
@@ -511,7 +514,7 @@ function payload(row: ParcelRow, pickup: Pickup) {
     remarks: row.remarks || null,
     ...(row.addressParts ? {registration_address_parts:row.addressParts} : {}),
     ...(row.registrationHandoff ? {registration_handoff:row.registrationHandoff} : {}),
-    ...(row.collectionPricing&&hasRegistrationCollectionInputs(row.collectionPricing)?{collection_pricing_input:row.collectionPricing}:{}),
+    ...(collectionPricing&&hasRegistrationCollectionInputs(collectionPricing)?{collection_pricing_input:collectionPricing}:{}),
     os_softcopy_import: row.importedFromOs,
     os_source_file_name: row.sourceFileName || null,
     source_row_number: row.sourceRowNumber,
@@ -963,6 +966,9 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
   const [deleteReason,setDeleteReason]=useState("");
   useEffect(()=>{setDeleteOpen(false);setDeleteReason("")},[row.pickup_id,row.parcel_sequence]);
   const c = row.calculation || {};
+  const expectedCod=expectedCollectionPreview(row.amount_entry_type,row.merchant_stated_total_amount,c.cod_amount);
+  const exactVerified=isExact(row.amount_entry_type)&&!row.calculationFailed&&c.validation_status!=="ERROR"&&exactCollectionMismatch(row.amount_entry_type,row.merchant_stated_total_amount,c.cod_amount)===null;
+  const exactStatus=isExact(row.amount_entry_type)?(expectedCod===null?"ကောက်ခံငွေ ဖြည့်ပါ / Enter collection amount":exactVerified?"စစ်ဆေးပြီး / Calculated":"တွက်ချက်စစ်ဆေးရန် / Calculate to verify"):"";
   const deliverySurplus = Math.max(0,Number(c.delivery_difference||0));
   const approvedSurplusForBritium = Math.min(deliverySurplus,Math.max(0,Number(row.merchant_payable_charges||0)));
   const totalBritiumEntitlement = Number(c.britium_share_mmk ?? c.net_system_delivery_charge ?? 0)+approvedSurplusForBritium;
@@ -1286,7 +1292,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
                 <select className={`${inputClass} !bg-white !text-black`} value={row.amount_entry_type} onChange={(e)=> {
                   const next=e.target.value as AmountType;
                   const patch:any={amount_entry_type:next};
-                  if(isExact(next)){patch.item_price="";patch.delivery_charges="";}
+                  if(isExact(next)){patch.item_price="";patch.delivery_charges="";patch.collectionPricing=collectionPricingForMethod(next,row.collectionPricing);}
                   else if(next==="DELIVERY_CHARGE_ONLY"){patch.item_price="";patch.merchant_stated_total_amount="";}
                   else patch.merchant_stated_total_amount="";
                   const nextRow={...row,...patch};
@@ -1316,15 +1322,15 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
               </Field>:null}
 
               {isExact(type) ? <div className="sm:col-span-2"><Field label="အတိအကျ / Final COD to Collect">
-                <BufferedDataEntryInput type="number" className={inputClass} value={row.merchant_stated_total_amount} onCommit={(value)=>updateRow(index,{merchant_stated_total_amount:value===""?"":Number(value)})}/>
-              </Field></div>:null}
+                <BufferedDataEntryInput type="number" min="0" step="1" className={inputClass} value={row.merchant_stated_total_amount} commitDelayMs={200} onCommit={(value)=>updateRow(index,{merchant_stated_total_amount:value===""?"":Number(value)})}/>
+              </Field><div aria-live="polite" className="mt-2 rounded-lg border border-[#f6b84b]/50 bg-[#071b2b] px-3 py-2 text-amber-100"><div className="flex justify-between gap-3 font-bold"><span>လက်ခံသူထံမှ ကောက်ခံရမည့်ငွေ / Receiver total to collect</span><span>{money(expectedCod)}</span></div><p className="mt-1 text-[10px]">{exactStatus} · 0 = Nothing due</p></div></div>:null}
 
               <div className="sm:col-span-2 grid gap-2 rounded-lg border border-cyan-400/30 p-3 sm:grid-cols-3">
                 {([
                   ["lengthCm","Length (cm)"],["widthCm","Width (cm)"],["heightCm","Height (cm)"],
                   ["packageCount","Package count"],["cbmRateMmk","Approved MMK per CBM"],
                   ["collectionOverride","အမှန်တစ်ကယ်ကျသင့်ငွေ (Final amount to collect)"],
-                ] as const).map(([key,label])=><Field key={key} label={label}>
+                ] as const).filter(([key])=>key!=="collectionOverride"||!isExact(type)).map(([key,label])=><Field key={key} label={label}>
                   <BufferedDataEntryInput className={inputClass} type="number" min={key==="collectionOverride"?"0":"0.01"}
                     step={["lengthCm","widthCm","heightCm"].includes(key)?"0.01":"1"}
                     value={row.collectionPricing?.[key]??""} disabled={row.waybillPublished||busy}
@@ -1334,7 +1340,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
                   {c.registration_collection?.volume!=null?`Volume ${Number(c.registration_collection.volume).toLocaleString(undefined,{maximumFractionDigits:6})} m³ · `:""}
                   {c.registration_collection?.weightDelivery!=null?`Weight delivery ${money(c.registration_collection.weightDelivery)} · `:""}
                   {c.registration_collection?.cbmDelivery!=null?`CBM delivery ${money(c.registration_collection.cbmDelivery)} · `:""}
-                  {c.registration_collection?.manual!=null?`Agreed collection ${money(c.registration_collection.manual)}`:"Leave the field blank to use the calculated total."}
+                  {isExact(type)?"Exact COD uses the amount entered above. Dimensions do not change that amount.":c.registration_collection?.manual!=null?`Agreed collection ${money(c.registration_collection.manual)}`:"Leave the final amount field blank to use the calculated total."}
                 </div>
               </div>
 
@@ -1417,7 +1423,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
             <summary className="cursor-pointer list-none px-3 py-3 text-[10px] font-black uppercase tracking-[0.14em] text-[#2b2416]">Financial Calculation Details · click only when needed</summary>
             <div className="border-t border-[#8d7b55] p-3 text-[11px]">
               <div className="space-y-1">
-                <div className="flex justify-between gap-4 text-[13px]"><span className="font-black">Receiver Total to Collect</span><b>{money(c.cod_amount)}</b></div>
+                <div className="flex justify-between gap-4 text-[13px]"><span className="font-black">Receiver Total to Collect</span><b>{money(expectedCod)}</b></div>
                 <div className="flex justify-between gap-4"><span>Item Price</span><b>{money(row.item_price)}</b></div>
                 <div className="flex justify-between gap-4"><span>Customer Delivery Charge</span><b>{money(c.effective_declared_delivery_charge ?? row.delivery_charges)}</b></div>
                 <div className="flex justify-between gap-4"><span>Base Delivery Tariff</span><b>{money(c.base_tariff)}</b></div>
@@ -1431,7 +1437,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
           </details> : <div className="rounded-xl border border-[#f6b84b]/35 bg-[#071b2b] p-3">
             <div className="mb-2 text-[10px] font-black uppercase tracking-[0.16em] text-[#f6b84b]">Current Calculation Summary</div>
             <div className="space-y-1 text-[11px]">
-              <div className="flex justify-between gap-4 text-[13px]"><span className="font-black text-[#f6b84b]">Receiver Total to Collect</span><b className="text-[#f6b84b]">{money(c.cod_amount)}</b></div>
+              <div className="flex justify-between gap-4 text-[13px]"><span className="font-black text-[#f6b84b]">Receiver Total to Collect</span><b className="text-[#f6b84b]">{money(expectedCod)}</b></div>
               <div className="flex justify-between gap-4"><span className="text-[#8db4ce]">Item Price</span><b>{money(row.item_price)}</b></div>
               <div className="flex justify-between gap-4"><span className="text-[#8db4ce]">Customer Delivery Charge</span><b>{money(c.effective_declared_delivery_charge ?? row.delivery_charges)}</b></div>
               <div className="flex justify-between gap-4"><span className="text-[#8db4ce]">Base Delivery Tariff</span><b>{money(c.base_tariff)}</b></div>
@@ -1479,7 +1485,7 @@ const ParcelEditor = memo(function ParcelEditor({ row, index, consolidatedPickup
             </summary>
             <div className="border-t border-[#31506a] p-3">
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <MoneyBox label="Receiver Total to Collect" value={c.cod_amount} highlight />
+                <MoneyBox label="Receiver Total to Collect" value={expectedCod} highlight />
                 <MoneyBox label="Customer Delivery Charge" value={c.effective_declared_delivery_charge ?? c.delivery_charges ?? row.delivery_charges} />
                 <MoneyBox label="COD Service Fee" value={codFeeAmount} />
                 <MoneyBox label="COD Fee Policy" value={codFeeStatus || "—"} />
@@ -2624,11 +2630,13 @@ export default function DataEntryFinancialV2Page() {
       if(response.error) throw response.error;
       return envelope(response.data);
     };
-    if(!row.collectionPricing||!hasRegistrationCollectionInputs(row.collectionPricing)){
+    const pricing=collectionPricingForMethod(row.amount_entry_type,row.collectionPricing);
+    if(isExact(row.amount_entry_type)&&validCollectionAmount(row.merchant_stated_total_amount)===null) throw new Error("Enter the exact amount to collect (whole MMK; use 0 only if nothing is due).");
+    if(!pricing||!hasRegistrationCollectionInputs(pricing)){
       const result=await quote(original);
       return {input:original,result,validationRow:row,details:null};
     }
-    const inputData=registrationCollectionPricing(row.collectionPricing);
+    const inputData=registrationCollectionPricing(pricing);
     const {manual,cbmDelivery,volume}=inputData;
     if(volume!==null&&cbmDelivery===null&&manual===null&&!isExact(row.amount_entry_type)){
       throw new Error("Supply the approved MMK per CBM to compare with the weight tariff, or enter the approved final amount to collect.");
@@ -2669,13 +2677,21 @@ export default function DataEntryFinancialV2Page() {
 
   async function registrationSavePayload(row:ParcelRow,pickup:Pickup) {
     const pricingRow=rowWithAutomaticCharge(row,tariffOptions);
-    if(!row.collectionPricing||!hasRegistrationCollectionInputs(row.collectionPricing)) return payload(pricingRow,pickup);
+    const pricing=collectionPricingForMethod(row.amount_entry_type,row.collectionPricing);
+    if(isExact(row.amount_entry_type)) {
+      if(validCollectionAmount(row.merchant_stated_total_amount)===null) throw new Error("Enter the exact amount to collect (whole MMK; use 0 only if nothing is due).");
+      if(row.calculation?.cod_amount!=null) {
+        const mismatch=exactCollectionMismatch(row.amount_entry_type,row.merchant_stated_total_amount,row.calculation.cod_amount);
+        if(mismatch) throw new Error(mismatch);
+      }
+    }
+    if(!pricing||!hasRegistrationCollectionInputs(pricing)) return payload(pricingRow,pickup);
     const {input,result,validationRow,details}=await resolveRegistrationQuote(pricingRow,pickup);
     if(!result.ok) throw new Error(envelopeMessage(result)||"The collection calculation failed.");
     const mismatch=receiverQuoteMismatch(validationRow,result.data);
     if(mismatch) throw new Error(mismatch);
     return {...input,remarks:writeRegistrationPricingAudit(row.remarks,{
-      inputs:row.collectionPricing,amountType:row.amount_entry_type,item:row.item_price,delivery:row.delivery_charges,
+      inputs:pricing,amountType:row.amount_entry_type,item:row.item_price,delivery:row.delivery_charges,
       exact:row.merchant_stated_total_amount,legacyCbm:row.cbm_surcharge,details,
     })};
   }
@@ -2911,7 +2927,7 @@ export default function DataEntryFinancialV2Page() {
     }
     updateRow(index,{checking:true,message:""});
     try{
-      const savePayload=row.collectionPricing&&hasRegistrationCollectionInputs(row.collectionPricing)?await registrationSavePayload(row,selectedPickup):payload(rowWithAutomaticCharge(row,tariffOptions),selectedPickup);
+      const savePayload=await registrationSavePayload(row,selectedPickup);
       const groupingState=await readGroupingPickupState(supabase as any,row.pickup_id);
       const path=groupingDisposition(groupingState,row.parcel_sequence);
       const finalPayload={...savePayload,request_id:requestId("FINANCIAL_V2_SAVE"),dry_run:false,source_file_name:row.sourceFileName||"PORTAL_FINANCIAL_V2_LIVE",reason:row.photoUnavailableAcknowledged?row.photoBypassReason:row.isAdditionalRegistration?"AUTHORIZED_MERCHANT_ADDITION_SAVE":"PORTAL_FINANCIAL_V2_SAVE",destination:selectedPickup.city||null};
@@ -3003,6 +3019,13 @@ export default function DataEntryFinancialV2Page() {
     if(phone.error||!phone.numbers.length) return phone.error||"Recipient phone needs clarification";
     if(!text(row.delivery_address)) return "Delivery address needs clarification";
     if(row.calculationFailed || row.calculation?.validation_status==="ERROR") return row.message||"Financial calculation needs correction. Recalculate this parcel.";
+    if(isExact(row.amount_entry_type)) {
+      if(validCollectionAmount(row.merchant_stated_total_amount)===null) return "Enter a valid exact collection amount (whole MMK).";
+      if(row.calculation?.cod_amount!=null) {
+        const mismatch=exactCollectionMismatch(row.amount_entry_type,row.merchant_stated_total_amount,row.calculation.cod_amount);
+        if(mismatch) return mismatch;
+      }
+    }
     if(photoRequired&&!row.isAdditionalRegistration&&!row.photoReviewed&&!row.photoUnavailableAcknowledged&&!row.photoTemporaryWaiver) return "Photo approval required";
     if(row.photoTemporaryWaiver&&!row.photoTemporaryWaiverReason.trim()) return "Photo skip reason is required";
     if(row.photoUnavailableAcknowledged&&(!row.importedFromOs||!row.sourceFileName||row.photoBypassReason.trim().length<10)) return "OS evidence source or reason is incomplete";
@@ -4449,7 +4472,7 @@ export default function DataEntryFinancialV2Page() {
                   const editable=selected&&!row.waybillPublished&&!row.skipped&&!groupingLocked(row);
                   const wayId=row.delivery_way_id||canonicalWayId(row.pickup_id,row.parcel_sequence);
                   const surcharge=num(row.cbm_surcharge)+num(row.other_surcharge)+num(row.calculation?.weight_surcharge);
-                  const finalCod=row.calculation?.cod_amount ?? (row.amount_entry_type==="EXACT_COLLECTION_AMOUNT"?row.merchant_stated_total_amount:"");
+                  const finalCod=expectedCollectionPreview(row.amount_entry_type,row.merchant_stated_total_amount,row.calculation?.cod_amount);
                   const status=groupingStatusLabel(row);
                   return <tr
                     key={row.pickup_id+":"+row.parcel_sequence}
