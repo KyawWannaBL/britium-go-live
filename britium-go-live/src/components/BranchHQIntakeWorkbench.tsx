@@ -8,7 +8,22 @@ import {QRCodeSVG} from "qrcode.react";
 type Intake={id:string;branch_code:string;intake_type:"EXISTING_WAY"|"TEMP_QR";parcel_reference:string;status:string;manifest_id:string|null;permanent_way_id:string|null;received_at:string};
 type Manifest={id:string;branch_code:string;bag_code:string;seal_code:string;vehicle_ref:string;status:string;created_at:string;};
 const date=(value:string)=>value?new Date(value).toLocaleString("en-GB",{timeZone:"Asia/Yangon"}):"-";
+type ScanLookup={reference:string;manifest:Manifest;intake:Intake;counts:{total:number;loaded:number;received:number}};
+const scanMessages:Record<string,string>={
+  BRANCH_INTAKE_NOT_FOUND:"No physical branch receipt for this reference. Ask the collection branch to receive the actual parcel first. / သက်ဆိုင်ရာ ရုံးခွဲတွင် အဝင်လက်ခံပါ။",
+  MANIFEST_NOT_PREPARED:"The parcel was received at the branch but has no prepared evening manifest. / လွှဲပြောင်းစာရင်း ပြုလုပ်ပါ။",
+  PARCEL_NOT_LOADED:"The branch must scan this parcel onto the shuttle first. / ကားပေါ်တင် Scan ဖတ်ပါ။",
+  MANIFEST_NOT_DISPATCHED:"The shuttle manifest is not fully loaded and dispatched. Complete the remaining branch load scans first. / ကားတင် Scan အားလုံး ပြီးစီးရပါမည်။",
+  ALREADY_RECEIVED_AT_HQ:"This reference is already received at HQ. Do not confirm again. / HQ တွင် လက်ခံပြီးပါပြီ။",
+  ALREADY_LOADED:"This reference is already loaded at the branch.",
+  AMBIGUOUS_MANIFEST_REFERENCE:"More than one eligible intake matches this reference. Ask the branch manager to reconcile before receiving.",
+  INTAKE_NOT_READY_FOR_SCAN:"This intake is not ready for this scan stage. Check its manifest and status.",
+  INVALID_INTAKE_IDENTIFIER:"Enter or scan a valid exact Way ID or temporary QR reference."
+};
 export default function BranchHQIntakeWorkbench({branch,isHeadOffice=false}:{branch:string;isHeadOffice?:boolean}){
+  return <BranchHQIntakeSession key={branch.trim().toUpperCase()+":"+(isHeadOffice?"HQ":"BRANCH")} branch={branch} isHeadOffice={isHeadOffice}/>;
+}
+function BranchHQIntakeSession({branch,isHeadOffice=false}:{branch:string;isHeadOffice?:boolean}){
   const [intakes,setIntakes]=useState<Intake[]>([]);
   const [manifests,setManifests]=useState<Manifest[]>([]);
   const [kind,setKind]=useState<"EXISTING_WAY"|"TEMP_QR">("EXISTING_WAY");
@@ -23,6 +38,7 @@ export default function BranchHQIntakeWorkbench({branch,isHeadOffice=false}:{bra
   const [vehicle,setVehicle]=useState("");
   const [manifestId,setManifestId]=useState("");
   const [scanReference,setScanReference]=useState("");
+  const [scanLookup,setScanLookup]=useState<ScanLookup|null>(null);
   const [linkWay,setLinkWay]=useState("");
   const [linkIntakeId,setLinkIntakeId]=useState("");
   const [loading,setLoading]=useState(false);
@@ -45,6 +61,28 @@ export default function BranchHQIntakeWorkbench({branch,isHeadOffice=false}:{bra
   const loaded=manifestItems.filter(x=>["LOADED","HQ_RECEIVED","HQ_REGISTERED"].includes(x.status)).length;
   const hqReceived=manifestItems.filter(x=>["HQ_RECEIVED","HQ_REGISTERED"].includes(x.status)).length;
   const isLocked=!b||b==="YGN";
+  const scanReady=!!scanLookup && scanLookup.reference===scanReference.trim() && scanLookup.manifest.id===manifestId && scanLookup.manifest.branch_code===b;
+  const scanCounts=scanReady?scanLookup.counts:null;
+  const clearLookup=()=>setScanLookup(null);
+  async function findScanManifest(){
+    const ref=scanReference.trim();
+    if(isLocked||loading||ref.length<3)return;
+    setLoading(true);setError("");setMessage("");setScanLookup(null);
+    try{
+      const {data,error:e}=await (supabase as any).rpc("be_branch_intake_scan_lookup_v1",{p_branch:b,p_reference:ref,p_event:isHeadOffice?"HQ_RECEIVE":"LOAD"});
+      if(e)throw new Error(e.message);
+      if(!data?.ok||!data?.ready||!data?.manifest?.id||data.manifest.branch_code!==b){
+        throw new Error(scanMessages[data?.error]||data?.error||"No eligible manifest found. Refresh and verify branch intake and dispatch.");
+      }
+      const m:Manifest=data.manifest, i:Intake=data.intake;
+      setManifests(v=>[m,...v.filter(x=>x.id!==m.id)]);
+      setIntakes(v=>[i,...v.filter(x=>x.id!==i.id)]);
+      setManifestId(m.id);
+      setScanLookup({reference:ref,manifest:m,intake:i,counts:data.counts});
+      setMessage(isHeadOffice?"Manifest matched. Verify the physical parcel, then confirm receipt at HQ.":"Manifest matched. Verify the physical parcel is being loaded, then confirm loading.");
+    }catch(e:any){setError(e?.message||"Manifest lookup failed");}
+    finally{setLoading(false);}
+  }
   const work=async(label:string,fn:()=>Promise<any>)=>{
     setLoading(true);setError("");setMessage("");
     try {
@@ -62,7 +100,7 @@ export default function BranchHQIntakeWorkbench({branch,isHeadOffice=false}:{bra
     <div className="flex items-center justify-between gap-2">
       <div><h2 className="flex items-center gap-2 text-lg font-black text-[#f6b84b]"><PackageCheck size={20}/>Branch intake & evening HQ consolidation</h2>
       <p className="mt-1 text-xs text-[#a9bfd2]">No full registration at branches. Scan an existing Way ID or a temporary QR created in Pickup. HQ creates and links any new permanent Way ID.</p></div>
-      <button type="button" onClick={()=>void refresh()} className="rounded-xl border border-[#365674] p-2" aria-label="Refresh branch intakes"><RefreshCw size={17}/></button>
+      <button type="button" onClick={()=>{clearLookup();void refresh()}} disabled={loading} className="rounded-xl border border-[#365674] p-2" aria-label="Refresh branch intakes"><RefreshCw size={17}/></button>
     </div>
     {isLocked&&<p className="rounded-lg border border-amber-500/40 p-3 text-sm">Select a collection branch (for example YGN-INS or MDY). Yangon HQ is the receiving destination, not a collection branch in this workflow.</p>}
     {error&&<p role="alert" className="rounded-lg border border-red-500/40 bg-red-950/40 p-3 text-sm text-red-200">{error}</p>}
@@ -113,7 +151,7 @@ export default function BranchHQIntakeWorkbench({branch,isHeadOffice=false}:{bra
         <button type="button" className={btn} disabled={loading||isLocked||reference.trim().length<3}
           onClick={()=>void work("Branch receipt",()=> (supabase as any).rpc("be_branch_intake_register_v1",{
             p_branch:b,p_type:kind,p_reference:reference.trim(),p_note:note.trim()
-          })).then(()=>{setReference("");setNote("");})}>Confirm physical receipt</button>
+          })).then(result=>{if(result?.ok){setReference("");setNote("");}})}>Confirm physical receipt</button>
       </div>
       <div className="space-y-2">
         <h3 className="font-bold">2 · Evening bag / seal / manifest</h3>
@@ -123,7 +161,7 @@ export default function BranchHQIntakeWorkbench({branch,isHeadOffice=false}:{bra
         <button type="button" className={btn} disabled={loading||isLocked||selected.length===0||!bag.trim()||!seal.trim()||!vehicle.trim()}
           onClick={()=>void work("Evening manifest",()=> (supabase as any).rpc("be_branch_evening_manifest_prepare_v1",{
             p_branch:b,p_intake_ids:selected,p_bag_code:bag,p_seal_code:seal,p_vehicle_ref:vehicle
-          })).then(()=>{setSelected([]);setBag("");setSeal("");setVehicle("");})}>
+          })).then(result=>{if(result?.ok){setSelected([]);setBag("");setSeal("");setVehicle("");}})}>
             Prepare evening manifest ({selected.length})
         </button>
       </div>
@@ -143,23 +181,38 @@ export default function BranchHQIntakeWorkbench({branch,isHeadOffice=false}:{bra
     <div className="grid gap-3 rounded-xl border border-[#365674] p-4 lg:grid-cols-2">
       <div className="space-y-2">
         <h3 className="flex items-center gap-2 font-bold"><Truck size={17}/>3 · Scan handover and HQ receipt</h3>
-        <select className={input} value={manifestId} onChange={e=>setManifestId(e.target.value)}>
-          <option value="">Select evening manifest</option>
-          {manifests.map(x=><option key={x.id} value={x.id}>{date(x.created_at)} · {x.bag_code} / {x.seal_code} · {x.status}</option>)}
-        </select>
-        <input className={input} value={scanReference} onChange={e=>setScanReference(e.target.value)} placeholder="Scan exact Way ID or temporary QR reference"/>
-        <button type="button" className={btn} disabled={loading||!manifestId||!scanReference.trim()}
-          onClick={()=>void work(isHeadOffice?"HQ receipt scan":"Shuttle load scan",()=> (supabase as any).rpc("be_branch_intake_scan_v1",{
-            p_manifest_id:manifestId,p_reference:scanReference.trim(),p_event:isHeadOffice?"HQ_RECEIVE":"LOAD"
-          })).then(()=>setScanReference(""))}>
-          <ScanLine size={15} className="mr-1 inline"/>{isHeadOffice?"Confirm physical receipt at HQ":"Confirm loading at branch"}
-        </button>
+        <p className="text-xs text-[#9bb7ce]">Scan or type the exact Way ID / temporary QR and press Enter or Find manifest. Only a matching, eligible manifest enables physical confirmation.</p>
+        {isHeadOffice&&!manifests.some(m=>["IN_TRANSIT","PARTIALLY_RECEIVED"].includes(m.status))&&<div className="rounded-lg border border-amber-500/40 bg-amber-950/20 p-3 text-sm text-amber-200">
+          No dispatched manifest currently listed for {b}. At the collection branch: confirm physical intake → prepare bag/seal/vehicle manifest → scan every parcel onto the shuttle. Then refresh here. / ရုံးခွဲတွင် အဝင်လက်ခံ၊ Manifest ပြုလုပ်ပြီး ကားတင် Scan ဖတ်ပါ။
+        </div>}
+        <label className="block text-xs text-[#9bb7ce]">Manifest (automatically matched after lookup)
+          <select className={input} value={manifestId} disabled={loading} onChange={e=>{setManifestId(e.target.value);clearLookup();}}>
+            <option value="">Select evening manifest (optional before lookup)</option>
+            {manifests.map(x=><option key={x.id} value={x.id}>{date(x.created_at)} · {x.bag_code} / {x.seal_code} · {x.status}</option>)}
+          </select>
+        </label>
+        <input className={input} aria-label="Way ID or temporary QR reference" value={scanReference} disabled={loading||isLocked}
+          onChange={e=>{setScanReference(e.target.value);clearLookup();setError("");setMessage("");}}
+          onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();void findScanManifest();}}} placeholder="Scan exact Way ID or temporary QR reference"/>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={btn} disabled={loading||isLocked||scanReference.trim().length<3} onClick={()=>void findScanManifest()}>
+            Find manifest / လွှဲပြောင်းစာရင်းရှာရန်
+          </button>
+          <button type="button" className={btn} disabled={loading||isLocked||!scanReady}
+            onClick={()=>void work(isHeadOffice?"HQ receipt scan":"Shuttle load scan",()=> (supabase as any).rpc("be_branch_intake_scan_v1",{
+              p_manifest_id:manifestId,p_reference:scanReference.trim(),p_event:isHeadOffice?"HQ_RECEIVE":"LOAD"
+            })).then(result=>{clearLookup();if(result?.ok)setScanReference("");})}>
+            <ScanLine size={15} className="mr-1 inline"/>{isHeadOffice?"Confirm physical receipt at HQ":"Confirm loading at branch"}
+          </button>
+        </div>
+        {scanReady&&<p className="rounded-lg border border-green-500/40 p-2 text-sm text-green-200">Matched: {scanLookup.manifest.bag_code} / {scanLookup.manifest.seal_code} · {scanLookup.intake.status}. Confirm only when the parcel is physically present.</p>}
       </div>
       <div className="space-y-2">
         <h3 className="font-bold">Manifest reconciliation</h3>
         <p className="text-sm">Manifest: <b>{activeManifest?.status||"-"}</b></p>
-        <p className="text-sm">Identifiers: {manifestItems.length} · Loaded: {loaded} · HQ received: {hqReceived}</p>
-        <p className="text-sm">Unreceived: {Math.max(0,manifestItems.length-hqReceived)}</p>
+        <p className="text-sm">Identifiers: {scanCounts?.total??manifestItems.length} · Loaded: {scanCounts?.loaded??loaded} · HQ received: {scanCounts?.received??hqReceived}</p>
+        <p className="text-sm">Unreceived: {Math.max(0,(scanCounts?.total??manifestItems.length)-(scanCounts?.received??hqReceived))}</p>
+        {scanCounts&&scanCounts.total>manifestItems.length&&<p className="text-xs text-[#9bb7ce]">Totals are from the complete manifest; the list below shows recent loaded records.</p>}
         <div className="max-h-32 overflow-auto text-xs">{manifestItems.map(x=><div key={x.id} className="flex justify-between border-b border-[#365674]/40 py-1">
           <span className="font-mono">{x.parcel_reference}</span><span>{x.status}</span></div>)}</div>
       </div>
@@ -175,7 +228,7 @@ export default function BranchHQIntakeWorkbench({branch,isHeadOffice=false}:{bra
       <button type="button" className={btn} disabled={loading||!linkIntakeId||!linkWay.trim()}
         onClick={()=>void work("HQ Way ID linkage",()=> (supabase as any).rpc("be_branch_temp_qr_link_way_v1",{
           p_intake_id:linkIntakeId,p_way_id:linkWay.trim()
-        })).then(()=>{setLinkWay("");setLinkIntakeId("");})}>Link permanent Way ID</button>
+        })).then(result=>{if(result?.ok){setLinkWay("");setLinkIntakeId("");}})}>Link permanent Way ID</button>
     </div>}
     <p className="flex items-start gap-2 text-xs text-[#9bb7ce]"><ShieldAlert size={17} className="shrink-0"/>A manifest is not dispatch proof. Each physical parcel must receive a load scan and an HQ receipt scan. Discrepancies remain visible; no automatic custody or COD settlement is created.</p>
   </section>;
