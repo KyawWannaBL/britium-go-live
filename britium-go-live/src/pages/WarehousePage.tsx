@@ -25,8 +25,23 @@ import { warehouseQueueStatus } from "@/lib/warehouseStatus";
 import { normalizeWarehouseScan } from "@/lib/warehouseScan";
 import { useAuth } from "@/contexts/AuthContext";
 import { normalizeRole } from "@/lib/portalRegistry";
-const fmt = (v: any) =>
-  v ? new Date(v).toLocaleString("en-GB", { timeZone: "Asia/Yangon" }) : "-";
+// Keep the full live dataset for scanner resolution, selection, filters and CSV;
+// mount only one page of the wide lifecycle table.
+const WAREHOUSE_QUEUE_PAGE_SIZE = 100;
+const yangonDateFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Yangon", year: "numeric", month: "2-digit", day: "2-digit",
+});
+const yangonYearFormatter = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Yangon", year: "numeric" });
+const yangonMonthFormatter = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Yangon", month: "2-digit" });
+const yangonTimestampFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Yangon", year: "numeric", month: "numeric", day: "numeric",
+  hour: "numeric", minute: "numeric", second: "numeric",
+});
+const fmt = (v: any) => {
+  if (!v) return "-";
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? "Invalid Date" : yangonTimestampFormatter.format(d);
+};
 
 const money = (v: any) => Number(v || 0).toLocaleString("en-US");
 
@@ -79,6 +94,7 @@ export default function WarehousePage() {
   const [rescheduleDate,setRescheduleDate]=useState("");
   const [remark, setRemark] = useState("");
   const [query, setQuery] = useState("");
+  const [queuePage, setQueuePage] = useState(1);
   const [progressFilter,setProgressFilter]=useState("ALL");
   const [dispatchOnly,setDispatchOnly]=useState(false);
   const [pickupFilter,setPickupFilter]=useState("ALL");
@@ -462,9 +478,7 @@ export default function WarehousePage() {
     if(!raw) return "";
     const d=new Date(raw);
     if(Number.isNaN(d.getTime())) return "";
-    const parts=new Intl.DateTimeFormat("en-CA",{
-      timeZone:"Asia/Yangon",year:"numeric",month:"2-digit",day:"2-digit"
-    }).formatToParts(d);
+    const parts=yangonDateFormatter.formatToParts(d);
     const y=parts.find(p=>p.type==="year")?.value;
     const m=parts.find(p=>p.type==="month")?.value;
     const day=parts.find(p=>p.type==="day")?.value;
@@ -493,12 +507,13 @@ export default function WarehousePage() {
       const day=Number(encoded[2]);
       if(month>=1 && month<=12 && day>=1 && day<=31){
         const timestampYear=formatYangonDate(r.created_at || r.saved_at || r.updated_at || "");
-        const now=new Date();
-        let year=timestampYear
-          ? Number(timestampYear.slice(0,4))
-          : Number(new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Yangon",year:"numeric"}).format(now));
-        const currentMonth=Number(new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Yangon",month:"2-digit"}).format(now));
-        if(!timestampYear && month>currentMonth+1) year-=1;
+        let year = Number(timestampYear.slice(0,4));
+        if (!timestampYear) {
+          const now = new Date();
+          year = Number(yangonYearFormatter.format(now));
+          const currentMonth = Number(yangonMonthFormatter.format(now));
+          if (month > currentMonth + 1) year -= 1;
+        }
         return `${String(year).padStart(4,"0")}-${String(month).padStart(2,"0")}-${String(day).padStart(2,"0")}`;
       }
     }
@@ -638,7 +653,7 @@ export default function WarehousePage() {
 
       if(dateBasis==="SOURCE_OPERATION") {
         if(!reportedDateMatches(r,dateFrom,dateTo)) return false;
-      } else {
+      } else if (dateFrom || dateTo) {
         const filterDate=rowFilterDate(r);
         if(dateFrom && (!filterDate || filterDate<dateFrom)) return false;
         if(dateTo && (!filterDate || filterDate>dateTo)) return false;
@@ -653,6 +668,22 @@ export default function WarehousePage() {
       ].some((x)=>String(x||"").toLowerCase().includes(q));
     });
   },[operationalRows,query,progressFilter,pickupFilter,townshipFilter,merchantFilter,dateFrom,dateTo,dateBasis,dispatchOnly]);
+
+  // Pagination applies only to rendering, never to the live data or scan/export scope.
+  const queuePageCount = Math.max(1, Math.ceil(filteredRows.length / WAREHOUSE_QUEUE_PAGE_SIZE));
+  const displayedQueuePage = Math.min(queuePage, queuePageCount);
+  const queuePageStart = (displayedQueuePage - 1) * WAREHOUSE_QUEUE_PAGE_SIZE;
+  const queuePageEnd = Math.min(queuePageStart + WAREHOUSE_QUEUE_PAGE_SIZE, filteredRows.length);
+  const visibleQueueRows = useMemo(
+    () => filteredRows.slice(queuePageStart, queuePageEnd),
+    [filteredRows, queuePageStart, queuePageEnd],
+  );
+  useEffect(() => {
+    setQueuePage(1);
+  }, [query, progressFilter, pickupFilter, townshipFilter, merchantFilter, dateFrom, dateTo, dateBasis, dispatchOnly]);
+  useEffect(() => {
+    setQueuePage(page => Math.min(page, queuePageCount));
+  }, [queuePageCount]);
 
   const exportCsv = () => {
     const headers = [
@@ -1173,6 +1204,25 @@ export default function WarehousePage() {
           </div>
         </div>
 
+        <nav aria-label="Warehouse queue pagination" className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-3 py-2 text-xs">
+          <span className="text-slate-400" aria-live="polite">
+            {filteredRows.length ? `Showing ${queuePageStart + 1}–${queuePageEnd} of ${filteredRows.length} matching Ways` : "No matching Ways"}
+          </span>
+          <div className="flex items-center gap-2">
+            <button type="button" disabled={displayedQueuePage <= 1} onClick={() => setQueuePage(displayedQueuePage - 1)}
+              className="rounded border border-slate-700 px-3 py-1.5 hover:bg-slate-800 disabled:opacity-40">Previous</button>
+            <label className="flex items-center gap-1 text-slate-300">
+              Page
+              <select aria-label="Warehouse queue page" value={displayedQueuePage} onChange={e => setQueuePage(Number(e.target.value))}
+                className="rounded border border-slate-700 bg-[#071827] px-2 py-1.5 text-slate-100">
+                {Array.from({ length: queuePageCount }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
+              </select>
+              of {queuePageCount}
+            </label>
+            <button type="button" disabled={displayedQueuePage >= queuePageCount} onClick={() => setQueuePage(displayedQueuePage + 1)}
+              className="rounded border border-slate-700 px-3 py-1.5 hover:bg-slate-800 disabled:opacity-40">Next</button>
+          </div>
+        </nav>
         <div className="max-h-[70vh] overflow-auto">
           <table className="w-full min-w-[1980px] text-sm">
             <thead className="sticky top-0 z-10 bg-[#0B2133] text-left text-xs uppercase text-slate-400">
@@ -1202,7 +1252,8 @@ export default function WarehousePage() {
             </thead>
 
             <tbody>
-              {filteredRows.map((r: any, idx: number) => {
+              {visibleQueueRows.map((r: any, pageIndex: number) => {
+                const idx = queuePageStart + pageIndex;
                 const status = warehouseQueueStatus(r);
                 const code = track(r);
                 return (
