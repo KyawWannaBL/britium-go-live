@@ -1,15 +1,12 @@
 import { forwardRef, useImperativeHandle, useRef, useState } from "react";
 import WayIdGroupingConfirmation from "./WayIdGroupingConfirmation";
 import { supabase } from "@/integrations/supabase/client";
+import { commitReservedWays, validReservation, type ReservedWay as Reserved, type RetainedWay } from "./wayIdResume";
 
-type Reserved = { id: string; merchant_code: string; way_id: string };
 type Preview = { token: string; date: string; eligible_count: number; groups: { merchant_code: string; count: number }[]; reserved: Reserved[] };
 export type WayIdStagingPanelHandle = { review: () => Promise<boolean> };
 const api = supabase as any;
 
-function validReservation(item: Reserved) {
- return Boolean(item && typeof item.id==="string" && /^D\d{4}-[A-Z0-9]+-\d{4}$/.test(item.way_id));
-}
 
 /** Authoritative date-wide review, reserve, and confirmed standard financial commits. */
 export default forwardRef<WayIdStagingPanelHandle,{pickupDate:string; disabled?:boolean; onFinalized:()=>void; onBusyChange:(busy:boolean)=>void}>(
@@ -19,6 +16,7 @@ function WayIdStagingPanel({pickupDate,disabled,onFinalized,onBusyChange},ref) {
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState("");
  const [message,setMessage]=useState("");
+ const [retained,setRetained]=useState<RetainedWay[]>([]);
  const lock=useRef(false);
  function busyChange(value:boolean){lock.current=value;setBusy(value);onBusyChange(value);}
  async function getPreview() {
@@ -38,7 +36,7 @@ function WayIdStagingPanel({pickupDate,disabled,onFinalized,onBusyChange},ref) {
  // confirmation or reserved-row recovery. A failed check never permits printing.
  async function review():Promise<boolean> {
   if(lock.current||open)return false;
-  busyChange(true);setError("");setMessage("");
+  busyChange(true);setError("");setMessage("");setRetained([]);
   try {
    const data=await getPreview();
    if(data.reserved.length){setMessage("Finish previously reserved Ways before allocating another group. Their assigned IDs remain unchanged.");return false;}
@@ -50,22 +48,23 @@ function WayIdStagingPanel({pickupDate,disabled,onFinalized,onBusyChange},ref) {
  }
  useImperativeHandle(ref,()=>({review}));
  async function commitRows(items: Reserved[]) {
-  let completed=0;
-  for(const item of items) {
-   if(!validReservation(item))throw new Error("Invalid reservation; refresh before retrying.");
-   const response=await api.rpc("be_wayid_grouping_commit_v1",{p_id:item.id});
-   if(response.error||!response.data?.ok||!response.data?.persisted||response.data.way_id!==item.way_id) {
-    throw new Error(completed+" confirmed. Reservation "+item.way_id+" is retained. Its original encoder can correct an incomplete reservation, then select Resume; "+(response.error?.message||"Save was not confirmed"));
-   }
-   completed++;
-   setMessage(completed+"/"+items.length+" registrations confirmed.");
+  const result=await commitReservedWays(items,
+   id=>api.rpc("be_wayid_grouping_commit_v1",{p_id:id}),
+   (confirmed,retainedCount,processed)=>setMessage(processed+"/"+items.length+" checked · "+confirmed+" confirmed · "+retainedCount+" retained."));
+  setRetained(result.retained);
+  if(result.stopped) {
+   throw new Error(result.confirmed+" confirmations; stopped at "+result.stopped.way_id+". Refresh before retrying. "+result.stopped.reason);
   }
-  await getPreview();
-  setMessage(completed+" finalized. Refresh the current pickup and generate only the completed waybills.");
+  const refreshed=await getPreview();
+  if(result.retained.length) {
+   setMessage(result.confirmed+" confirmed; "+result.retained.length+" require correction. Their assigned Way IDs are retained. Ask the original encoder to correct the listed rows and select Resume again. "+refreshed.reserved.length+" still reserved in your scope.");
+  } else {
+   setMessage(result.confirmed+" finalized. Refresh the current pickup and generate only the completed waybills. "+refreshed.reserved.length+" still reserved in your scope.");
+  }
  }
  async function choose(choice:"ARRANGE"|"KEEP") {
   if(lock.current||!preview)return;
-  busyChange(true);setError("");setMessage("");
+  busyChange(true);setError("");setMessage("");setRetained([]);
   try {
    const response=await api.rpc("be_wayid_grouping_reserve_v1",{p_date:pickupDate,p_arrange:choice==="ARRANGE",p_expected_token:preview.token});
    if(response.error||!response.data?.ok||!Array.isArray(response.data.reserved)||
@@ -78,7 +77,7 @@ function WayIdStagingPanel({pickupDate,disabled,onFinalized,onBusyChange},ref) {
  }
  async function resume() {
   if(lock.current)return;
-  busyChange(true);setError("");setMessage("");
+  busyChange(true);setError("");setMessage("");setRetained([]);
   try {const data=await getPreview();await commitRows(data.reserved);}
   catch(e){setError(e instanceof Error?e.message:String(e));await getPreview().catch(()=>{});}
   finally {busyChange(false);onFinalized();}
@@ -94,6 +93,10 @@ function WayIdStagingPanel({pickupDate,disabled,onFinalized,onBusyChange},ref) {
   </div>
   {message&&<p role="status">{message}</p>}
   {error&&<p role="alert" className="text-rose-300">{error}</p>}
+  {!!retained.length&&<div role="status" className="rounded border border-amber-400/60 p-2 text-sm text-amber-200">
+   <p>Retained Ways — correction required / ပြင်ဆင်ရန် လိုအပ်သော Way များ:</p>
+   <ul className="max-h-48 overflow-y-auto">{retained.map(item=><li key={item.way_id}>{item.way_id}: {item.code}</li>)}</ul>
+  </div>}
   <WayIdGroupingConfirmation open={open} busy={busy} eligibleCount={preview?.eligible_count||0} groups={preview?.groups} onChoose={choice=>void choose(choice)} onCancel={()=>setOpen(false)}/>
  </section>
 });
