@@ -14,8 +14,9 @@ import {
   useVouchers,
 } from "../hooks/useApi";
 import { useAuth } from "../contexts/AuthContext";
+import FinanceCloseGuide from "../components/FinanceCloseGuide";
 
-type Tab = "overview" | "field-delivery" | "weight-reviews" | "cod-exceptions" | "cod" | "settlements" | "wallets" | "payouts" | "vouchers";
+type Tab = "finance-close-guide" | "overview" | "field-delivery" | "weight-reviews" | "cod-exceptions" | "cod" | "settlements" | "wallets" | "payouts" | "vouchers";
 
 export default function FinancePortal() {
   const { user, logout } = useAuth();
@@ -69,6 +70,7 @@ export default function FinancePortal() {
   const vouchers = useVouchers();
 
   const tabs: { id: Tab; label: string }[] = [
+    { id: "finance-close-guide", label: "Finance Close Guide" },
     { id: "overview", label: "💰 Overview" },
     { id: "field-delivery", label: "🚚 Field Delivery Daily" },
     { id: "weight-reviews", label: "⚖️ Parcel Weight Reviews" },
@@ -265,6 +267,7 @@ export default function FinancePortal() {
       </nav>
 
       <main style={S.main}>
+        {tab === "finance-close-guide" && <FinanceCloseGuide />}
         {/* OVERVIEW */}
         {tab === "overview" && (
           <OverviewSection data={overview.data as Record<string, unknown>} loading={overview.isLoading} error={overview.error?.message} />
