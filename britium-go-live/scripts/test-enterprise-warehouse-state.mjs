@@ -9,14 +9,19 @@ import Renderer, {act} from 'react-test-renderer';
 const require=createRequire(import.meta.url);
 const pageFile='src/pages/WarehousePendingParcelsPage.tsx';
 const alertFile='src/components/WarehousePendingGlobalAlert.tsx';
-const base={delivery_way_id:'D-AUDIT-001',inbound_scan_at:new Date(Date.now()-72*3600000).toISOString(),warehouse_scan_status:'WAREHOUSE_RECEIVED',dwell_hours:72};
+const base={delivery_way_id:'D-AUDIT-001',inbound_scan_at:new Date(Date.now()-72*3600000).toISOString(),warehouse_scan_status:'WAREHOUSE_RECEIVED',dwell_hours:72,inventory_category:'RETURN_REPLAN',inventory_pending_for_wayplan:true,inventory_age_hours:72,inventory_last_local_scan_at:new Date(Date.now()-72*3600000).toISOString()};
+const statsFor=rows=>({total:rows.length,overdue_pending:rows.filter(r=>r.inventory_pending_for_wayplan&&Number(r.inventory_age_hours)>=48).length,reconciliation_required:rows.filter(r=>r.inventory_category==='RECONCILIATION_REQUIRED').length});
 const flatten=node=>node==null?'':typeof node==='string'||typeof node==='number'?String(node):Array.isArray(node)?node.map(flatten).join(''):flatten(node.children);
 async function mount(file,rows){
- let result={data:{ok:true,rows},error:null},interval;
+ let result={data:{ok:true,rows,inventory_stats:statsFor(rows)},error:null},interval;
  const module={exports:{}};
  const mockRequire=name=>{
   if(name.includes('supabase/client'))return {supabase:{rpc:async()=>{if(result instanceof Error)throw result;return result;},from:()=>({select:()=>({eq:()=>({order:async()=>({data:[],error:null})})})})}};
   if(name==='@/contexts/AuthContext')return {useAuth:()=>({profile:{role:'warehouse'}})};
+  if(name==='@/lib/warehouseInventory'){
+    const m={exports:{}};const compiled=ts.transpileModule(fs.readFileSync('src/lib/warehouseInventory.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+    vm.runInNewContext(compiled,{module:m,exports:m.exports});return m.exports;
+  }
   if(name==='@/lib/portalRegistry')return {normalizeRole:v=>v};
   if(name==='@/components/parcel/ProviderTerritoryReview'||name==='@/components/parcel/ProviderTransferPanel')return {default:()=>null};
   if(name==='@/lib/providerTerritory')return {loadTerritoryLookup:async()=>new Map(),territoryProvider:()=>({code:'ROYAL EXPRESS',reason:'OUTSIDE_CORE_ROYAL',region:'Other',needsReview:false}),DEFAULT_PROVIDER_CODES:['BRITIUM','NPT BRANCH','MDY BRANCH','DK DELIVERY','ROYAL EXPRESS','H.TERMINAL DROP-OFF']};
@@ -31,32 +36,38 @@ async function mount(file,rows){
  return {text:()=>flatten(renderer.toJSON()),refresh:async(next)=>{result=next;await act(async()=>{if(file===alertFile)await interval();else await renderer.root.findAllByType('button')[0].props.onClick();});},close:async()=>act(async()=>renderer.unmount())};
 }
 for(const dwell_hours of [null,'',-1]){
- test(`Warehouse page derives overdue age from inbound scan when dwell_hours=${JSON.stringify(dwell_hours)}`,async()=>{
+ test(`Warehouse page uses reconciled physical scan age even when legacy dwell_hours=${JSON.stringify(dwell_hours)}`,async()=>{
   const view=await mount(pageFile,[{...base,dwell_hours}]);try{assert.match(view.text(),/48\+ HOURS OVERDUE/);}finally{await view.close();}
  });
- test(`Global Warehouse alert derives overdue age when dwell_hours=${JSON.stringify(dwell_hours)}`,async()=>{
-  const view=await mount(alertFile,[{...base,dwell_hours}]);try{assert.match(view.text(),/WAREHOUSE ALERT: 1 pending parcel/);}finally{await view.close();}
+ test(`Global Warehouse alert uses reconciled overdue count when legacy dwell_hours=${JSON.stringify(dwell_hours)}`,async()=>{
+  const view=await mount(alertFile,[{...base,dwell_hours}]);try{assert.match(view.text(),/WAREHOUSE ALERT: 1 overdue pending/);}finally{await view.close();}
  });
 }
 test('Global Warehouse alert excludes parcels already dispatched to the field',async()=>{
- const row={...base,dispatch_workflow_stage:'DISPATCHED_TO_FIELD',return_attempt_count:1};
+ const row={...base,dispatch_workflow_stage:'DISPATCHED_TO_FIELD',return_attempt_count:1,inventory_category:'DISPATCHED',inventory_pending_for_wayplan:false};
  const alert=await mount(alertFile,[row]),page=await mount(pageFile,[row]);
  try{assert.doesNotMatch(page.text(),/D-AUDIT-001/);assert.equal(alert.text(),'');}finally{await alert.close();await page.close();}
 });
 for(const file of [pageFile,alertFile]){
  test(`${file} retains existing pending rows after an application failure`,async()=>{
   const view=await mount(file,[base]);
-  try{await view.refresh({data:{ok:false,error:'Warehouse temporarily unavailable'},error:null});assert.match(view.text(),file===pageFile?/D-AUDIT-001/:/WAREHOUSE ALERT: 1 pending parcel/);if(file===pageFile)assert.match(view.text(),/Warehouse temporarily unavailable/);}finally{await view.close();}
+  try{await view.refresh({data:{ok:false,error:'Warehouse temporarily unavailable'},error:null});assert.match(view.text(),file===pageFile?/D-AUDIT-001/:/WAREHOUSE ALERT: 1 overdue pending/);if(file===pageFile)assert.match(view.text(),/Warehouse temporarily unavailable/);}finally{await view.close();}
  });
 }
 
 for(const file of [pageFile,alertFile]){
  test(`${file} retains overdue rows after a rejected transport request`,async()=>{
   const view=await mount(file,[base]);
-  try{await view.refresh(new Error('Warehouse network disconnected'));assert.match(view.text(),file===pageFile?/D-AUDIT-001/:/WAREHOUSE ALERT: 1 pending parcel/);}finally{await view.close();}
+  try{await view.refresh(new Error('Warehouse network disconnected'));assert.match(view.text(),file===pageFile?/D-AUDIT-001/:/WAREHOUSE ALERT: 1 overdue pending/);}finally{await view.close();}
  });
 }
 
+test('Third-party completed and stale custody Ways are not pending; stale custody still raises a reconciliation alert',async()=>{
+ const rows=[{...base,delivery_way_id:'SYNTHETIC-REPORTED',inventory_category:'REPORTED_DELIVERED',inventory_pending_for_wayplan:false},
+ {...base,delivery_way_id:'SYNTHETIC-OLD',inventory_category:'RECONCILIATION_REQUIRED',inventory_pending_for_wayplan:false}];
+ const alert=await mount(alertFile,rows),page=await mount(pageFile,rows);
+ try{assert.doesNotMatch(page.text(),/SYNTHETIC-REPORTED|SYNTHETIC-OLD/);assert.match(alert.text(),/0 overdue pending · 1 inventory reconciliation required/);}finally{await alert.close();await page.close();}
+});
 test('territory provider defaults classify all three direct territories, Royal and gate without manual review',()=>{
  const module={exports:{}};
  const source=fs.readFileSync('src/lib/providerTerritory.ts','utf8');

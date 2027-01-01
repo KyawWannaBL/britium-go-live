@@ -1,7 +1,9 @@
 // @ts-nocheck
-import React, { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import React, { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Clock3, PackageSearch, RefreshCw, Search, FileSpreadsheet, FileText } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { Link } from "react-router-dom";
+import { inventoryPending, categoryOf } from "@/lib/warehouseInventory";
 import ProviderTransferPanel from "@/components/parcel/ProviderTransferPanel";
 import ProviderTerritoryReview from "@/components/parcel/ProviderTerritoryReview";
 import {loadTerritoryLookup,territoryProvider,DEFAULT_PROVIDER_CODES} from "@/lib/providerTerritory";
@@ -16,52 +18,9 @@ function hoursSince(raw:any){
   return Number.isFinite(ms) && ms > 0 ? ms / 3600000 : 0;
 }
 
-function isTerminal(row:any){
-  const values = [
-    row.delivery_status,row.current_lifecycle_status,row.dispatch_workflow_stage,
-    row.warehouse_scan_status,row.active_wayplan_status
-  ].map((v:any)=>txt(v).toUpperCase());
-  return values.some((v:string)=>["DELIVERED","RTO","CANCELLED","CANCELED","RETURN_TO_SENDER","COMPLETED"].includes(v));
-}
-
-function hasActiveWayplan(row:any){
-  if(txt(row.active_wayplan_id)) return true;
-  const membership=txt(row.membership_status).toUpperCase();
-  const status=txt(row.active_wayplan_status).toUpperCase();
-  return ["PLANNED","REVIEWED","APPROVED","READY_FOR_DISPATCH","DISPATCH_READY","DISPATCHED","OUT_FOR_DELIVERY","ACTIVE","IN_PROGRESS"].includes(membership)
-    || ["PLANNED","REVIEWED","APPROVED","READY_FOR_DISPATCH","DISPATCH_READY","DISPATCHED","OUT_FOR_DELIVERY","ACTIVE","IN_PROGRESS"].includes(status);
-}
-
-function returnedAfterDispatch(row:any){
-  const returned = row.last_return_scan_at || row.return_scan_3_at || row.return_scan_2_at || row.return_scan_1_at;
-  if(!returned) return false;
-  const dispatched = row.last_dispatch_scan_at || row.dispatch_scan_at;
-  if(!dispatched) return true;
-  return new Date(returned).getTime() >= new Date(dispatched).getTime();
-}
-
-function isPendingForWayplan(row:any){
-  if(row.branch_receipt_current === false) return false;
-  if(!row.inbound_scan_at || isTerminal(row) || hasActiveWayplan(row)) return false;
-
-  const delivery=txt(row.delivery_status).toUpperCase();
-  const stage=txt(row.dispatch_workflow_stage).toUpperCase();
-  if(["OUT_FOR_DELIVERY","RIDER_ACCEPTED","DELIVERY_ACCEPTED","ACCEPTED_FOR_DELIVERY","ARRIVED_AT_CUSTOMER"].includes(delivery)) return false;
-  if(["OUT_FOR_DELIVERY","DISPATCHED_TO_FIELD"].includes(stage)) return false;
-
-  const failedReturn = Boolean(row.next_attempt_priority)
-    || Number(row.return_attempt_count || row.physical_return_scan_count || 0) > 0
-    || returnedAfterDispatch(row);
-
-  const newInbound = !row.dispatch_scan_at
-    && !row.last_dispatch_scan_at
-    && ["RECEIVED","WAREHOUSE_RECEIVED","WAREHOUSE_READY","READY_FOR_DELIVERY","READY_FOR_WAYPLAN",""].includes(txt(row.warehouse_scan_status || row.warehouse_status).toUpperCase());
-
-  return failedReturn || newInbound;
-}
-
 export default function WarehousePendingParcelsPage(){
   const [rows,setRows]=useState<any[]>([]);
+  const requestBusy=useRef(false);
   const [providerReviewRow,setProviderReviewRow]=useState<any|null>(null);
   const [providerChoice,setProviderChoice]=useState("");
   const [territories,setTerritories]=useState(new Map<string,string>());
@@ -102,13 +61,15 @@ export default function WarehousePendingParcelsPage(){
   },[]);
 
   const load=useCallback(async(quiet=false)=>{
+    if(requestBusy.current) return;
+    requestBusy.current=true;
     if(!quiet) setLoading(true);
     try{
-      const {data,error}=await (supabase as any).rpc("be_warehouse_scan_lifecycle_snapshot_v164");
-      if(error || data?.ok === false) throw new Error(error?.message || data?.error || data?.message || "Could not load pending Warehouse parcels.");
+      const {data,error}=await (supabase as any).rpc("be_warehouse_inventory_snapshot_v1",{p_summary_only:false});
+      if(error || data?.ok !== true || !data?.inventory_stats) throw new Error(error?.message || data?.error || data?.message || "Could not load pending Warehouse parcels.");
       const snapshotRows=Array.isArray(data?.rows)?data.rows:[];
       setRows(snapshotRows);
-      const ids=[...new Set(snapshotRows.map((x:any)=>txt(x.delivery_way_id||x.waybill_no)).filter(Boolean))];
+      const ids=[...new Set(snapshotRows.filter(inventoryPending).map((x:any)=>txt(x.delivery_way_id||x.waybill_no)).filter(Boolean))];
       if(ids.length){
         const parts:any[]=[];
         for(let i=0;i<ids.length;i+=1900){
@@ -118,12 +79,13 @@ export default function WarehousePendingParcelsPage(){
         }
         setProvisionalByWay(Object.assign({},...parts));
       }else setProvisionalByWay({});
-      setSourceCount(Number.isFinite(Number(data?.stats?.total_ways))?Number(data.stats.total_ways):null);
+      setSourceCount(Number.isFinite(Number(data?.inventory_stats?.total))?Number(data.inventory_stats.total):null);
       setUpdatedAt(new Date().toISOString());
       setMessage("");
     }catch(e:any){
       setMessage(e?.message || "Could not load pending Warehouse parcels.");
     }finally{
+      requestBusy.current=false;
       if(!quiet) setLoading(false);
     }
   },[]);
@@ -134,12 +96,10 @@ export default function WarehousePendingParcelsPage(){
     return ()=>window.clearInterval(timer);
   },[load]);
 
-  const pending=useMemo(()=>rows.filter(isPendingForWayplan).map((row:any)=>{
-    const dwell = row.dwell_hours == null || txt(row.dwell_hours) === "" ? NaN : Number(row.dwell_hours);
-    const ageHours = Number.isFinite(dwell) && dwell >= 0 ? dwell : hoursSince(row.inbound_scan_at);
-    const failedReturn = Boolean(row.next_attempt_priority)
-      || Number(row.return_attempt_count || row.physical_return_scan_count || 0)>0
-      || returnedAfterDispatch(row);
+  const pending=useMemo(()=>rows.filter(inventoryPending).map((row:any)=>{
+    const dwell = row.inventory_age_hours == null ? NaN : Number(row.inventory_age_hours);
+    const ageHours = Number.isFinite(dwell) && dwell >= 0 ? dwell : hoursSince(row.inventory_last_local_scan_at);
+    const failedReturn = categoryOf(row)==="RETURN_REPLAN";
     const territory=territoryProvider(row.delivery_township||row.township,row.delivery_region||row.destination_region,territories);
     const selected=provisionalByWay[txt(row.delivery_way_id||row.waybill_no)]?.provider;
     return {...row,_ageHours:ageHours,_overdue:ageHours>=48,
@@ -155,6 +115,8 @@ export default function WarehousePendingParcelsPage(){
   const overdue=useMemo(()=>pending.filter((r:any)=>r._overdue),[pending]);
   const inboundPending=useMemo(()=>pending.filter((r:any)=>r._pendingType==="NEW INBOUND"),[pending]);
   const failedPending=useMemo(()=>pending.filter((r:any)=>r._pendingType!=="NEW INBOUND"),[pending]);
+  const reconciliationCount=rows.filter(r=>categoryOf(r)==="RECONCILIATION_REQUIRED").length;
+  const providerReportedCount=rows.filter(r=>categoryOf(r).startsWith("REPORTED_")).length;
 
 
   const merchantOptions=useMemo(()=>[...new Set(pending.map(r=>txt(r.merchant_name||r.merchant_code)).filter(Boolean))].sort(),[pending]);
@@ -182,7 +144,7 @@ export default function WarehousePendingParcelsPage(){
   const activePage=Math.min(tablePage,totalPages-1);
   const displayedRows=visible.slice(activePage*pageSize,(activePage+1)*pageSize);
   useEffect(()=>{setTablePage(0);setProviderReviewRow(null);},[query,fromDate,toDate,dateBasis,kind,merchant,township,age,status]);
-  const incomplete=sourceCount!==null&&sourceCount>rows.length;
+  const incomplete=sourceCount===null || sourceCount!==rows.length;
   const canExport=validDates&&!loading&&!message&&!exportBusy&&!incomplete&&visible.length>0;
   const criteria=["Date basis: "+(dateBasis==="return"?"last return scan":"inbound scan"),"Dates: "+(fromDate||"All")+" through "+(toDate||"All")+" (Myanmar)","Type: "+kind,"Merchant: "+merchant,"Township: "+township,"Age: "+age,"Warehouse status: "+status,"Search: "+(query||"All")].join("; ");
   const reportFields=[
@@ -229,7 +191,7 @@ export default function WarehousePendingParcelsPage(){
           <PackageSearch className="text-amber-400"/>
           <div>
             <div className="font-black tracking-[.12em] text-amber-400">WAREHOUSE PENDING PARCELS</div>
-            <div className="text-sm text-slate-400">Inbound / returned parcels that are eligible for Wayplan but are not currently included in an active Wayplan.</div>
+            <div className="text-sm text-slate-400">Received / returned Ways with current warehouse evidence and no active Wayplan. Unverified custody and provider-reported outcomes are separated.</div>
           </div>
         </div>
         <button onClick={()=>void load(false)} disabled={loading} className="rounded-lg bg-blue-600 px-4 py-2 font-bold disabled:opacity-50">
@@ -242,7 +204,7 @@ export default function WarehousePendingParcelsPage(){
           <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0 text-red-300"/>
           <div>
             <div className="text-lg font-black text-red-200">48+ HOURS OVERDUE — {overdue.length} PENDING PARCEL{overdue.length===1?"":"S"}</div>
-            <div className="mt-1 text-sm text-red-100">These parcels have remained pending for more than 48 hours after inbound scan and still have no active Wayplan. This alert stays visible and the page rechecks every minute.</div>
+            <div className="mt-1 text-sm text-red-100">These parcels have remained pending more than 48 hours since the latest physical warehouse scan. The page rechecks every minute.</div>
           </div>
         </div>
       </div>}
@@ -252,23 +214,27 @@ export default function WarehousePendingParcelsPage(){
 
       <section className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {[
+          ["TOTAL TRACKED WAYS",sourceCount??"—","text-slate-100"],
           ["TOTAL PENDING",pending.length,"text-amber-300"],
           ["NEW INBOUND PENDING",inboundPending.length,"text-cyan-300"],
           ["FAILED RETURN / REPLAN",failedPending.length,"text-violet-300"],
           ["OVER 48 HOURS",overdue.length,overdue.length?"text-red-300":"text-emerald-300"],
+          ["INVENTORY RECONCILIATION REQUIRED",reconciliationCount,"text-amber-300"],
+          ["PROVIDER-REPORTED OUTCOMES",providerReportedCount,"text-sky-300"],
         ].map(([label,value,color]:any)=><div key={label} className="rounded-xl border border-slate-800 bg-[#0B2133] p-4">
-          <div className={"text-2xl font-black "+color}>{value}</div>
+          <div className={"text-2xl font-black "+color}>{loading||message?"—":value}</div>
           <div className="mt-1 text-xs font-bold uppercase tracking-wide text-slate-400">{label}</div>
         </div>)}
       </section>
 
+      <p className="mb-4 rounded-lg border border-amber-600/40 bg-amber-950/20 p-3 text-sm text-amber-100">Old inbound receipts requiring verification are not new inbound Ways. Review the complete categorized inventory in <Link to="/warehouse" className="font-bold underline">Warehouse Operations</Link>. Provider reports are not physical scan or finance evidence.</p>
       <ProviderTransferPanel onDraftCreated={() => void load(true)} />
 
       <section className="rounded-xl border border-slate-800 bg-[#0B2133] p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-black">Pending Wayplan List</h2>
-            <p className="text-xs text-slate-400">Pending = physically received / returned for another attempt, not terminal, and not currently linked to an active Wayplan.</p>
+            <p className="text-xs text-slate-400">Pending = received or physically returned, no active Wayplan, and no newer terminal or partner handover outcome. Stale unverified inbound is listed separately in Warehouse Operations.</p>
           </div>
           <div className="relative min-w-[320px] flex-1 sm:max-w-xl">
             <Search className="absolute left-3 top-3.5 h-4 w-4 text-slate-500"/>
