@@ -67,3 +67,14 @@ export function inventoryProgress(row:any):string {
   };
   return legacy[category]||category||"OTHER";
 }
+
+// A legacy lifecycle response or partial result must never masquerade as live inventory.
+export function assertLiveInventorySnapshot(data:any):void {
+  if(data?.ok!==true || data.inventory_build!=="EVIDENCE_BASED_WAREHOUSE_INVENTORY_V1" ||
+    !Array.isArray(data.rows) || !data.inventory_stats || !Number.isFinite(Date.parse(String(data.inventory_as_of||""))))
+    throw new Error("Current inventory classification unavailable — reload the portal and refresh");
+  const ids=new Set(data.rows.map((r:any)=>String(r.inventory_canonical_way_id||"").trim().toUpperCase()));
+  if(ids.has("") || ids.size!==data.rows.length || Number(data.inventory_stats.total)!==data.rows.length ||
+    Number(data.inventory_stats.pending_for_wayplan)!==data.rows.filter(inventoryPending).length)
+    throw new Error("Inventory snapshot is incomplete — refresh before using the list");
+}

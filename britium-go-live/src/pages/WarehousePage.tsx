@@ -1,5 +1,5 @@
 // @ts-nocheck
-import ParcelPhotoGallery, { ParcelPhotoTabs } from "@/components/parcel/ParcelPhotoGallery";
+import ParcelPhotoGallery from "@/components/parcel/ParcelPhotoGallery";
 import React, { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { canonicalDeliveryWayId } from "@/lib/wayId";
 import { supabase } from "@/integrations/supabase/client";
@@ -22,7 +22,7 @@ import MerchantReturnQueue from "@/components/warehouse/MerchantReturnQueue";
 import WarehouseCustodyMonitor from "@/components/warehouse/WarehouseCustodyMonitor";
 import { WarehouseReportedHistory, reportedDateMatches } from "@/components/warehouse/WarehouseReportedHistory";
 import { warehouseQueueStatus } from "@/lib/warehouseStatus";
-import { categoryOf, categoryLabel, custodyLabels, inventoryGroups, inventoryGroup, inventoryBlocksDispatch, inventoryReadyForHandoff, inventoryProgress, summarizeInventory } from "@/lib/warehouseInventory";
+import { categoryOf, categoryLabel, custodyLabels, inventoryGroups, inventoryGroup, inventoryPending, inventoryBlocksDispatch, inventoryReadyForHandoff, inventoryProgress, summarizeInventory, assertLiveInventorySnapshot } from "@/lib/warehouseInventory";
 import { normalizeWarehouseScan } from "@/lib/warehouseScan";
 import { useAuth } from "@/contexts/AuthContext";
 import { normalizeRole } from "@/lib/portalRegistry";
@@ -71,7 +71,12 @@ export default function WarehousePage() {
   const warehouseCode = isBranchManager ? `${String(profile?.branch_code || "").trim().toUpperCase()}-MAIN` : "YGN-MAIN";
   const isFinanceReadOnly = ["finance","finance-user","accountant"].includes(currentRole);
   const [loading, setLoading] = useState(true);
-  const [viewingPhotos, setViewingPhotos] = useState(false);
+  const [warehouseView,setWarehouseView]=useState<"operations"|"returns"|"wayplan"|"photos">("operations");
+  const [returnWayQuery,setReturnWayQuery]=useState("");
+  const [returnWayPage,setReturnWayPage]=useState(0);
+  const [readyWayQuery,setReadyWayQuery]=useState("");
+  const [readyWayPage,setReadyWayPage]=useState(0);
+
   const [showMerchantReturns,setShowMerchantReturns]=useState(false);
   const canRecordMerchantReturn = ["superadmin","super-admin","admin","operation-manager","operations-manager",
     "branch-manager","warehouse","warehouse-staff","warehouse-supervisor","warehouse-lead","sorter","supervisor"].includes(currentRole);
@@ -147,7 +152,7 @@ export default function WarehousePage() {
       ]);
       if (snapshotResult.error) throw snapshotResult.error;
       const data=snapshotResult.data;
-      if(data?.ok!==true || !data?.inventory_stats || !Array.isArray(data?.rows)) throw new Error("Inventory classification unavailable");
+      assertLiveInventorySnapshot(data);
       // Rider/Driver/Helper, Warehouse and Customer Service use the canonical
       // DELIVERY exception catalog. Do not maintain a separate Warehouse reason list.
       const fieldCatalog=(!catalogResult?.error && catalogResult?.data?.ok!==false
@@ -176,8 +181,11 @@ export default function WarehousePage() {
 
   useEffect(() => {
     void loadAll(false);
-    const timer=window.setInterval(()=>{if(document.visibilityState==="visible")void loadAll(true);},60000);
-    return ()=>window.clearInterval(timer);
+    const timer=window.setInterval(()=>{if(typeof document==="undefined"||document.visibilityState==="visible")void loadAll(true);},60000);
+    const refreshOnReturn=()=>{if(typeof document==="undefined"||document.visibilityState==="visible")void loadAll(true);};
+    window.addEventListener?.("focus",refreshOnReturn);
+    if(typeof document!=="undefined")document.addEventListener("visibilitychange",refreshOnReturn);
+    return ()=>{window.clearInterval(timer);window.removeEventListener?.("focus",refreshOnReturn);if(typeof document!=="undefined")document.removeEventListener("visibilitychange",refreshOnReturn);};
   }, [loadAll]);
 
   const focusScanner=useCallback(()=>{
@@ -600,6 +608,29 @@ export default function WarehousePage() {
     (row.scheduled_return_pending || ["AWAITING_RETURN_SCAN", "RTO_AWAITING_RETURN_SCAN"].includes(row.dispatch_workflow_stage))
   ), [operationalRows]);
 
+  const returnQueueFiltered=useMemo(()=>returnScanRows.filter((r:any)=>{
+    const q=returnWayQuery.trim().toLowerCase();
+    return !q || [canonicalDeliveryWayId(r),r.pending_return_reason_name,returnReason(r),r.rescheduled_delivery_date].join(" ").toLowerCase().includes(q);
+  }),[returnScanRows,returnWayQuery]);
+  const readyQueueFiltered=readyWays.filter(id=>id.toLowerCase().includes(readyWayQuery.trim().toLowerCase()));
+  const workQueuePageSize=25;
+  const returnPageCount=Math.max(1,Math.ceil(returnQueueFiltered.length/workQueuePageSize));
+  const readyPageCount=Math.max(1,Math.ceil(readyQueueFiltered.length/workQueuePageSize));
+  const returnActivePage=Math.min(returnWayPage,returnPageCount-1);
+  const readyActivePage=Math.min(readyWayPage,readyPageCount-1);
+  const inHandoffArchive=rows.filter((r:any)=>inventoryPending(r)&&categoryOf(r)!=="RETURN_REPLAN"&&handedOffWayIds.has(String(canonicalDeliveryWayId(r)||"").toUpperCase())).length;
+  const pendingReturnReplan=rows.filter((r:any)=>inventoryPending(r)&&categoryOf(r)==="RETURN_REPLAN").length;
+  const tabs=[
+    {id:"operations",label:"Warehouse Operations",count:null},
+    ...(!isFinanceReadOnly?[{id:"returns",label:"Return Scan Queue",count:returnScanRows.length},{id:"wayplan",label:"Prepare for Wayplan",count:inventorySummary.pending}]:[]),
+    {id:"photos",label:"Parcel Photos",count:null},
+  ];
+  const workflowTabBusy=loading||batchBusy||dispatchProcessing||!!scanChoices;
+  function changeWarehouseView(view:any){
+    if(workflowTabBusy||scanBusy.current||batchBusyRef.current||dispatchWorkerBusy.current)return;
+    setWarehouseView(view);
+    if(view==="returns"){setScanMode("return");setReturnScanFeedback(null);}
+  }
   const dispatchRequiredRows=useMemo(
     ()=>operationalRows.filter((r:any)=>Boolean(r.dispatch_scan_required)&&!inventoryBlocksDispatch(r)),
     [operationalRows]
@@ -744,8 +775,27 @@ export default function WarehousePage() {
 
   return (
     <div className="min-h-screen bg-[#07111e] p-6 text-slate-100">
-      <ParcelPhotoTabs label="Warehouse Operations" viewingPhotos={viewingPhotos} onChange={setViewingPhotos} />
-      {viewingPhotos ? <ParcelPhotoGallery /> : loading && !rows.length ? (
+      <div role="tablist" aria-label="Warehouse Operations workspace" className="mb-4 flex flex-wrap gap-2 border-b border-slate-700 pb-3">
+        {tabs.map((tab,i)=><button key={tab.id} id={"warehouse-tab-"+tab.id} type="button" role="tab"
+          aria-selected={warehouseView===tab.id} aria-controls="warehouse-active-panel"
+          disabled={workflowTabBusy&&warehouseView!==tab.id} tabIndex={warehouseView===tab.id?0:-1}
+          onClick={()=>changeWarehouseView(tab.id)}
+          onKeyDown={e=>{
+            let next=-1;
+            if(e.key==="ArrowRight")next=(i+1)%tabs.length;
+            if(e.key==="ArrowLeft")next=(i-1+tabs.length)%tabs.length;
+            if(e.key==="Home")next=0;
+            if(e.key==="End")next=tabs.length-1;
+            if(next<0||workflowTabBusy)return;
+            e.preventDefault();changeWarehouseView(tabs[next].id);
+            document.getElementById("warehouse-tab-"+tabs[next].id)?.focus();
+          }}
+          className={"rounded-lg border px-4 py-3 text-sm font-bold disabled:opacity-50 "+(warehouseView===tab.id?"border-amber-400 bg-amber-400/10 text-amber-200":"border-slate-700 bg-[#0B2133] text-slate-300 hover:border-amber-500")}>
+          {tab.label}{tab.count!==null&&<span className="ml-2 rounded bg-slate-950/80 px-2 py-0.5 text-xs text-cyan-200">{inventoryUnavailable?"—":Number(tab.count).toLocaleString()}</span>}
+        </button>)}
+      </div>
+      <div id="warehouse-active-panel" role="tabpanel" aria-labelledby={"warehouse-tab-"+warehouseView}>
+      {warehouseView==="photos" ? <ParcelPhotoGallery /> : loading && !rows.length ? (
         <div className="p-4 text-slate-300">
           <Loader2 className="mr-2 inline h-5 w-5 animate-spin" />
           Loading warehouse scan lifecycle...
@@ -756,16 +806,17 @@ export default function WarehousePage() {
           <PackageSearch className="text-[#C09B30]" />
           <div>
             <div className="font-bold tracking-[0.12em] text-[#C09B30]">
-              WAREHOUSE SCAN LIFECYCLE
+              {warehouseView==="returns"?"RETURN SCAN QUEUE":warehouseView==="wayplan"?"PREPARE RECEIVED PARCELS FOR WAYPLAN":"WAREHOUSE SCAN LIFECYCLE"}
             </div>
             <div className="text-sm text-slate-400">
-              Inbound scan → Dispatch scan → Drop-off / Return scan 1-3 → RTO / Exceptions
+              {warehouseView==="returns"?"Confirm physical returns and their recorded delivery reasons.":warehouseView==="wayplan"?"Prepare eligible received Ways and review recent handoffs.":"Inbound scan → Dispatch scan → Drop-off / Return scan 1-3 → RTO / Exceptions"}
             </div>
+            {warehouseView!=="operations"&&<p className="mt-1 text-xs text-slate-400">Inventory snapshot: {snapshot.inventory_as_of?fmt(snapshot.inventory_as_of):"—"}</p>}
           </div>
         </div>
 
         <div className="flex flex-wrap gap-2">
-          {canInspectCrossLedger&&<button type="button" data-open-custody-monitor="true" onClick={()=>setShowCustodyMonitor(v=>!v)} className="rounded-lg border border-amber-500 bg-amber-400/10 px-3 py-2 text-sm font-bold text-amber-200">{showCustodyMonitor?"Close custody monitor":"Custody & Missing-Way Monitor"}</button>}
+          {warehouseView==="operations"&&canInspectCrossLedger&&<button type="button" data-open-custody-monitor="true" onClick={()=>setShowCustodyMonitor(v=>!v)} className="rounded-lg border border-amber-500 bg-amber-400/10 px-3 py-2 text-sm font-bold text-amber-200">{showCustodyMonitor?"Close custody monitor":"Custody & Missing-Way Monitor"}</button>}
           <button
             onClick={()=>void loadAll(false)}
             className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold hover:bg-blue-500"
@@ -773,16 +824,23 @@ export default function WarehousePage() {
             <RefreshCw className="mr-1 inline h-4 w-4" />
             Refresh
           </button>
-          <button
+          {warehouseView==="operations"&&<button
             onClick={exportCsv}
             className="rounded-lg border border-slate-700 px-3 py-2 text-sm hover:bg-slate-800"
           >
             <Download className="mr-1 inline h-4 w-4" />
             CSV
-          </button>
+          </button>}
         </div>
       </div>
 
+      {message && (
+        <div className="mb-4 rounded-lg border border-amber-700 bg-amber-950/30 p-3 text-sm text-amber-200">
+          {message}
+        </div>
+      )}
+
+      {warehouseView==="operations"&&<>
       <button type="button" className="rounded-xl border border-amber-500 px-4 py-2 text-sm font-bold text-amber-300"
         aria-expanded={showMerchantReturns} onClick={() => setShowMerchantReturns(value => !value)}>
         Returns to Merchant / ကုန်သည်ထံ ပြန်အပ်ခြင်း
@@ -790,12 +848,6 @@ export default function WarehousePage() {
       {showMerchantReturns && <MerchantReturnQueue readOnly={!canRecordMerchantReturn} />}
 
       {showCustodyMonitor&&canInspectCrossLedger&&<div className="mb-5"><WarehouseCustodyMonitor/></div>}
-      {message && (
-        <div className="mb-4 rounded-lg border border-amber-700 bg-amber-950/30 p-3 text-sm text-amber-200">
-          {message}
-        </div>
-      )}
-
       <section aria-label="Warehouse inventory summary" className="mb-5 rounded-xl border border-slate-700 bg-[#0B2133] p-4">
         <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
           <div><h2 className="text-lg font-black text-amber-200">Inventory status / ကုန်ပစ္စည်းစာရင်း အခြေအနေ</h2>
@@ -817,6 +869,8 @@ export default function WarehousePage() {
         </div>
       </section>
 
+      </>}
+
       {isFinanceReadOnly && (
         <div className="mb-4 rounded-xl border border-emerald-500/40 bg-emerald-950/20 p-4 text-sm text-emerald-100">
           <div className="font-black uppercase tracking-wide">Finance Surveillance — Read Only</div>
@@ -827,28 +881,27 @@ export default function WarehousePage() {
       )}
 
       {!isFinanceReadOnly && <>
-      <section className="mb-4 rounded-xl border border-amber-600/60 bg-amber-950/20 p-4">
+      {warehouseView==="returns"&&<section aria-label="Return Scan Queue" className="mb-4 rounded-xl border border-amber-600/60 bg-amber-950/20 p-4">
         <h2 className="text-base font-bold text-amber-200">Return Scan Queue ({returnScanRows.length})</h2>
-        <p className="mb-2 text-xs text-slate-300">Scan each parcel when it physically arrives back at Warehouse. The main table filters do not affect this queue.</p>
-        {!snapshotLoadError && !returnScanRows.length && <p className="text-sm text-slate-400">No parcels awaiting a Return Scan.</p>}
-        {!!returnScanRows.length && <ul className="max-h-72 divide-y divide-slate-700 overflow-y-auto">
-          {returnScanRows.map((row: any) => {
-            const id = canonicalDeliveryWayId(row);
-            return <li key={id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-              <div className="text-sm">
-                <strong className="text-amber-200">{id}</strong>
-                <span className="ml-2 text-slate-300">{row.pending_return_reason_name || returnReason(row) || "Awaiting physical return"}</span>
-                {row.rescheduled_delivery_date && <span className="ml-2 text-slate-400">Appointment {row.rescheduled_delivery_date}</span>}
-              </div>
-              <button type="button" className="rounded border border-amber-600 px-3 py-1 text-xs text-amber-200"
-                onClick={() => { setScanMode("return"); setScanCode(id); scanInputRef.current?.scrollIntoView({ block: "center" }); scanInputRef.current?.focus({ preventScroll: true }); }}>
-                Open in Return Scanner
-              </button>
-            </li>;
+        <p className="mb-3 text-xs text-slate-300">Scan each parcel when it physically arrives back at Warehouse. This list is independent of inventory table filters.</p>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <input aria-label="Find return Way" placeholder="Search Way ID, reason or appointment" value={returnWayQuery} onChange={e=>{setReturnWayQuery(e.target.value);setReturnWayPage(0);}} className="w-full max-w-md rounded-lg border border-slate-600 bg-[#071827] px-3 py-2 text-sm"/>
+          <span className="text-xs text-slate-400">{inventoryUnavailable?"Inventory unavailable":returnQueueFiltered.length+" matching Ways"}</span>
+        </div>
+        {inventoryUnavailable?<p role="alert" className="text-sm text-amber-200">Return queue is not current. Refresh before selecting a Way.</p>:!returnQueueFiltered.length?<p className="text-sm text-slate-400">No matching parcels awaiting a Return Scan.</p>:
+        <div className="overflow-x-auto"><table className="w-full min-w-[560px] text-left text-sm"><thead className="border-b border-slate-700 text-xs text-slate-400"><tr><th className="p-2">Way ID</th><th className="p-2">Return reason</th><th className="p-2">Appointment</th><th className="p-2">Action</th></tr></thead><tbody className="divide-y divide-slate-700">
+          {returnQueueFiltered.slice(returnActivePage*workQueuePageSize,(returnActivePage+1)*workQueuePageSize).map((row:any)=>{
+            const id=canonicalDeliveryWayId(row);
+            return <tr key={id}><td className="p-2 font-bold text-amber-200">{id}</td><td className="p-2 text-slate-300">{row.pending_return_reason_name||returnReason(row)||"Awaiting physical return"}</td><td className="p-2 text-slate-400">{row.rescheduled_delivery_date||"—"}</td><td className="p-2"><button type="button" disabled={loading||inventoryUnavailable} className="rounded border border-amber-600 px-3 py-1.5 text-xs text-amber-200 disabled:opacity-40"
+              onClick={()=>{setScanMode("return");setScanCode(id);setScanChoices(null);setReturnScanFeedback(null);scanInputRef.current?.scrollIntoView({block:"center"});scanInputRef.current?.focus({preventScroll:true});}}>Open in Return Scanner</button></td></tr>;
           })}
-        </ul>}
-      </section>
-      {dispatchRequiredRows.length ? (
+        </tbody></table></div>}
+        {returnPageCount>1&&!inventoryUnavailable&&<div className="mt-3 flex items-center justify-end gap-3 text-xs text-slate-300">
+          <button type="button" disabled={returnActivePage===0} onClick={()=>setReturnWayPage(returnActivePage-1)} className="rounded border border-slate-600 px-3 py-1.5 disabled:opacity-30">Previous</button>
+          <span>Page {returnActivePage+1} / {returnPageCount}</span><button type="button" disabled={returnActivePage+1>=returnPageCount} onClick={()=>setReturnWayPage(returnActivePage+1)} className="rounded border border-slate-600 px-3 py-1.5 disabled:opacity-30">Next</button>
+        </div>}
+      </section>}
+      {warehouseView==="operations"&&(dispatchRequiredRows.length ? (
         <section className="mb-4 rounded-xl border border-amber-500 bg-amber-950/20 p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -878,9 +931,9 @@ export default function WarehousePage() {
           <p className="mt-1 text-sm text-slate-300">No parcel is released for Dispatch Scan. Continue with Wayplan creation or wait for Supervisor confirmation.</p>
           <p className="mt-1 text-xs text-slate-500">Warehouse Dispatch Scan will appear automatically only after Supervisor releases a created Wayplan as DISPATCH_READY.</p>
         </section>
-      )}
+      ))}
 
-      <section className="mb-4 rounded-xl border border-slate-800 bg-[#0B2133] p-4">
+      {warehouseView==="wayplan"&&<section aria-label="Prepare received parcels for Wayplan" className="mb-4 rounded-xl border border-slate-800 bg-[#0B2133] p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="font-bold">Prepare received parcels for Wayplan</h2>
@@ -892,6 +945,9 @@ export default function WarehousePage() {
           </div>
         </div>
 
+        <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
+          {[["Newly eligible for handoff",readyWays.length],["Inbound already handed off",inHandoffArchive],["Returned / awaiting replan",pendingReturnReplan]].map(([label,value])=><div key={String(label)} className="rounded-lg border border-slate-700 bg-[#071827] p-3"><div className="text-xl font-black text-cyan-200">{inventoryUnavailable?"—":value}</div><div className="text-xs text-slate-300">{label}</div></div>)}
+        </div>
         <div className="mb-3 mt-3 flex flex-wrap gap-2">
           <button
             type="button"
@@ -904,11 +960,15 @@ export default function WarehousePage() {
           <a href="#/wayplan-command" className="rounded-lg bg-blue-600 px-3 py-2">Open Wayplan Command</a>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          {readyWays.map(id => <button key={id} disabled={loading} onClick={()=>void markReady(id)} className="rounded-lg bg-emerald-600 px-3 py-2 font-semibold hover:bg-emerald-500 disabled:opacity-40">Mark ready for Wayplan: {id}</button>)}
-          {!readyWays.length && <span className="text-sm text-slate-500">No eligible Delivery Ways are waiting for readiness confirmation.</span>}
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <input aria-label="Find eligible Way" placeholder="Search eligible Way ID" value={readyWayQuery} onChange={e=>{setReadyWayQuery(e.target.value);setReadyWayPage(0);}} className="w-full max-w-md rounded-lg border border-slate-600 bg-[#071827] px-3 py-2 text-sm"/>
+          <span className="text-xs text-slate-400">{inventoryUnavailable?"Inventory unavailable":readyQueueFiltered.length+" matching eligible Ways"}</span>
         </div>
-
+        {inventoryUnavailable?<p role="alert" className="text-sm text-amber-200">Refresh the inventory before preparing Ways.</p>:readyQueueFiltered.length?
+          <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b border-slate-700 text-xs text-slate-400"><tr><th className="p-2">Way ID</th><th className="p-2">Action</th></tr></thead><tbody className="divide-y divide-slate-700">
+            {readyQueueFiltered.slice(readyActivePage*workQueuePageSize,(readyActivePage+1)*workQueuePageSize).map(id=><tr key={id}><td className="p-2 font-semibold text-slate-100">{id}</td><td className="p-2"><button disabled={loading} onClick={()=>void markReady(id)} aria-label={"Mark ready for Wayplan: "+id} className="rounded bg-emerald-700 px-3 py-1.5 text-sm font-semibold hover:bg-emerald-600 disabled:opacity-40">Mark ready</button></td></tr>)}
+          </tbody></table></div>:<p className="text-sm text-slate-400">{readyWays.length?"No eligible Ways match the search.":"No eligible Delivery Ways are waiting for readiness confirmation. Previously handed-off or returned Ways can be reviewed in Wayplan Command."}</p>}
+        {readyPageCount>1&&!inventoryUnavailable&&<div className="mt-3 flex items-center justify-end gap-3 text-xs text-slate-300"><button type="button" disabled={readyActivePage===0} onClick={()=>setReadyWayPage(readyActivePage-1)} className="rounded border border-slate-600 px-3 py-1.5 disabled:opacity-30">Previous</button><span>Page {readyActivePage+1} / {readyPageCount}</span><button type="button" disabled={readyActivePage+1>=readyPageCount} onClick={()=>setReadyWayPage(readyActivePage+1)} className="rounded border border-slate-600 px-3 py-1.5 disabled:opacity-30">Next</button></div>}
         <div className="mt-4 border-t border-slate-700/70 pt-3">
           <button
             type="button"
@@ -934,9 +994,9 @@ export default function WarehousePage() {
             </div>
           )}
         </div>
-      </section>
-      <section className="mb-4 rounded-xl border border-slate-800 bg-[#0B2133] p-4">
-        {!isFinanceReadOnly&&<WarehouseReviewedBatch warehouseCode={warehouseCode} receivedWayIds={rows.filter((row:any)=>row.branch_receipt_current!==false && ['RECEIVED','WAREHOUSE_READY'].includes(String(row.warehouse_scan_status||row.warehouse_status||'').toUpperCase())).map((row:any)=>canonicalDeliveryWayId(row))} disabled={loading||dispatchProcessing||!!scanChoices} onBusyChange={busy=>{batchBusyRef.current=busy;setBatchBusy(busy);scanBusy.current=busy;setLoading(busy);}} onChanged={()=>loadAll()} />}
+      </section>}
+      {(warehouseView==="operations"||warehouseView==="returns")&&<section aria-label="Warehouse Scan Control" className="mb-4 rounded-xl border border-slate-800 bg-[#0B2133] p-4">
+        {warehouseView==="operations"&&<WarehouseReviewedBatch warehouseCode={warehouseCode} receivedWayIds={rows.filter((row:any)=>row.branch_receipt_current!==false && ['RECEIVED','WAREHOUSE_READY'].includes(String(row.warehouse_scan_status||row.warehouse_status||'').toUpperCase())).map((row:any)=>canonicalDeliveryWayId(row))} disabled={loading||dispatchProcessing||!!scanChoices} onBusyChange={busy=>{batchBusyRef.current=busy;setBatchBusy(busy);scanBusy.current=busy;setLoading(busy);}} onChanged={()=>loadAll()} />}
         <div className="mb-2 text-sm font-semibold text-slate-200">Scan Control</div>
         {scanChoices && <div role="dialog" aria-label="Choose matching pickup" className="mb-4 rounded border border-amber-500 p-3">
           <p>Choose the pickup printed on this parcel:</p>
@@ -951,18 +1011,18 @@ export default function WarehousePage() {
           if(batchBusyRef.current)return;
           setScanChoices(null);
           if(scanMode==="dispatch") enqueueDispatchScan(code);
-          else {setReturnScanFeedback(null);setScanCode(code);setMessage("Read "+code+". Choose Inbound or Return to save.");}
+          else {setReturnScanFeedback(null);setScanCode(code);setMessage("Read "+code+(warehouseView==="returns"?". Choose Return to save.":". Choose Inbound or Return to save."));}
         }} />
         {!returnScanFeedback && (
           <p role="status" aria-live="polite" className="mb-3 font-semibold text-emerald-300">{scanChoices ? "Choose the matching pickup to continue." : scanMode==="dispatch" && dispatchProcessing ? `Continuous dispatch scanning active · ${dispatchQueueCount} queued · scanner remains ready` : loading ? "Processing scan — please wait…" : "Ready for next scan"}</p>
         )}
         <button type="button" disabled={!!scanChoices} className="mb-3 rounded bg-sky-700 px-3 py-2" onClick={focusScanner}>Focus scanner</button>
-        <label className="mb-3 block text-sm">Scanner Enter action:
+        {warehouseView==="operations"&&<label className="mb-3 block text-sm">Scanner Enter action:
           <select value={scanMode} onChange={e=>{setReturnScanFeedback(null);setScanMode(e.target.value as any);}} disabled={loading} className="ml-2 rounded bg-slate-900 p-2">
             <option value="inbound">Inbound</option><option value="dispatch" disabled={!dispatchRequiredRows.length}>Dispatch{dispatchRequiredRows.length ? ` (${dispatchRequiredRows.length} released)` : " — Supervisor release required"}</option><option value="return">Return</option>
           </select>
-        </label>
-        <p className="mb-3 text-sm text-slate-300">{dispatchRequiredRows.length ? "USB/Bluetooth scanners: Dispatch is enabled because Supervisor-released parcels are waiting. Choose Dispatch once and keep scanning with an Enter suffix." : "Dispatch is disabled until a created Wayplan is confirmed/released by Supervisor. Inbound and Return scanning remain available."}</p>
+        </label>}
+        <p className="mb-3 text-sm text-slate-300">{warehouseView==="returns"?"Scan or enter a returned Way; Enter saves a physical Return Scan.":dispatchRequiredRows.length ? "USB/Bluetooth scanners: Dispatch is enabled because Supervisor-released parcels are waiting. Choose Dispatch once and keep scanning with an Enter suffix." : "Dispatch is disabled until a created Wayplan is confirmed/released by Supervisor. Inbound and Return scanning remain available."}</p>
         <div className="grid grid-cols-1 gap-3 xl:grid-cols-[1.2fr_1.5fr_1.2fr_1.4fr]">
           <input
             ref={scanInputRef}
@@ -1026,7 +1086,7 @@ export default function WarehousePage() {
           />
 
           <div className="grid grid-cols-3 gap-2">
-            <button
+            {warehouseView==="operations"&&<><button
               disabled={loading} onClick={() => doScan("inbound")}
               className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold hover:bg-emerald-600"
             >
@@ -1039,7 +1099,7 @@ export default function WarehousePage() {
             >
               <Truck className="mr-1 inline h-4 w-4" />
               Dispatch
-            </button>
+            </button></>}
             <button
               disabled={loading} onClick={() => doScan("return")}
               className="rounded-lg bg-amber-700 px-3 py-2 text-sm font-semibold hover:bg-amber-600"
@@ -1059,9 +1119,9 @@ export default function WarehousePage() {
             {returnScanFeedback.text}
           </p>
         )}
-      </section>
+      </section>}
 
-      {!isBranchManager && <section className="mb-4 rounded-xl border border-slate-800 bg-[#0B2133] p-4">
+      {warehouseView==="operations"&&!isBranchManager && <section className="mb-4 rounded-xl border border-slate-800 bg-[#0B2133] p-4">
         <div className="mb-2 text-sm font-semibold text-slate-200">
           End Day Close / Auto Drop-off
         </div>
@@ -1083,10 +1143,10 @@ export default function WarehousePage() {
           Only parcels with Dispatch Scan / OUT_FOR_DELIVERY and no return scan are converted to DROP_OFF.
         </div>
       </section>}
-      {isBranchManager && <p className="mb-4 text-sm text-slate-300">Close trips through Supervisor Wayplan after field delivery proof and reconciliation.</p>}
+      {warehouseView==="operations"&&isBranchManager && <p className="mb-4 text-sm text-slate-300">Close trips through Supervisor Wayplan after field delivery proof and reconciliation.</p>}
       </>}
 
-      <section className="rounded-xl border border-slate-800 bg-[#0B2133]">
+      {warehouseView==="operations"&&<section className="rounded-xl border border-slate-800 bg-[#0B2133]">
         <div className="border-b border-slate-800 p-3">
           <div className="mb-2">
             <div className="font-semibold">Warehouse Queue Rows</div>
@@ -1357,8 +1417,9 @@ export default function WarehousePage() {
             </div>
           )}
         </div>
-      </section>
+      </section>}
       </>}
+      </div>
     </div>
   );
 }
