@@ -22,7 +22,7 @@ import MerchantReturnQueue from "@/components/warehouse/MerchantReturnQueue";
 import WarehouseCustodyMonitor from "@/components/warehouse/WarehouseCustodyMonitor";
 import { WarehouseReportedHistory, reportedDateMatches } from "@/components/warehouse/WarehouseReportedHistory";
 import { warehouseQueueStatus } from "@/lib/warehouseStatus";
-import { categoryOf, categoryLabel, custodyLabels, inventoryGroups, inventoryGroup, inventoryPending, inventoryBlocksDispatch, inventoryReadyForHandoff, inventoryProgress, summarizeInventory, assertLiveInventorySnapshot } from "@/lib/warehouseInventory";
+import { categoryOf, categoryLabel, custodyLabels, inventoryGroups, inventoryGroup, inventoryPending, inventoryBlocksDispatch, inventoryReadyForHandoff, inventoryProgress, summarizeInventory, assertLiveInventorySnapshot, publishInventorySummary } from "@/lib/warehouseInventory";
 import { normalizeWarehouseScan } from "@/lib/warehouseScan";
 import { useAuth } from "@/contexts/AuthContext";
 import { normalizeRole } from "@/lib/portalRegistry";
@@ -153,6 +153,7 @@ export default function WarehousePage() {
       if (snapshotResult.error) throw snapshotResult.error;
       const data=snapshotResult.data;
       assertLiveInventorySnapshot(data);
+      publishInventorySummary("warehouse",data);
       // Rider/Driver/Helper, Warehouse and Customer Service use the canonical
       // DELIVERY exception catalog. Do not maintain a separate Warehouse reason list.
       const fieldCatalog=(!catalogResult?.error && catalogResult?.data?.ok!==false
@@ -171,6 +172,7 @@ export default function WarehousePage() {
       setMessage("");
       if(!archiveResult.error) setHandoffArchive(archiveResult.data || {rows:[],count:0});
     } catch (e: any) {
+      publishInventorySummary("warehouse",null);
       setSnapshotLoadError(true);
       setMessage((e.message || "Failed to load warehouse scan data.") + " — Warehouse counts are unavailable. This does not mean there are zero parcels; check Refresh or contact IT.");
     } finally {
@@ -182,7 +184,7 @@ export default function WarehousePage() {
   useEffect(() => {
     void loadAll(false);
     const timer=window.setInterval(()=>{if(typeof document==="undefined"||document.visibilityState==="visible")void loadAll(true);},60000);
-    const refreshOnReturn=()=>{if(typeof document==="undefined"||document.visibilityState==="visible")void loadAll(true);};
+    const refreshOnReturn=()=>{if((typeof document==="undefined"||document.visibilityState==="visible")&&!batchBusyRef.current&&!scanBusy.current&&!dispatchWorkerBusy.current)void loadAll(true);};
     window.addEventListener?.("focus",refreshOnReturn);
     if(typeof document!=="undefined")document.addEventListener("visibilitychange",refreshOnReturn);
     return ()=>{window.clearInterval(timer);window.removeEventListener?.("focus",refreshOnReturn);if(typeof document!=="undefined")document.removeEventListener("visibilitychange",refreshOnReturn);};

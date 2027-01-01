@@ -27,7 +27,7 @@ async function mount(file,rows){
   if(name==='@/components/parcel/ProviderTerritoryReview'||name==='@/components/parcel/ProviderTransferPanel')return {default:()=>null};
   if(name==='@/lib/providerTerritory')return {loadTerritoryLookup:async()=>new Map(),territoryProvider:()=>({code:'ROYAL EXPRESS',reason:'OUTSIDE_CORE_ROYAL',region:'Other',needsReview:false}),DEFAULT_PROVIDER_CODES:['BRITIUM','NPT BRANCH','MDY BRANCH','DK DELIVERY','ROYAL EXPRESS','H.TERMINAL DROP-OFF']};
   if(name==='@/lib/parcelReportExport')return {downloadParcelXlsx:async()=>{},openParcelPrintWindow:()=>null,renderParcelPdf:()=>{},fromMyanmarDay:()=>null,untilMyanmarDay:()=>null};
-  if(name==='react-router-dom')return {Link:({children,...props})=>React.createElement('a',props,children)};
+  if(name==='react-router-dom')return {useLocation:()=>({pathname:'/dashboard'}),Link:({children,...props})=>React.createElement('a',props,children)};
   if(name==='lucide-react')return new Proxy({},{get:()=>()=>null});
   return require(name);
  };

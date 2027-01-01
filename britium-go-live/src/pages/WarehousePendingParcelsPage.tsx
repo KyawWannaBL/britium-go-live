@@ -3,7 +3,7 @@ import React, { Fragment, useCallback, useEffect, useMemo, useRef, useState } fr
 import { AlertTriangle, Clock3, PackageSearch, RefreshCw, Search, FileSpreadsheet, FileText } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Link } from "react-router-dom";
-import { inventoryPending, categoryOf, assertLiveInventorySnapshot } from "@/lib/warehouseInventory";
+import { inventoryPending, categoryOf, assertLiveInventorySnapshot, publishInventorySummary } from "@/lib/warehouseInventory";
 import ProviderTransferPanel from "@/components/parcel/ProviderTransferPanel";
 import ProviderTerritoryReview from "@/components/parcel/ProviderTerritoryReview";
 import {loadTerritoryLookup,territoryProvider,DEFAULT_PROVIDER_CODES} from "@/lib/providerTerritory";
@@ -68,6 +68,7 @@ export default function WarehousePendingParcelsPage(){
       const {data,error}=await (supabase as any).rpc("be_warehouse_inventory_snapshot_v1",{p_summary_only:false});
       if(error || data?.ok!==true)throw new Error(error?.message||data?.error||data?.message||"Could not load pending Warehouse parcels.");
       assertLiveInventorySnapshot(data);
+      publishInventorySummary("pending",data);
       const snapshotRows=data.rows;
       const ids=[...new Set(snapshotRows.filter(inventoryPending).map((x:any)=>txt(x.delivery_way_id||x.waybill_no)).filter(Boolean))];
       if(ids.length){
@@ -84,6 +85,7 @@ export default function WarehousePendingParcelsPage(){
       setUpdatedAt(String(data.inventory_as_of));
       setMessage("");
     }catch(e:any){
+      publishInventorySummary("pending",null);
       setProviderReviewRow(null);
       setMessage(e?.message || "Could not load pending Warehouse parcels.");
     }finally{

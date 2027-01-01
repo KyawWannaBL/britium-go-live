@@ -59,3 +59,11 @@ assert.throws(()=>assertLiveInventorySnapshot({...good,inventory_build:undefined
 assert.throws(()=>assertLiveInventorySnapshot({...good,inventory_stats:{total:2,pending_for_wayplan:1}}));
 assert.throws(()=>assertLiveInventorySnapshot({...good,inventory_stats:{total:1,pending_for_wayplan:0}}));
 console.log("PASS: Warehouse tabs isolate work queues; legacy or partial snapshots cannot replace current inventory");
+
+const globalAlert=file("../src/components/WarehousePendingGlobalAlert.tsx");
+assert.match(globalAlert,/if\(localSource\)\{/);
+assert.match(globalAlert,/window\.addEventListener\?\.\(warehouseInventorySummaryEvent,onPageInventory\)/);
+assert.match(page,/publishInventorySummary\("warehouse",data\)/);
+assert.match(pendingPage,/publishInventorySummary\("pending",data\)/);
+assert.match(globalAlert,/if\(busy\|\|/);
+console.log("PASS: Warehouse screen and alert share a single page-owned inventory snapshot");
