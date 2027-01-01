@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
+import vm from "node:vm";
+import ts from "typescript";
 const file=(name)=>readFileSync(new URL(name,import.meta.url),"utf8");
 const sql=file("../sql/candidates/warehouse_snapshot_setbased_timeout_v212.sql");
 const page=file("../src/pages/WarehousePage.tsx");
@@ -22,4 +24,19 @@ assert.match(inventory,/REVOKE ALL ON FUNCTION/);
 assert.match(inventory,/REPORTED_DELIVERED/);
 assert.match(inventory,/RECONCILIATION_REQUIRED/);
 assert.doesNotMatch(inventory,/\b(?:INSERT INTO|UPDATE public\.|DELETE FROM|TRUNCATE)\b/i);
+const module={exports:{}};
+const source=ts.transpileModule(file("../src/lib/warehouseInventory.ts"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+vm.runInNewContext(source,{module,exports:module.exports});
+const {inventoryReadyForHandoff,inventoryProgress}=module.exports;
+const base={warehouse_scan_status:"RECEIVED",inventory_pending_for_wayplan:true,dispatch_workflow_stage:"READY_FOR_WAYPLAN"};
+assert.equal(inventoryReadyForHandoff({...base,inventory_category:"INBOUND_RECEIVED"}),true);
+for(const category of ["RECONCILIATION_REQUIRED","REPORTED_DELIVERED","REPORTED_RTO","DELIVERED","RTO","EXTERNAL_HANDOVER","OTHER_BRANCH"]){
+  assert.equal(inventoryReadyForHandoff({...base,inventory_category:category}),false,category);
+  assert.notEqual(inventoryProgress({...base,inventory_category:category}),"READY_FOR_WAYPLAN",category);
+}
+assert.equal(inventoryReadyForHandoff({...base,inventory_category:"INBOUND_RECEIVED",inventory_pending_for_wayplan:false}),false);
+assert.equal(inventoryReadyForHandoff({...base,inventory_category:"INBOUND_RECEIVED",scheduled_return_pending:true}),false);
+assert.match(page,/\.filter\(inventoryReadyForHandoff\)/);
+assert.match(page,/!readyWays\.includes\(deliveryWayId\)/);
+assert.match(page,/inventoryProgress\(r\)!==progressFilter/);
 console.log("PASS: Warehouse snapshot uses set-based reconciliation and distinguishes load errors from zero parcel counts");

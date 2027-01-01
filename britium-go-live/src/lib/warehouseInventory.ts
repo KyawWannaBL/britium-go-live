@@ -50,3 +50,20 @@ export function summarizeInventory(rows:any[]) {
     verification:rows.filter(r=>r.inventory_custody==="REQUIRES_VERIFICATION").length,
     pending:rows.filter(inventoryPending).length};
 }
+
+// The legacy handoff shortcut must not override the canonical inventory gate.
+export function inventoryReadyForHandoff(row:any):boolean {
+  if(!inventoryPending(row) || row?.warehouse_scan_status!=="RECEIVED") return false;
+  const stage=String(row.dispatch_workflow_stage||"").toUpperCase();
+  if(["SCHEDULED_HOLD","AWAITING_RETURN_SCAN","RTO_AWAITING_RETURN_SCAN","RTO"].includes(stage)) return false;
+  return !row.scheduled_return_pending && (stage==="RETURNED_WAITING_REPLAN" || !(row.return_scan_required || row.field_exception_pending));
+}
+export function inventoryProgress(row:any):string {
+  const category=categoryOf(row);
+  const legacy:Record<string,string>={
+    PENDING_INBOUND:"PENDING",INBOUND_READY:"READY_FOR_WAYPLAN",INBOUND_RECEIVED:"READY_FOR_WAYPLAN",
+    IN_WAYPLAN:"WAITING_SUPERVISOR",DISPATCH_REQUIRED:"DISPATCH_SCAN_REQUIRED",DISPATCHED:"DISPATCH_SCANNED",
+    RETURN_REPLAN:"RETURNED_WAITING_REPLAN",
+  };
+  return legacy[category]||category||"OTHER";
+}
