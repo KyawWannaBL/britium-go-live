@@ -22,7 +22,7 @@ import MerchantReturnQueue from "@/components/warehouse/MerchantReturnQueue";
 import WarehouseCustodyMonitor from "@/components/warehouse/WarehouseCustodyMonitor";
 import { WarehouseReportedHistory, reportedDateMatches } from "@/components/warehouse/WarehouseReportedHistory";
 import { warehouseQueueStatus } from "@/lib/warehouseStatus";
-import { categoryOf, categoryLabel, custodyLabels, inventoryGroups, inventoryGroup, inventoryBlocksDispatch, summarizeInventory } from "@/lib/warehouseInventory";
+import { categoryOf, categoryLabel, custodyLabels, inventoryGroups, inventoryGroup, inventoryBlocksDispatch, inventoryReadyForHandoff, inventoryProgress, summarizeInventory } from "@/lib/warehouseInventory";
 import { normalizeWarehouseScan } from "@/lib/warehouseScan";
 import { useAuth } from "@/contexts/AuthContext";
 import { normalizeRole } from "@/lib/portalRegistry";
@@ -385,19 +385,14 @@ export default function WarehousePage() {
     [handoffArchive]
   );
 
-  const readyWays = Array.from(new Set(
+  const completeInventoryForHandoff=!snapshotLoadError && Boolean(snapshot.inventory_stats) &&
+    rows.length===Number(snapshot.inventory_stats.total);
+  const readyWays = completeInventoryForHandoff ? Array.from(new Set(
     rows
-      .filter((r:any) => {
-        if(r.warehouse_scan_status !== "RECEIVED") return false;
-        const stage=String(r.dispatch_workflow_stage||"").toUpperCase();
-        if(["SCHEDULED_HOLD","AWAITING_RETURN_SCAN","RTO_AWAITING_RETURN_SCAN","RTO"].includes(stage)) return false;
-        if (r.scheduled_return_pending || (stage !== "RETURNED_WAITING_REPLAN" && (r.return_scan_required || r.field_exception_pending))) return false;
-        // All final decisions remain guarded by the server-side Wayplan eligibility RPC.
-        return true;
-      })
+      .filter(inventoryReadyForHandoff)
       .map((r:any) => canonicalDeliveryWayId(r))
       .filter((id:string) => id && !handedOffWayIds.has(id.toUpperCase()))
-  )) as string[];
+  )) as string[] : [];
 
   const openWayplanHandoff = (deliveryWayIds:string[], notice:string) => {
     if(!deliveryWayIds.length) return;
@@ -409,7 +404,7 @@ export default function WarehousePage() {
   };
 
   const markReady = async (deliveryWayId:string) => {
-    if (loading || scanBusy.current) return;
+    if (loading || scanBusy.current || !readyWays.includes(deliveryWayId)) return;
     if (!window.confirm("Confirm received parcel " + deliveryWayId + " is checked and staged for Wayplan. It will open in Wayplan Command and this button will move to the 7-day handoff archive after the queue sees it.")) return;
     setLoading(true);
     try {
@@ -599,30 +594,6 @@ export default function WarehousePage() {
     merchants:Array.from(new Set(operationalRows.map((r:any)=>String(r.merchant_name||r.merchant_code||"").trim()).filter(Boolean))).sort(),
   }),[operationalRows]);
 
-  const progressOf=(r:any)=>{
-    const delivery=String(r.delivery_status||r.rider_status||r.stop_status||"").toUpperCase();
-    const stage=String(r.dispatch_workflow_stage||"").toUpperCase();
-    const whStatus=String(r.warehouse_scan_status||r.warehouse_status||"").toUpperCase();
-    if(warehouseQueueStatus(r)==="DELIVERED") return "DELIVERED";
-    // Custody and dedicated customer date are authoritative. The field attempt
-    // remains in history without forcing a physically returned parcel back to FAILED.
-    if(stage==="RTO") return "RTO";
-    if(stage==="SCHEDULED_HOLD") return "SCHEDULED_HOLD";
-    if(stage==="RETURNED_WAITING_REPLAN") return "RETURNED_WAITING_REPLAN";
-    if(stage==="RTO_AWAITING_RETURN_SCAN" || stage==="AWAITING_RETURN_SCAN") return "AWAITING_RETURN_SCAN";
-    if(["RIDER_ACCEPTED","DELIVERY_ACCEPTED","ACCEPTED_FOR_DELIVERY","OUT_FOR_DELIVERY","ARRIVED_AT_CUSTOMER"].includes(delivery)) return "DISPATCH_SCANNED";
-    if(["ATTEMPTED_FAILED","DELIVERY_FAILED","RETURN_TO_WAREHOUSE"].includes(delivery)) return "AWAITING_RETURN_SCAN";
-    if(stage==="DISPATCH_SCAN_REQUIRED") return "DISPATCH_SCAN_REQUIRED";
-    if(stage==="DISPATCH_SCANNED") return "DISPATCH_SCANNED";
-    if(stage==="IN_WAYPLAN_AWAITING_SUPERVISOR" || stage==="SUPERVISOR_APPROVED_AWAITING_RELEASE") return "WAITING_SUPERVISOR";
-    if(stage==="READY_FOR_WAYPLAN") return "READY_FOR_WAYPLAN";
-    if(r.rto_at || String(r.delivery_status||"").toUpperCase()==="RTO") return "RTO";
-    if(Number(r.return_attempt_count||0)>0 || r.return_scan_1_at || r.return_scan_2_at || r.return_scan_3_at) return "RETURNED_WAITING_REPLAN";
-    if(r.dispatch_scan_at) return "DISPATCH_SCANNED";
-    if(r.inbound_scan_at || ["RECEIVED","WAREHOUSE_RECEIVED","WAREHOUSE_READY","READY_FOR_DELIVERY"].includes(String(r.warehouse_scan_status||r.warehouse_status||"").toUpperCase())) return "READY_FOR_WAYPLAN";
-    return "PENDING";
-  };
-
   const returnScanRows = useMemo(() => operationalRows.filter((row: any) =>
     ["AWAITING_RETURN_SCAN","RTO","SCHEDULED_HOLD"].includes(categoryOf(row)) &&
     warehouseQueueStatus(row) !== "DELIVERED" &&
@@ -660,7 +631,7 @@ export default function WarehousePage() {
     return operationalRows.filter((r:any)=>{
       if(dispatchOnly && (!r.dispatch_scan_required || inventoryBlocksDispatch(r))) return false;
        if(inventoryCategoryFilter!=="ALL" && inventoryGroup(r)!==inventoryCategoryFilter) return false;
-      if(progressFilter!=="ALL" && progressOf(r)!==progressFilter) return false;
+      if(progressFilter!=="ALL" && inventoryProgress(r)!==progressFilter) return false;
       if(pickupFilter!=="ALL" && String(r.pickup_id||"")!==pickupFilter) return false;
       if(townshipFilter!=="ALL" && String(r.delivery_township||"")!==townshipFilter) return false;
       if(merchantFilter!=="ALL" && String(r.merchant_name||r.merchant_code||"")!==merchantFilter) return false;
@@ -913,11 +884,11 @@ export default function WarehousePage() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="font-bold">Prepare received parcels for Wayplan</h2>
-            <p className="mt-1 text-sm text-slate-400">Mark an individual Delivery Way or all received ways ready. The selected D-series Way IDs are handed directly to Wayplan Command and preselected there.</p>
+            <p className="mt-1 text-sm text-slate-400">Only currently eligible Ways can be marked ready and handed to Wayplan Command. Previously handed-off Ways and reconciliation cases are excluded from this shortcut.</p>
           </div>
           <div className="rounded-xl border border-cyan-500/50 bg-cyan-950/30 px-4 py-3 text-right">
             <div className="text-2xl font-black text-cyan-300">{inventoryUnavailable ? "—" : inventorySummary.pending}</div>
-            <div className="text-[11px] font-bold uppercase tracking-wide text-cyan-100">Ready to Create Wayplan</div>
+            <div className="text-[11px] font-bold uppercase tracking-wide text-cyan-100">Pending for Wayplan</div>
           </div>
         </div>
 
@@ -935,7 +906,7 @@ export default function WarehousePage() {
 
         <div className="flex flex-wrap gap-2">
           {readyWays.map(id => <button key={id} disabled={loading} onClick={()=>void markReady(id)} className="rounded-lg bg-emerald-600 px-3 py-2 font-semibold hover:bg-emerald-500 disabled:opacity-40">Mark ready for Wayplan: {id}</button>)}
-          {!readyWays.length && <span className="text-sm text-slate-500">No newly received Delivery Ways are waiting for readiness confirmation.</span>}
+          {!readyWays.length && <span className="text-sm text-slate-500">No eligible Delivery Ways are waiting for readiness confirmation.</span>}
         </div>
 
         <div className="mt-4 border-t border-slate-700/70 pt-3">
@@ -1183,6 +1154,17 @@ export default function WarehousePage() {
                   <option value="AWAITING_RETURN_SCAN">Awaiting physical Return Scan</option>
                   <option value="RETURNED_WAITING_REPLAN">Returned / waiting replan</option>
                   <option value="RTO">RTO</option>
+                  <option value="RECONCILIATION_REQUIRED">Inventory reconciliation required</option>
+                  <option value="REPORTED_DELIVERED">Provider reported delivered</option>
+                  <option value="REPORTED_RTO">Provider reported RTO</option>
+                  <option value="REPORTED_HANDOVER">Provider reported handover</option>
+                  <option value="EXTERNAL_HANDOVER">Physical external handover</option>
+                  <option value="MERCHANT_RETURNED">Merchant return confirmed</option>
+                  <option value="MERCHANT_RETURN_IN_TRANSIT">Merchant return in transit</option>
+                  <option value="OTHER_BRANCH">Other branch custody</option>
+                  <option value="WAREHOUSE_EXCEPTION">Warehouse exception</option>
+                  <option value="CANCELLED">Cancelled</option>
+                  <option value="OTHER">Unclassified / review</option>
                 </select>
               </label>
 
