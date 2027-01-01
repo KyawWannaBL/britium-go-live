@@ -22,6 +22,7 @@ import MerchantReturnQueue from "@/components/warehouse/MerchantReturnQueue";
 import WarehouseCustodyMonitor from "@/components/warehouse/WarehouseCustodyMonitor";
 import { WarehouseReportedHistory, reportedDateMatches } from "@/components/warehouse/WarehouseReportedHistory";
 import { warehouseQueueStatus } from "@/lib/warehouseStatus";
+import { categoryOf, categoryLabel, custodyLabels, inventoryGroups, inventoryGroup, inventoryBlocksDispatch, summarizeInventory } from "@/lib/warehouseInventory";
 import { normalizeWarehouseScan } from "@/lib/warehouseScan";
 import { useAuth } from "@/contexts/AuthContext";
 import { normalizeRole } from "@/lib/portalRegistry";
@@ -78,6 +79,7 @@ export default function WarehousePage() {
   const canInspectCrossLedger=["superadmin","super-admin","admin","finance"].includes(currentRole);
   const [snapshotLoadError, setSnapshotLoadError] = useState(false);
   const batchBusyRef=useRef(false);
+  const snapshotRequestBusy=useRef(false);
   const [batchBusy,setBatchBusy]=useState(false);
   const [snapshot, setSnapshot] = useState<any>({ stats: {}, rows: [], reasons: [] });
   const scanBusy=useRef(false);
@@ -96,6 +98,7 @@ export default function WarehousePage() {
   const [query, setQuery] = useState("");
   const [queuePage, setQueuePage] = useState(1);
   const [progressFilter,setProgressFilter]=useState("ALL");
+  const [inventoryCategoryFilter,setInventoryCategoryFilter]=useState("ALL");
   const [dispatchOnly,setDispatchOnly]=useState(false);
   const [pickupFilter,setPickupFilter]=useState("ALL");
   const [townshipFilter,setTownshipFilter]=useState("ALL");
@@ -131,10 +134,12 @@ export default function WarehousePage() {
 
 
   const loadAll = useCallback(async (quiet=false) => {
+    if(snapshotRequestBusy.current) return;
+    snapshotRequestBusy.current=true;
     if(!quiet) setLoading(true);
     try {
       const [snapshotResult,archiveResult,catalogResult] = await Promise.all([
-        (supabase as any).rpc("be_warehouse_scan_lifecycle_snapshot_v211"),
+        (supabase as any).rpc("be_warehouse_inventory_snapshot_v1",{p_summary_only:false}),
         isFinanceReadOnly
           ? Promise.resolve({ data: { rows: [], count: 0 }, error: null })
           : (supabase as any).rpc("be_warehouse_wayplan_handoff_archive_v150"),
@@ -142,6 +147,7 @@ export default function WarehousePage() {
       ]);
       if (snapshotResult.error) throw snapshotResult.error;
       const data=snapshotResult.data;
+      if(data?.ok!==true || !data?.inventory_stats || !Array.isArray(data?.rows)) throw new Error("Inventory classification unavailable");
       // Rider/Driver/Helper, Warehouse and Customer Service use the canonical
       // DELIVERY exception catalog. Do not maintain a separate Warehouse reason list.
       const fieldCatalog=(!catalogResult?.error && catalogResult?.data?.ok!==false
@@ -163,12 +169,15 @@ export default function WarehousePage() {
       setSnapshotLoadError(true);
       setMessage((e.message || "Failed to load warehouse scan data.") + " — Warehouse counts are unavailable. This does not mean there are zero parcels; check Refresh or contact IT.");
     } finally {
+      snapshotRequestBusy.current=false;
       if(!quiet) setLoading(false);
     }
   }, [isFinanceReadOnly]);
 
   useEffect(() => {
     void loadAll(false);
+    const timer=window.setInterval(()=>{if(document.visibilityState==="visible")void loadAll(true);},60000);
+    return ()=>window.clearInterval(timer);
   }, [loadAll]);
 
   const focusScanner=useCallback(()=>{
@@ -204,7 +213,7 @@ export default function WarehousePage() {
         const ids=[row.delivery_way_id,row.canonical_delivery_way_id,row.tracking_no,row.waybill_no,row.display_way_id].map((x:any)=>String(x||"").toUpperCase());
         if(!ids.includes(canonical.toUpperCase()) && !ids.includes(display.toUpperCase())) return row;
         if(!row.dispatch_scan_at) increment=1;
-        return {...row,dispatch_scan_at:when,warehouse_scan_status:"DISPATCH_SCANNED",warehouse_status:row.warehouse_status||"WAREHOUSE_READY"};
+        return {...row,dispatch_scan_at:when,warehouse_scan_status:"DISPATCH_SCANNED",warehouse_status:row.warehouse_status||"WAREHOUSE_READY",inventory_category:"DISPATCHED",inventory_custody:"OUTSIDE_OR_DISPATCHED",inventory_pending_for_wayplan:false,inventory_last_exit_scan_at:when};
       });
       return {...prev,rows:nextRows,stats:{...(prev?.stats||{}),dispatch_scanned:Number(prev?.stats?.dispatch_scanned||0)+increment}};
     });
@@ -529,6 +538,7 @@ export default function WarehousePage() {
     const byWay=new Map<string,any>();
     const normalizeCurrentState=(input:any)=>{
       const row={...input};
+      if(inventoryBlocksDispatch(row)) return row;
       const delivery=String(row.delivery_status||row.rider_status||row.stop_status||"").toUpperCase();
       const activeFieldStates=new Set([
         "DISPATCHED","READY_FOR_DELIVERY","RIDER_ACCEPTED","DELIVERY_ACCEPTED",
@@ -567,8 +577,8 @@ export default function WarehousePage() {
     for(const rawRow of rows){
       const row=normalizeCurrentState(rawRow);
       const display=operationalWayId(row);
-      if(!display || isBlkCode(display)) continue;
-      const key=display.toUpperCase();
+      const key=String(row.inventory_canonical_way_id || display || "").toUpperCase();
+      if(!key) continue;
       const current=byWay.get(key);
       if(!current){
         byWay.set(key,row);
@@ -581,6 +591,8 @@ export default function WarehousePage() {
     return Array.from(byWay.values());
   },[rows]);
 
+  const inventorySummary=useMemo(()=>summarizeInventory(operationalRows),[operationalRows]);
+  const inventoryUnavailable=loading||snapshotLoadError||!snapshot.inventory_stats||inventorySummary.total!==Number(snapshot.inventory_stats.total);
   const filterOptions=useMemo(()=>({
     pickups:Array.from(new Set(operationalRows.map((r:any)=>String(r.pickup_id||"").trim()).filter(Boolean))).sort(),
     townships:Array.from(new Set(operationalRows.map((r:any)=>String(r.delivery_township||"").trim()).filter(Boolean))).sort(),
@@ -612,12 +624,13 @@ export default function WarehousePage() {
   };
 
   const returnScanRows = useMemo(() => operationalRows.filter((row: any) =>
+    ["AWAITING_RETURN_SCAN","RTO","SCHEDULED_HOLD"].includes(categoryOf(row)) &&
     warehouseQueueStatus(row) !== "DELIVERED" &&
     (row.scheduled_return_pending || ["AWAITING_RETURN_SCAN", "RTO_AWAITING_RETURN_SCAN"].includes(row.dispatch_workflow_stage))
   ), [operationalRows]);
 
   const dispatchRequiredRows=useMemo(
-    ()=>operationalRows.filter((r:any)=>Boolean(r.dispatch_scan_required)),
+    ()=>operationalRows.filter((r:any)=>Boolean(r.dispatch_scan_required)&&!inventoryBlocksDispatch(r)),
     [operationalRows]
   );
 
@@ -645,7 +658,8 @@ export default function WarehousePage() {
   const filteredRows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return operationalRows.filter((r:any)=>{
-      if(dispatchOnly && !r.dispatch_scan_required) return false;
+      if(dispatchOnly && (!r.dispatch_scan_required || inventoryBlocksDispatch(r))) return false;
+       if(inventoryCategoryFilter!=="ALL" && inventoryGroup(r)!==inventoryCategoryFilter) return false;
       if(progressFilter!=="ALL" && progressOf(r)!==progressFilter) return false;
       if(pickupFilter!=="ALL" && String(r.pickup_id||"")!==pickupFilter) return false;
       if(townshipFilter!=="ALL" && String(r.delivery_township||"")!==townshipFilter) return false;
@@ -667,7 +681,7 @@ export default function WarehousePage() {
         operationalWayId(r),
       ].some((x)=>String(x||"").toLowerCase().includes(q));
     });
-  },[operationalRows,query,progressFilter,pickupFilter,townshipFilter,merchantFilter,dateFrom,dateTo,dateBasis,dispatchOnly]);
+  },[operationalRows,query,progressFilter,pickupFilter,townshipFilter,merchantFilter,dateFrom,dateTo,dateBasis,dispatchOnly,inventoryCategoryFilter]);
 
   // Pagination applies only to rendering, never to the live data or scan/export scope.
   const queuePageCount = Math.max(1, Math.ceil(filteredRows.length / WAREHOUSE_QUEUE_PAGE_SIZE));
@@ -696,7 +710,11 @@ export default function WarehousePage() {
       "Phone",
       "Township",
       "COD",
-      "WH Status",
+      "Inventory Category",
+      "Custody evidence",
+      "Provider-reported outcome (not verification)",
+      "Provider evidence reference present",
+      "Inventory reconciliation reason",
       "Inbound Scan",
       "Dispatch Scan",
       "Return Scan 1",
@@ -721,7 +739,11 @@ export default function WarehousePage() {
         r.phone_number || r.recipient_phone,
         r.delivery_township,
         r.cod_amount,
-        warehouseQueueStatus(r)==="DELIVERED" ? "Delivered" : warehouseQueueStatus(r),
+        categoryLabel(r),
+        custodyLabels[r.inventory_custody]||"Unavailable",
+        r.inventory_provider_outcome||"",
+        r.inventory_provider_outcome ? (r.inventory_provider_reference_present?"YES":"NO"):"",
+        r.inventory_reason||"",
         fmt(r.inbound_scan_at),
         fmt(r.dispatch_scan_at),
         fmt(r.return_scan_1_at),
@@ -803,25 +825,26 @@ export default function WarehousePage() {
         </div>
       )}
 
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
-        {[
-          ["ROWS", stats.rows],
-          ["READY FOR WAYPLAN", stats.ready_for_wayplan],
-          ["WAIT SUPERVISOR", stats.waiting_supervisor],
-          ["DISPATCH SCAN REQUIRED", stats.dispatch_scan_required],
-          ["DISPATCH SCANNED", stats.dispatch_scanned],
-          ["SCHEDULED HOLD", stats.scheduled_hold],
-          ["AWAIT RETURN SCAN", stats.awaiting_return_scan],
-          ["RETURN / REPLAN", stats.returned_waiting_replan],
-          ["DELIVERED", operationalRows.filter((r:any)=>progressOf(r)==="DELIVERED").length],
-          ["RTO", stats.rto],
-        ].map(([k, v]: any) => (
-          <div key={k} className={`rounded-xl border p-3 ${k==="DISPATCH SCAN REQUIRED" && Number(v||0)>0 ? "border-amber-500 bg-amber-950/25" : "border-slate-800 bg-[#0B2133]"}`}>
-            <div className={`text-xl font-bold ${k==="DISPATCH SCAN REQUIRED" && Number(v||0)>0 ? "text-amber-300" : "text-[#C09B30]"}`}>{snapshotLoadError ? "—" : (v ?? 0)}</div>
-            <div className="text-xs uppercase text-slate-400">{k}</div>
-          </div>
-        ))}
-      </div>
+      <section aria-label="Warehouse inventory summary" className="mb-5 rounded-xl border border-slate-700 bg-[#0B2133] p-4">
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+          <div><h2 className="text-lg font-black text-amber-200">Inventory status / ကုန်ပစ္စည်းစာရင်း အခြေအနေ</h2>
+          <p className="mt-1 text-xs text-slate-300">One Way, one current category. Select a category to view its Ways. Last physical scan is evidence, not a new physical stocktake.</p></div>
+          <span className="text-xs text-slate-400">Updated: {snapshot.inventory_as_of?fmt(snapshot.inventory_as_of):"—"}</span>
+        </div>
+        {inventoryUnavailable&&!loading&&<p role="alert" className="mb-3 text-sm font-semibold text-rose-300">Inventory counts unavailable or incomplete. Refresh before using the totals.</p>}
+        <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {[["TOTAL TRACKED WAYS",inventorySummary.total],["LAST PHYSICAL SCAN AT WAREHOUSE",inventorySummary.warehouse],["PENDING FOR WAYPLAN",inventorySummary.pending],["CUSTODY / OUTCOME VERIFICATION",inventorySummary.verification]].map(([label,value])=>
+            <div key={String(label)} className="rounded-lg border border-slate-600 bg-[#071827] p-3">
+              <div className="text-2xl font-black text-amber-200">{inventoryUnavailable?"—":Number(value).toLocaleString()}</div><div className="mt-1 text-[11px] font-bold text-slate-300">{label}</div>
+            </div>)}
+        </div>
+        <div className="mb-2 flex items-center gap-2"><button type="button" onClick={()=>{setInventoryCategoryFilter("ALL");setProgressFilter("ALL");setDispatchOnly(false);setQueuePage(1);}} className={"rounded-lg border px-3 py-2 text-xs font-bold "+(inventoryCategoryFilter==="ALL"?"border-amber-400 text-amber-200":"border-slate-600 text-slate-300")}>All categories</button><span className="text-xs text-slate-400">Category totals cover the entire authorized inventory; other table filters remain available.</span></div>
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-5">
+          {inventoryGroups.map(([key,label])=><button type="button" key={key} aria-pressed={inventoryCategoryFilter===key} disabled={inventoryUnavailable} onClick={()=>{setInventoryCategoryFilter(key);setProgressFilter("ALL");setDispatchOnly(false);setQueuePage(1);}} className={"rounded-lg border p-3 text-left disabled:opacity-60 "+(inventoryCategoryFilter===key?"border-amber-400 bg-amber-950/40":"border-slate-700 bg-[#071827] hover:border-slate-400")}>
+            <div className={"text-xl font-black "+(key==="RECONCILIATION_REQUIRED"||key==="RTO"?"text-amber-300":"text-slate-100")}>{inventoryUnavailable?"—":(inventorySummary.groups[key]||0).toLocaleString()}</div><div className="mt-1 text-xs font-semibold text-slate-300">{label}</div>
+          </button>)}
+        </div>
+      </section>
 
       {isFinanceReadOnly && (
         <div className="mb-4 rounded-xl border border-emerald-500/40 bg-emerald-950/20 p-4 text-sm text-emerald-100">
@@ -893,7 +916,7 @@ export default function WarehousePage() {
             <p className="mt-1 text-sm text-slate-400">Mark an individual Delivery Way or all received ways ready. The selected D-series Way IDs are handed directly to Wayplan Command and preselected there.</p>
           </div>
           <div className="rounded-xl border border-cyan-500/50 bg-cyan-950/30 px-4 py-3 text-right">
-            <div className="text-2xl font-black text-cyan-300">{Number(stats.ready_for_wayplan || 0)}</div>
+            <div className="text-2xl font-black text-cyan-300">{inventoryUnavailable ? "—" : inventorySummary.pending}</div>
             <div className="text-[11px] font-bold uppercase tracking-wide text-cyan-100">Ready to Create Wayplan</div>
           </div>
         </div>
@@ -1149,7 +1172,7 @@ export default function WarehousePage() {
               <label className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
                 Progress
                 <select value={progressFilter} onChange={e=>setProgressFilter(e.target.value)} className="mt-1 block w-[190px] rounded-lg border border-slate-700 bg-[#071827] px-2 py-2 text-sm text-slate-100">
-                  <option value="ALL">All progress</option>
+                  <option value="ALL">All operational progress</option>
                   <option value="PENDING">Pending / not received</option>
                   <option value="READY_FOR_WAYPLAN">Received / ready for Wayplan</option>
                   <option value="WAITING_SUPERVISOR">In Wayplan / waiting Supervisor release</option>
@@ -1194,7 +1217,7 @@ export default function WarehousePage() {
 
               <button
                 type="button"
-                onClick={()=>{setDateFrom("");setDateTo("");setMerchantFilter("ALL");setProgressFilter("ALL");setDispatchOnly(false);setPickupFilter("ALL");setTownshipFilter("ALL");setQuery("");}}
+                onClick={()=>{setDateFrom("");setDateTo("");setMerchantFilter("ALL");setProgressFilter("ALL");setInventoryCategoryFilter("ALL");setDispatchOnly(false);setPickupFilter("ALL");setTownshipFilter("ALL");setQuery("");}}
                 className="shrink-0 rounded-lg border border-slate-700 px-3 py-2 text-sm hover:bg-slate-800"
               >
                 Clear
@@ -1234,7 +1257,7 @@ export default function WarehousePage() {
                 <th className="p-2">Phone</th>
                 <th className="p-2">Township</th>
                 <th className="p-2 text-right">COD</th>
-                <th className="p-2">WH Status</th>
+                <th className="p-2">Inventory status / custody</th>
                 <th className="p-2">Inbound Scan</th>
                 <th className="p-2">Dispatch Stage</th>
                 <th className="p-2">Wayplan</th>
@@ -1267,19 +1290,22 @@ export default function WarehousePage() {
                     <td className="p-2 text-right">{money(r.cod_amount)}</td>
                     <td className="p-2">
                       <span className={`inline-flex items-center rounded-full border px-2 py-1 text-xs font-semibold ${statusClass(status)}`}>
-                        {status === "DELIVERED" ? "Delivered" : status || "-"}
+                        {categoryLabel(r)}
                       </span>
+                      <div className="mt-1 text-[11px] text-slate-400">{custodyLabels[r.inventory_custody]||"Unavailable"}</div>
+                      {r.inventory_provider_outcome&&<div className="mt-1 text-[11px] text-sky-300">{r.inventory_provider_code||"Provider"}: {r.inventory_provider_outcome} · {r.inventory_provider_reference_present?"reference recorded":"reference missing"}</div>}
+                      {r.inventory_reason&&<div className="mt-1 text-[11px] text-amber-300">{String(r.inventory_reason).replaceAll("_"," ")}</div>}
                     </td>
                     <td className="p-2 min-w-[150px]">{fmt(r.inbound_scan_at)}</td>
                     <td className="p-2 min-w-[240px]">
-                      {r.dispatch_scan_required ? (
+                      {inventoryBlocksDispatch(r)?<span className="text-xs text-slate-400">Not in actionable dispatch inventory</span>:r.dispatch_scan_required ? (
                         <span className="inline-flex rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-1 text-xs font-bold text-amber-300">SCAN NOW</span>
                       ) : r.dispatch_workflow_stage==="DISPATCH_SCANNED" ? (
                         <span className="inline-flex rounded-full border border-sky-500/40 bg-sky-500/15 px-2 py-1 text-xs font-semibold text-sky-300">SCANNED</span>
                       ) : (
                         <span className="text-xs text-slate-400">{String(r.dispatch_workflow_stage||"").replaceAll("_"," ") || "-"}</span>
                       )}
-                      <div className="mt-1 text-[11px] text-slate-500">{r.dispatch_scan_instruction || ""}</div>
+                      <div className="mt-1 text-[11px] text-slate-500">{inventoryBlocksDispatch(r)?"":r.dispatch_scan_instruction || ""}</div>
                     </td>
                     <td className="p-2 min-w-[210px]">
                       <div className="text-xs font-semibold text-slate-200">{r.active_wayplan_id || "-"}</div>
@@ -1322,12 +1348,12 @@ export default function WarehousePage() {
                           Inbound Scan
                         </button>
                         <button
-                          disabled={loading || !r.dispatch_scan_allowed}
-                          title={r.dispatch_scan_allowed ? "Supervisor released this Wayplan — Dispatch Scan required." : (r.dispatch_scan_instruction || "Dispatch Scan is not currently required.")}
+                          disabled={loading || !r.dispatch_scan_allowed || inventoryBlocksDispatch(r)}
+                          title={inventoryBlocksDispatch(r)?"Inventory requires reconciliation or is no longer pending":r.dispatch_scan_allowed ? "Supervisor released this Wayplan — Dispatch Scan required." : (r.dispatch_scan_instruction || "Dispatch Scan is not currently required.")}
                           onClick={() => doScan("dispatch", code)}
                           className={`rounded px-2 py-1 text-xs font-semibold ${r.dispatch_scan_allowed ? "bg-blue-700 hover:bg-blue-600" : "cursor-not-allowed bg-slate-700 text-slate-500"}`}
                         >
-                          {r.dispatch_scan_required ? "Dispatch Scan Now" : "Dispatch Scan"}
+                          {r.dispatch_scan_required&&!inventoryBlocksDispatch(r) ? "Dispatch Scan Now" : "Dispatch Scan"}
                         </button>
                         <button
                           disabled={loading} onClick={() => doScan("return", code)}
