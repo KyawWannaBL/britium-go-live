@@ -12,7 +12,7 @@ const scrolls=[],focuses=[],calls=[];
 const date="2026-12-25";
 const taskCodes=["cash_bank","cashier_cod","provider","merchant","journal","exceptions","daily_report"];
 const dailyStatus={ok:true,today:date,work_date:date,starts_on:date,workday:true,optional:false,due_time:"17:00",blocked:false,enforcement_mode:"TRAINING",can_submit:true,tasks:taskCodes.map(code=>({task_code:code,title_en:code,title_my:code,source_label:code,instructions_my:"Fixture",stage:"PENDING",revision:0}))};
-let gate=dailyStatus,confirmAnswer=true,refreshes=0;
+let gate=dailyStatus,navigation=null,confirmAnswer=true,refreshes=0;
 const api={rpc:async(name,args)=>{calls.push({name,args});return {data:name==="be_finance_daily_status_v1"?dailyStatus:{source_date:date},error:null};}};
 const browser={localStorage:{getItem:()=>null,setItem:()=>{}},confirm:()=>confirmAnswer};
 const stub=(name)=>props=>React.createElement("div",{"data-workflow":name,...(props.section?{"data-section":props.section}:{}),...(props.readOnly?{"data-read-only":true}:{})},name);
@@ -26,7 +26,7 @@ const load=(file,resolveImport)=>{
 };
 const daily=load("src/components/finance/FinanceDailyTasks.tsx",id=>id==="@/integrations/supabase/client"?{supabase:api}:id==="@/components/DailyTrainingReadiness"?{default:stub("DailyTrainingReadiness")}:require(id));
 const portal=load("src/pages/FinancePortalPage.tsx",id=>{
- if(id.endsWith("FinanceDailyTasks"))return {...daily,useFinanceDailyControl:()=>({status:gate,error:gate?"":"Fixture status unavailable",refresh:async()=>{refreshes++;}})};
+ if(id.endsWith("FinanceDailyTasks"))return {...daily,useFinanceDailyControl:()=>({status:gate,navigation,error:gate?"":"Fixture status unavailable",refresh:async()=>{refreshes++;}})};
  if(id.endsWith("FinanceAssignmentReports"))return {default:assignment};
  if(id.endsWith("EnterpriseLiveCenterPages"))return {FinancePortalLivePage:stub("FinancePortalLivePage")};
  if(id.endsWith("CorporateTariffPanel"))return {CorporateFinanceReviewPanel:stub("CorporateFinanceReviewPanel")};
@@ -93,6 +93,14 @@ gate=null;await mount();await click("Register actual receipt",quick());selected(
 assert.match(JSON.stringify(tree.toJSON()),/authorization is not ready/);
 await click("Refresh status",quick());assert.equal(refreshes,1);
 await act(async()=>tree.unmount());
+navigation={ok:true,blocked:false,enforcement_mode:"TRAINING"};await mount();
+await click("Register actual receipt",quick());selected("cashier");
+assert.match(JSON.stringify(tree.toJSON()),/Daily checklist access is unavailable/);
+await act(async()=>tree.unmount());
+navigation={ok:true,blocked:true,enforcement_mode:"ACTIVE"};await mount();
+await click("Register actual receipt",quick());selected("assignment");
+assert.ok(tree.root.findByProps({role:"alertdialog"}));
+await act(async()=>tree.unmount());navigation=null;
 gate={...dailyStatus,blocked:true,enforcement_mode:"ACTIVE"};await mount();await click("Register actual receipt",quick());selected("assignment");
 assert.ok(tree.root.findByProps({role:"alertdialog"}),"mandatory lock must still explain denial");
 await act(async()=>tree.unmount());
@@ -101,3 +109,4 @@ assert.equal(tree.root.findByProps({"data-workflow":"Merchant"}).type,"div");
 await act(async()=>tree.unmount());
 assert.ok(calls.every(c=>["be_finance_daily_status_v1","be_finance_daily_sources_v1"].includes(c.name)));
 console.log("PASS: six source-backed quick actions, focus/scroll, report order/read-only, return/source refresh, eight checklist links, shared-draft protection, loading feedback, active lock, external route, no finance mutations.");
+

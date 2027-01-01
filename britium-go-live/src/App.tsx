@@ -259,8 +259,9 @@ function FinanceDailyRouteGate({children}:{children:ReactNode}) {
 }
 function FinanceDailyRestricted({children}:{children:ReactNode}){
  const daily=useFinanceDailyControl();
- if(!daily.status&&!daily.error)return <PageLoader/>;
- if(!daily.status||daily.status.blocked)return <Navigate to="/finance?tab=overview" replace/>;
+ if(!daily.status&&!daily.navigation&&!daily.error)return <PageLoader/>;
+ const gate=daily.status??daily.navigation;
+ if(!gate||gate.blocked)return <Navigate to="/finance?tab=overview" replace/>;
  return <>{children}</>;
 }
 
@@ -387,4 +388,5 @@ export default function App() {
     </LanguageProvider>
   );
 }
+
 

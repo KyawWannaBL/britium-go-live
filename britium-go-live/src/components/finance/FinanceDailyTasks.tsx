@@ -18,9 +18,15 @@ export function millisecondsUntilNextFinanceDay(now=Date.now()){
  const dayMs=86400000,shifted=now+(390-1)*60000;
  return (Math.floor(shifted/dayMs)+1)*dayMs-shifted+250;
 }
+export type DailyNavigation={ok:true;blocked:boolean;enforcement_mode:"TRAINING"|"SCHEDULED"|"ACTIVE"};
 export function useFinanceDailyControl(){
- const [status,setStatus]=useState<DailyStatus|null>(null),[error,setError]=useState("");const seq=useRef(0);
- const refresh=useCallback(async()=>{const n=++seq.current;try{const {data,error:e}=await api.rpc("be_finance_daily_status_v1",{p_day:null});if(e||!data?.ok)throw e||new Error("Daily Finance status unavailable");if(n===seq.current){setStatus(data);setError("");}}catch(e){if(n===seq.current){setError(errorText(e));setStatus(null);}}},[]);
+ const [status,setStatus]=useState<DailyStatus|null>(null),[error,setError]=useState(""),[navigation,setNavigation]=useState<DailyNavigation|null>(null);const seq=useRef(0);
+ const refresh=useCallback(async()=>{const n=++seq.current;try{const {data,error:e}=await api.rpc("be_finance_daily_status_v1",{p_day:null});if(e||!data?.ok)throw e||new Error("Daily Finance status unavailable");if(n===seq.current){setStatus(data);setNavigation(null);setError("");}}catch(e){
+  if(n!==seq.current)return;
+  // Keep the prior view while this independent request is in flight.
+  // Checklist permissions and the daily navigation gate are independent.
+  try{const {data,error:navError}=await api.rpc("be_finance_daily_navigation_v1");if(navError||data?.ok!==true||typeof data.blocked!=="boolean"||!["TRAINING","SCHEDULED","ACTIVE"].includes(data.enforcement_mode))throw navError||new Error("Finance navigation status unavailable");if(n===seq.current){setStatus(null);setNavigation(data);setError(errorText(e));}}catch{if(n===seq.current){setStatus(null);setNavigation(null);setError(errorText(e));}}
+ }},[]);
  useEffect(()=>{
   void refresh();const id=window.setInterval(()=>void refresh(),60000);
   let boundaryTimer:number;const scheduleBoundary=()=>{boundaryTimer=window.setTimeout(()=>{void refresh();scheduleBoundary();},millisecondsUntilNextFinanceDay());};
@@ -28,7 +34,7 @@ export function useFinanceDailyControl(){
   window.addEventListener("focus",focus);window.addEventListener("britium-finance-control-changed",focus);
   return()=>{seq.current++;clearInterval(id);clearTimeout(boundaryTimer);window.removeEventListener("focus",focus);window.removeEventListener("britium-finance-control-changed",focus);};
  },[refresh]);
- return {status,error,refresh};
+ return {status,error,refresh,navigation};
 }
 const field="w-full rounded-lg border border-slate-500 bg-slate-950 p-2.5 text-sm text-white";
 const button="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-500 px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40";
@@ -168,4 +174,5 @@ export default function FinanceDailyTasks({language="en",onRefresh,businessDate,
  </div>}
  </section>;
 }
+
 
