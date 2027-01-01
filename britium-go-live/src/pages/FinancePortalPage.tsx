@@ -95,13 +95,14 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
  const workDate=readDate("workDate"),sourceFrom=readDate("sourceFrom"),sourceTo=readDate("sourceTo");
  const requestedTab:FinanceTab=initialTab ?? (valid(params.get("tab"))?params.get("tab") as FinanceTab:"overview");
  const daily=useFinanceDailyControl();
- const locked=!daily.status||daily.status.blocked;
+ const gate=daily.status??daily.navigation;
+ const locked=!gate||gate.blocked;
  const active:FinanceTab=locked?"assignment":requestedTab;
  const [warning,setWarning]=useState(false);
  const assignmentDirty=useRef(false),guidedDirty=useRef(false);
  const trackGuidedDirty=useRef((dirty:boolean)=>{guidedDirty.current=dirty;}).current;
  const trackAssignmentDirty=useRef((dirty:boolean)=>{assignmentDirty.current=dirty;}).current;
- useEffect(()=>{if(daily.status?.blocked&&requestedTab!=="assignment")setWarning(true);},[daily.status?.blocked,requestedTab]);
+ useEffect(()=>{if(gate?.blocked&&requestedTab!=="assignment")setWarning(true);},[gate?.blocked,requestedTab]);
  const [showHelp,setShowHelp]=useState(false);
  const [language,setLanguage]=useState<"en"|"my">("en");
  const tr=(v:string)=>language==="my"?(MYANMAR_TRANSLATIONS[v]||v):v;
@@ -132,7 +133,7 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
  const Icon=current.icon;
  const canOpenWorkflow=(next:string)=>{
   if(next!=="assignment"&&locked){
-   if(daily.status?.blocked)setWarning(true);
+   if(gate?.blocked)setWarning(true);
    else setNavigationNotice(language==="my"?"ဘဏ္ဍာရေး ခွင့်ပြုချက် စစ်ဆေးနေပါသည်။ အခြေအနေ ပြန်တင်ပြီး ထပ်မံကြိုးစားပါ။":"Finance authorization is not ready. Refresh status and retry.");
    return false;
   }
@@ -169,10 +170,11 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
   if(setTab(sections[n].id,false))requestAnimationFrame(()=>tabsRef.current[n]?.focus());
  };
  return <main className="min-h-screen bg-[#071827] pb-12 text-slate-100">
-  {daily.status?.enforcement_mode==="TRAINING"&&<div role="status" className="mx-4 my-3 rounded-lg border border-emerald-500/60 bg-emerald-950/40 p-3 text-emerald-200">{language==="my"?"သင်တန်းကာလ — ပုံမှန် ဘဏ္ဍာရေးလုပ်ငန်းများ ဆောင်ရွက်နိုင်ပါသည်။":"Finance training mode — normal authorized functions are available. Super Admin can start mandatory enforcement from Daily Finance Tasks & Reports."}</div>}
+  {gate?.enforcement_mode==="TRAINING"&&<div role="status" className="mx-4 my-3 rounded-lg border border-emerald-500/60 bg-emerald-950/40 p-3 text-emerald-200">{language==="my"?"သင်တန်းကာလ — ပုံမှန် ဘဏ္ဍာရေးလုပ်ငန်းများ ဆောင်ရွက်နိုင်ပါသည်။":"Finance training mode — normal authorized functions are available. Super Admin can start mandatory enforcement from Daily Finance Tasks & Reports."}</div>}
+  {daily.error&&daily.navigation&&!daily.navigation.blocked&&<div role="status" className="mx-4 my-3 rounded-lg border border-amber-500/50 bg-amber-950/40 p-3 text-amber-100">{language==="my"?"နေ့စဉ်တာဝန် စာရင်းကြည့်ခွင့် မရသေးပါ။ ပုံမှန်ခွင့်ပြုထားသော ဘဏ္ဍာရေးလုပ်ငန်းများ ဆက်လက်ဆောင်ရွက်နိုင်ပါသည်။":"Daily checklist access is unavailable. Normal authorized Finance functions remain accessible; no mandatory lock applies to this account."} <span className="text-xs">{daily.error}</span> <button type="button" onClick={()=>void daily.refresh()} className="ml-2 underline">Refresh status</button></div>}
   {!daily.status&&!daily.error&&<div role="status" className="mx-4 my-3 rounded-lg bg-slate-800 p-3 text-slate-200">{language==="my"?"ဘဏ္ဍာရေး အခြေအနေ ရယူနေသည်။":"Checking Finance authorization…"}</div>}
-  {locked&&(daily.status?.blocked||daily.error)&&<div role="alert" className="sticky top-0 z-30 flex flex-wrap items-center gap-3 border-b-2 border-red-500 bg-red-950 px-4 py-3 font-bold text-red-100"><AlertTriangle size={22}/><span>{daily.status?.blocked?(language==="my"?"ဘဏ္ဍာရေးလုပ်ငန်းများ ပိတ်ထားသည်။ နေ့စဉ်တာဝန် အတည်ပြုပြီးမှ ဆောင်ရွက်ပါ။":"FINANCE LOCKED — complete and independently verify daily tasks first.")+(daily.status.oldest_overdue?" • "+daily.status.oldest_overdue+" • "+daily.status.overdue_remaining+" pending":""):(language==="my"?"ဘဏ္ဍာရေး စစ်ဆေးမှု အခြေအနေကို ရယူနေသည်။":"Checking daily Finance authorization. Other tabs are locked.")}</span>{daily.error&&<span className="text-xs">{daily.error}</span>}<button type="button" className="ml-auto rounded border border-red-400 px-3 py-2 text-sm" onClick={()=>void daily.refresh()}>Refresh status</button></div>}
-  {warning&&daily.status?.blocked&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"><div role="alertdialog" aria-modal="true" aria-label="Finance daily tasks required" className="w-full max-w-lg rounded-xl border-2 border-red-500 bg-red-950 p-6 text-red-100 shadow-2xl"><h2 className="flex items-center gap-2 text-xl font-bold"><AlertTriangle size={24}/>{language==="my"?"နေ့စဉ် တာဝန် ပြီးစီးရန်":"Daily Finance tasks required"}</h2><p className="mt-3">{language==="my"?"နေ့စဉ်တာဝန်များ အတည်ပြုပြီးမှ အခြားလုပ်ငန်းများ ဆောင်ရွက်နိုင်ပါမည်။":"You cannot open another Finance function until all mandatory daily tasks have been independently verified."}</p><button autoFocus type="button" className="mt-5 w-full rounded-lg bg-red-600 p-3 font-bold text-white" onClick={()=>{setWarning(false);if(initialTab)navigate("/finance?tab=assignment");else setParams(previous=>{const copy=new URLSearchParams(previous);copy.set("tab","assignment");return copy;},{replace:true});}}>{language==="my"?"နေ့စဉ်တာဝန်သို့":"Open daily tasks"}</button></div></div>}
+  {locked&&(gate?.blocked||daily.error)&&<div role="alert" className="sticky top-0 z-30 flex flex-wrap items-center gap-3 border-b-2 border-red-500 bg-red-950 px-4 py-3 font-bold text-red-100"><AlertTriangle size={22}/><span>{gate?.blocked?(language==="my"?"ဘဏ္ဍာရေးလုပ်ငန်းများ ပိတ်ထားသည်။ နေ့စဉ်တာဝန် အတည်ပြုပြီးမှ ဆောင်ရွက်ပါ။":"FINANCE LOCKED — complete and independently verify daily tasks first.")+(daily.status?.oldest_overdue?" • "+daily.status?.oldest_overdue+" • "+daily.status?.overdue_remaining+" pending":""):(language==="my"?"ဘဏ္ဍာရေး စစ်ဆေးမှု အခြေအနေကို ရယူနေသည်။":"Checking daily Finance authorization. Other tabs are locked.")}</span>{daily.error&&<span className="text-xs">{daily.error}</span>}<button type="button" className="ml-auto rounded border border-red-400 px-3 py-2 text-sm" onClick={()=>void daily.refresh()}>Refresh status</button></div>}
+  {warning&&gate?.blocked&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"><div role="alertdialog" aria-modal="true" aria-label="Finance daily tasks required" className="w-full max-w-lg rounded-xl border-2 border-red-500 bg-red-950 p-6 text-red-100 shadow-2xl"><h2 className="flex items-center gap-2 text-xl font-bold"><AlertTriangle size={24}/>{language==="my"?"နေ့စဉ် တာဝန် ပြီးစီးရန်":"Daily Finance tasks required"}</h2><p className="mt-3">{language==="my"?"နေ့စဉ်တာဝန်များ အတည်ပြုပြီးမှ အခြားလုပ်ငန်းများ ဆောင်ရွက်နိုင်ပါမည်။":"You cannot open another Finance function until all mandatory daily tasks have been independently verified."}</p><button autoFocus type="button" className="mt-5 w-full rounded-lg bg-red-600 p-3 font-bold text-white" onClick={()=>{setWarning(false);if(initialTab)navigate("/finance?tab=assignment");else setParams(previous=>{const copy=new URLSearchParams(previous);copy.set("tab","assignment");return copy;},{replace:true});}}>{language==="my"?"နေ့စဉ်တာဝန်သို့":"Open daily tasks"}</button></div></div>}
   <div className="relative overflow-hidden border-b border-white/10 bg-gradient-to-br from-[#09263f] via-[#0b2336] to-[#071827]">
    <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-28 h-80 w-80 rounded-full bg-sky-500/10 blur-3xl"/>
    <div aria-hidden="true" className="pointer-events-none absolute bottom-[-100px] left-1/3 h-60 w-60 rounded-full bg-amber-400/10 blur-3xl"/>
@@ -317,5 +319,6 @@ export default function FinancePortalPage({initialTab}:{initialTab?:FinanceTab}=
   </div>
  </main>;
 }
+
 
 
