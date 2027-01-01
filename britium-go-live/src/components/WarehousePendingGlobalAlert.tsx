@@ -1,10 +1,11 @@
 // @ts-nocheck
 import React, { useEffect, useState } from "react";
 import { AlertTriangle } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { normalizeRole } from "@/lib/portalRegistry";
+import { warehouseInventorySummaryEvent } from "@/lib/warehouseInventory";
 
 const ALERT_ROLES = new Set([
   "branch-manager","warehouse","warehouse-staff","sorter","dispatch",
@@ -16,23 +17,39 @@ export default function WarehousePendingGlobalAlert(){
   const role=normalizeRole(profile?.role);
   const enabled=ALERT_ROLES.has(role);
   const [summary,setSummary]=useState<any>(null);
+  const [current,setCurrent]=useState(false);
+  const {pathname}=useLocation();
+  const localSource=pathname==="/warehouse-pending"?"pending":(pathname==="/warehouse"||pathname==="/warehouse-operations")?"warehouse":null;
 
   useEffect(()=>{
-    if(!enabled){setSummary(null);return;}
-    let alive=true;
+    if(!enabled){setSummary(null);setCurrent(false);return;}
+    let alive=true,busy=false;
+    setCurrent(false);
+    if(localSource){
+      const onPageInventory=(event:any)=>{
+        if(!alive||event.detail?.source!==localSource)return;
+        if(!event.detail?.stats){setCurrent(false);return;}
+        setSummary(event.detail.stats);setCurrent(true);
+      };
+      window.addEventListener?.(warehouseInventorySummaryEvent,onPageInventory);
+      return ()=>{alive=false;window.removeEventListener?.(warehouseInventorySummaryEvent,onPageInventory);};
+    }
     const load=async()=>{
+      if(busy||(typeof document!=="undefined"&&document.visibilityState!=="visible"))return;
+      busy=true;
       try {
         const {data,error}=await (supabase as any).rpc("be_warehouse_inventory_snapshot_v1",{p_summary_only:true});
-        if(!alive||error||data?.ok!==true||!data?.inventory_stats) return;
-        setSummary(data.inventory_stats);
+        if(!alive)return;
+        if(error||data?.ok!==true||data?.inventory_build!=="EVIDENCE_BASED_WAREHOUSE_INVENTORY_V1"||!data?.inventory_stats){setCurrent(false);return;}
+        setSummary(data.inventory_stats);setCurrent(true);
       } catch {
-        // Keep the last known overdue alert visible during a connection failure.
-      }
+        if(alive)setCurrent(false);
+      } finally {busy=false;}
     };
     void load();
     const timer=window.setInterval(()=>void load(),60000);
     return ()=>{alive=false;window.clearInterval(timer);};
-  },[enabled]);
+  },[enabled,localSource]);
 
   const overdue=Number(summary?.overdue_pending||0);
   const reconcile=Number(summary?.reconciliation_required||0);
@@ -47,6 +64,6 @@ export default function WarehousePendingGlobalAlert(){
       <AlertTriangle className="h-5 w-5 text-red-300"/>
       WAREHOUSE ALERT: {overdue} overdue pending · {reconcile} inventory reconciliation required
     </span>
-    <span className="text-xs font-bold underline">Open Warehouse</span>
+    <span className="text-xs font-bold underline">{current?"Open Warehouse":"Last verified • open Warehouse"}</span>
   </Link>;
 }

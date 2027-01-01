@@ -78,3 +78,11 @@ export function assertLiveInventorySnapshot(data:any):void {
     Number(data.inventory_stats.pending_for_wayplan)!==data.rows.filter(inventoryPending).length)
     throw new Error("Inventory snapshot is incomplete — refresh before using the list");
 }
+
+// Share the already-validated page snapshot with the global alert. An event is
+// scoped to the currently mounted page; no data survives a different login.
+export const warehouseInventorySummaryEvent="be:warehouse-inventory-summary-v1";
+export function publishInventorySummary(source:"warehouse"|"pending",data:any|null):void {
+  if(typeof window==="undefined"||typeof CustomEvent==="undefined")return;
+  window.dispatchEvent(new CustomEvent(warehouseInventorySummaryEvent,{detail:{source,stats:data?.inventory_stats||null,asOf:data?.inventory_as_of||null}}));
+}
