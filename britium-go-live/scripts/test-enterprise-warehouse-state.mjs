@@ -10,10 +10,11 @@ const require=createRequire(import.meta.url);
 const pageFile='src/pages/WarehousePendingParcelsPage.tsx';
 const alertFile='src/components/WarehousePendingGlobalAlert.tsx';
 const base={delivery_way_id:'D-AUDIT-001',inbound_scan_at:new Date(Date.now()-72*3600000).toISOString(),warehouse_scan_status:'WAREHOUSE_RECEIVED',dwell_hours:72,inventory_category:'RETURN_REPLAN',inventory_pending_for_wayplan:true,inventory_age_hours:72,inventory_last_local_scan_at:new Date(Date.now()-72*3600000).toISOString()};
-const statsFor=rows=>({total:rows.length,overdue_pending:rows.filter(r=>r.inventory_pending_for_wayplan&&Number(r.inventory_age_hours)>=48).length,reconciliation_required:rows.filter(r=>r.inventory_category==='RECONCILIATION_REQUIRED').length});
+const statsFor=rows=>({total:rows.length,pending_for_wayplan:rows.filter(r=>r.inventory_pending_for_wayplan&&["INBOUND_READY","INBOUND_RECEIVED","RETURN_REPLAN"].includes(r.inventory_category)).length,overdue_pending:rows.filter(r=>r.inventory_pending_for_wayplan&&Number(r.inventory_age_hours)>=48).length,reconciliation_required:rows.filter(r=>r.inventory_category==='RECONCILIATION_REQUIRED').length});
 const flatten=node=>node==null?'':typeof node==='string'||typeof node==='number'?String(node):Array.isArray(node)?node.map(flatten).join(''):flatten(node.children);
 async function mount(file,rows){
- let result={data:{ok:true,rows,inventory_stats:statsFor(rows)},error:null},interval;
+ const snapRows=rows.map((r,i)=>({...r,inventory_canonical_way_id:r.delivery_way_id||"SYNTHETIC-"+i}));
+ let result={data:{ok:true,rows:snapRows,inventory_stats:statsFor(rows),inventory_build:"EVIDENCE_BASED_WAREHOUSE_INVENTORY_V1",inventory_as_of:new Date().toISOString()},error:null},interval;
  const module={exports:{}};
  const mockRequire=name=>{
   if(name.includes('supabase/client'))return {supabase:{rpc:async()=>{if(result instanceof Error)throw result;return result;},from:()=>({select:()=>({eq:()=>({order:async()=>({data:[],error:null})})})})}};
@@ -100,4 +101,9 @@ test('territory provider defaults classify all three direct territories, Royal a
   assert.equal(got.code,expected,value+' provider auto classification');
   assert.equal(got.needsReview,false,value+' should not need review');
  }
+});
+
+test("Pending page rejects legacy, incomplete and duplicate snapshots; keeps last verified rows as reference",async()=>{
+ const view=await mount(pageFile,[base]);
+ try{await view.refresh({data:{ok:true,rows:[{...base,delivery_way_id:"STALE-OLD-WAY"}],inventory_stats:{total:1,pending_for_wayplan:1}},error:null});assert.match(view.text(),/Last verified list — not current/);assert.doesNotMatch(view.text(),/STALE-OLD-WAY/);assert.match(view.text(),/D-AUDIT-001/);}finally{await view.close();}
 });

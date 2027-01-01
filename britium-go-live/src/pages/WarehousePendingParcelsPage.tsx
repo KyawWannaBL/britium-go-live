@@ -3,7 +3,7 @@ import React, { Fragment, useCallback, useEffect, useMemo, useRef, useState } fr
 import { AlertTriangle, Clock3, PackageSearch, RefreshCw, Search, FileSpreadsheet, FileText } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Link } from "react-router-dom";
-import { inventoryPending, categoryOf } from "@/lib/warehouseInventory";
+import { inventoryPending, categoryOf, assertLiveInventorySnapshot } from "@/lib/warehouseInventory";
 import ProviderTransferPanel from "@/components/parcel/ProviderTransferPanel";
 import ProviderTerritoryReview from "@/components/parcel/ProviderTerritoryReview";
 import {loadTerritoryLookup,territoryProvider,DEFAULT_PROVIDER_CODES} from "@/lib/providerTerritory";
@@ -66,9 +66,9 @@ export default function WarehousePendingParcelsPage(){
     if(!quiet) setLoading(true);
     try{
       const {data,error}=await (supabase as any).rpc("be_warehouse_inventory_snapshot_v1",{p_summary_only:false});
-      if(error || data?.ok !== true || !data?.inventory_stats) throw new Error(error?.message || data?.error || data?.message || "Could not load pending Warehouse parcels.");
-      const snapshotRows=Array.isArray(data?.rows)?data.rows:[];
-      setRows(snapshotRows);
+      if(error || data?.ok!==true)throw new Error(error?.message||data?.error||data?.message||"Could not load pending Warehouse parcels.");
+      assertLiveInventorySnapshot(data);
+      const snapshotRows=data.rows;
       const ids=[...new Set(snapshotRows.filter(inventoryPending).map((x:any)=>txt(x.delivery_way_id||x.waybill_no)).filter(Boolean))];
       if(ids.length){
         const parts:any[]=[];
@@ -79,10 +79,12 @@ export default function WarehousePendingParcelsPage(){
         }
         setProvisionalByWay(Object.assign({},...parts));
       }else setProvisionalByWay({});
-      setSourceCount(Number.isFinite(Number(data?.inventory_stats?.total))?Number(data.inventory_stats.total):null);
-      setUpdatedAt(new Date().toISOString());
+      setRows(snapshotRows);
+      setSourceCount(Number(data.inventory_stats.total));
+      setUpdatedAt(String(data.inventory_as_of));
       setMessage("");
     }catch(e:any){
+      setProviderReviewRow(null);
       setMessage(e?.message || "Could not load pending Warehouse parcels.");
     }finally{
       requestBusy.current=false;
@@ -92,8 +94,11 @@ export default function WarehousePendingParcelsPage(){
 
   useEffect(()=>{
     void load(false);
-    const timer=window.setInterval(()=>void load(true),60000);
-    return ()=>window.clearInterval(timer);
+    const onVisible=()=>{if(typeof document==="undefined"||document.visibilityState==="visible")void load(true);};
+    const timer=window.setInterval(onVisible,60000);
+    window.addEventListener?.("focus",onVisible);
+    if(typeof document!=="undefined")document.addEventListener("visibilitychange",onVisible);
+    return ()=>{window.clearInterval(timer);window.removeEventListener?.("focus",onVisible);if(typeof document!=="undefined")document.removeEventListener("visibilitychange",onVisible);};
   },[load]);
 
   const pending=useMemo(()=>rows.filter(inventoryPending).map((row:any)=>{
@@ -199,7 +204,7 @@ export default function WarehousePendingParcelsPage(){
         </button>
       </header>
 
-      {overdue.length>0 && <div className="sticky top-2 z-20 mb-4 rounded-xl border-2 border-red-500 bg-red-950/95 p-4 shadow-2xl">
+      {!loading&&!message&&!incomplete&&overdue.length>0 && <div className="sticky top-2 z-20 mb-4 rounded-xl border-2 border-red-500 bg-red-950/95 p-4 shadow-2xl">
         <div className="flex items-start gap-3">
           <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0 text-red-300"/>
           <div>
@@ -210,7 +215,11 @@ export default function WarehousePendingParcelsPage(){
       </div>}
 
       {territoryError && <div role="alert" className="mb-4 rounded-lg bg-amber-950 p-3 text-amber-200">Township master unavailable; provider suggestions may use Royal fallback. Refresh before making changes. {territoryError}</div>}
-      {message && <div className="mb-4 rounded-lg border border-red-700 bg-red-950/30 p-3 text-red-200">{message}</div>}
+      <div role="status" className={"mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm "+(message||incomplete?"border-amber-600 bg-amber-950/20 text-amber-200":"border-emerald-700 bg-emerald-950/20 text-emerald-200")}>
+        <div><strong>{message?"Last verified list — not current":incomplete||loading?"Loading current inventory":"Live reconciled inventory"}</strong>{updatedAt&&<span className="ml-2 text-slate-300">Server snapshot: {fmt(updatedAt)} (Myanmar)</span>}</div>
+        {!message&&!incomplete&&!loading&&<span>Refreshes every minute and when you return to this page.</span>}
+      </div>
+      {message && <div role="alert" className="mb-4 rounded-lg border border-red-700 bg-red-950/30 p-3 text-red-200">{message} — Last verified rows are available for reference only. Refresh before operations or exports.</div>}
 
       <section className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {[
@@ -219,10 +228,11 @@ export default function WarehousePendingParcelsPage(){
           ["NEW INBOUND PENDING",inboundPending.length,"text-cyan-300"],
           ["FAILED RETURN / REPLAN",failedPending.length,"text-violet-300"],
           ["OVER 48 HOURS",overdue.length,overdue.length?"text-red-300":"text-emerald-300"],
+          ["OLDEST PENDING (LAST PHYSICAL SCAN)",pending.length?pending.reduce((max,r)=>Math.max(max,r._ageHours),0).toFixed(1)+" h":"—","text-slate-100"],
           ["INVENTORY RECONCILIATION REQUIRED",reconciliationCount,"text-amber-300"],
           ["PROVIDER-REPORTED OUTCOMES",providerReportedCount,"text-sky-300"],
         ].map(([label,value,color]:any)=><div key={label} className="rounded-xl border border-slate-800 bg-[#0B2133] p-4">
-          <div className={"text-2xl font-black "+color}>{loading||message?"—":value}</div>
+          <div className={"text-2xl font-black "+color}>{loading||message||incomplete?"—":value}</div>
           <div className="mt-1 text-xs font-bold uppercase tracking-wide text-slate-400">{label}</div>
         </div>)}
       </section>
@@ -256,7 +266,7 @@ export default function WarehousePendingParcelsPage(){
           {!validDates&&<p role="alert" className="mt-2 text-sm font-semibold text-rose-300">From date cannot be after To date.</p>}
           {incomplete&&<p role="alert" className="mt-2 text-sm font-semibold text-rose-300">Snapshot may be incomplete. Exports disabled; refresh or investigate data source.</p>}
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-700 pt-3">
-            <div className="text-xs text-slate-300"><strong className="text-amber-300">{visible.length}</strong> matching parcels · <strong className="text-rose-300">{visible.filter(r=>r._overdue).length}</strong> overdue · Last refresh: {updatedAt?fmt(updatedAt):"—"}</div>
+            <div className="text-xs text-slate-300"><strong className="text-amber-300">{visible.length}</strong> matching parcels · <strong className="text-rose-300">{visible.filter(r=>r._overdue).length}</strong> overdue · Last verified snapshot: {updatedAt?fmt(updatedAt):"—"}</div>
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" onClick={clearFilters} className="min-h-10 rounded-lg border border-slate-500 px-3 text-xs font-bold text-white hover:bg-slate-700">Clear filters</button>
               <button type="button" onClick={()=>void exportReport("excel")} disabled={!canExport} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white disabled:opacity-40"><FileSpreadsheet className="h-4 w-4"/>Download Excel</button>
@@ -276,7 +286,7 @@ export default function WarehousePendingParcelsPage(){
         <div className="overflow-auto">
           <table className="w-full min-w-[1700px] border-collapse text-sm">
             <thead><tr className="bg-amber-400 text-left text-slate-950">
-              {["Alert","Delivery Way","Pickup","Type","Merchant","Recipient","Township","Provider (auto)","Change provider","Inbound Scan","Pending Age","Failed Reason","Last Return","Wayplan"].map(h=><th key={h} className="p-2">{h}</th>)}
+              {["Alert","Delivery Way","Pickup","Type","Merchant","Recipient","Township","Provider (auto)","Change provider","Inbound Scan","Age since last physical scan","Failed Reason","Last Return","Wayplan"].map(h=><th key={h} className="p-2">{h}</th>)}
             </tr></thead>
             <tbody>
               {displayedRows.map((r:any,i:number)=><Fragment key={txt(r.delivery_way_id)+i}><tr className={"border-b border-slate-800 "+(r._overdue?"bg-red-950/25":"")}>
@@ -292,7 +302,7 @@ export default function WarehousePendingParcelsPage(){
                   {r._providerNeedsReview&&<div className="text-[10px] text-amber-300">Township not matched — verify destination</div>}
                 </td>
                 <td className="p-2">
-                  <select disabled={territoryLoading||!!territoryError} aria-label={"Provider exception for "+txt(r.delivery_way_id||r.waybill_no)}
+                  <select disabled={loading||!!message||incomplete||territoryLoading||!!territoryError} aria-label={"Provider exception for "+txt(r.delivery_way_id||r.waybill_no)}
                     value={providerReviewRow===r?providerChoice:r._providerEffectiveTemporary}
                     onChange={e=>{
                       if(e.target.value===r._providerEffectiveTemporary){setProviderReviewRow(null);return;}
@@ -304,12 +314,12 @@ export default function WarehousePendingParcelsPage(){
                   {providerReviewRow===r&&<button type="button" onClick={()=>setProviderReviewRow(null)} className="mt-1 block text-xs text-cyan-300 underline">Cancel correction</button>}
                 </td>
                 <td className="p-2">{fmt(r.inbound_scan_at)}</td>
-                <td className={"p-2 font-black "+(r._overdue?"text-red-300":"text-cyan-300")}><Clock3 className="mr-1 inline h-4 w-4"/>{Number(r._ageHours||0).toFixed(1)} h</td>
+                <td className={"p-2 font-black "+(r._overdue?"text-red-300":"text-cyan-300")}><Clock3 className="mr-1 inline h-4 w-4"/>{Number(r._ageHours||0).toFixed(1)} h<div className="mt-1 text-xs font-normal text-slate-400">{r._pendingType==="FAILED RETURN / REPLAN"?"Return":"Inbound"} · {fmt(r.inventory_last_local_scan_at)}</div></td>
                 <td className="max-w-[260px] p-2">{txt(r.pending_return_reason_name || r.last_exception_reason) || "-"}</td>
                 <td className="p-2">{fmt(r.last_return_scan_at)}</td>
                 <td className="p-2">{txt(r.active_wayplan_id) || <span className="font-black text-red-300">NOT IN WAYPLAN</span>}</td>
               </tr>
-              {providerReviewRow===r&&<tr className="border-b border-cyan-500/50 bg-white text-slate-900">
+              {!message&&!incomplete&&!loading&&providerReviewRow===r&&<tr className="border-b border-cyan-500/50 bg-white text-slate-900">
                 <td colSpan={14} className="p-4">
                   <div className="mb-2 flex items-center justify-between">
                     <strong>Exceptional provider correction · {txt(r.delivery_way_id||r.waybill_no)}</strong>
