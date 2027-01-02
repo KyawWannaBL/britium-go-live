@@ -281,6 +281,12 @@ function requestedParcelCount(pickup: Pickup): number {
 function authorizedParcelCount(pickup: Pickup, observed = 0): number {
   return Math.max(requestedParcelCount(pickup),positiveInt(pickup.verified_parcels),positiveInt(pickup.registered_parcels),positiveInt(observed));
 }
+function pickupWorkspaceSummary(pickup: Pickup | null, rows: ParcelRow[], ready: boolean) {
+  const count=(value: unknown)=>Math.max(0,Math.trunc(Number(value)||0));
+  const registered=ready?rows.filter(row=>row.saved).length:count(pickup?.registered_parcels);
+  const total=ready?rows.length:Math.max(count(pickup?.expected_parcels),count(pickup?.verified_parcels),registered);
+  return {registered,total,remaining:Math.max(0,total-registered)};
+}
 function yangonDateKey(value: Date = new Date()): string {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: "Asia/Yangon", year: "numeric", month: "2-digit", day: "2-digit",
@@ -1819,6 +1825,7 @@ export default function DataEntryFinancialV2Page() {
   const [bulkImportOrder,setBulkImportOrder]=useState<string[]>([]);
   const [loading,setLoading]=useState(true);
   const [loadingRows,setLoadingRows]=useState(false);
+  const [workspaceLoadFailure,setWorkspaceLoadFailure]=useState<{pickupId:string;message:string}|null>(null);
   const [message,setMessage]=useState("");
   const [fullRegistration,setFullRegistration]=useState(false);
   const [excelUploadOpen,setExcelUploadOpen]=useState(false);
@@ -2051,7 +2058,7 @@ export default function DataEntryFinancialV2Page() {
     const heldIds=new Set(uniqueDailyHeld.map(item=>text(item.delivery_way_id)));
     const heldSlots=new Set(uniqueDailyHeld.filter(item=>item.pickup_id&&Number(item.parcel_sequence)>0).map(item=>item.pickup_id+":"+item.parcel_sequence));
     const canonicalSlots=new Map<string,string>(dailyRegistered.map(item=>[item.pickup_id+":"+item.parcel_sequence,text(item.delivery_way_id)]));
-    const selected=(rowsPickupId===selectedPickupId?rows.map((row,index)=>({row,index})):[])
+    const selected=(rowsPickupId===selectedPickupId&&workspaceLoadFailure?.pickupId!==selectedPickupId?rows.map((row,index)=>({row,index})):[])
       .filter(({row})=>!heldIds.has(text(row.delivery_way_id))&&
         (row.saved||row.registrationExists||(!heldSlots.has(row.pickup_id+":"+row.parcel_sequence)&&(!canonicalSlots.has(row.pickup_id+":"+row.parcel_sequence)||canonicalSlots.get(row.pickup_id+":"+row.parcel_sequence)===text(row.delivery_way_id)))));
     const selectedKeys=new Set(selected.map(({row})=>row.pickup_id+":"+row.parcel_sequence));
@@ -2100,10 +2107,19 @@ export default function DataEntryFinancialV2Page() {
         const diff=rank(a.row)-rank(b.row);
         return diff||(a.row.warehouseSourceSerial??a.row.parcel_sequence)-(b.row.warehouseSourceSerial??b.row.parcel_sequence);
       });
-  },[rows,rowsPickupId,selectedPickupId,dailyRegistered,uniqueDailyHeld,gridSearch,gridFilter,selectedPickup?.merchant_id,selectedPickup?.merchant_name]);
+  },[rows,rowsPickupId,selectedPickupId,workspaceLoadFailure,dailyRegistered,uniqueDailyHeld,gridSearch,gridFilter,selectedPickup?.merchant_id,selectedPickup?.merchant_name]);
   const canonicalRegisteredCount=new Set(dailyRegistered.map(item=>text(item.delivery_way_id)).filter(Boolean)).size;
   const registeredRowCount=canonicalRegisteredCount+uniqueDailyHeld.length;
-  const activeWorkspace=rowsPickupId===selectedPickupId;
+  const pickupWorkspaceError=workspaceLoadFailure?.pickupId===selectedPickupId?workspaceLoadFailure.message:"";
+  const activeWorkspace=!!selectedPickupId&&rowsPickupId===selectedPickupId&&!pickupWorkspaceError;
+  const pickupProgress=pickupWorkspaceSummary(selectedPickup,rows,activeWorkspace&&!loadingRows);
+  const pickupProgressLabel=selectedPickup?`${pickupProgress.registered}/${pickupProgress.total}`: "—";
+  const pickupProgressStatus=loadingRows?" · Loading":pickupWorkspaceError?" · Retry required":selectedPickup&&!activeWorkspace?" · Awaiting workspace":"";
+  function retryPickupWorkspace(){
+    if(!selectedPickup||loadingRows||bulkSaving||bulkCalculating||waybillBusy||groupingBusy||gridOpening)return;
+    setLoadingRows(true);
+    setEvidenceReloadToken(token=>token+1);
+  }
   const gridSwitchBusy=gridOpening||loadingRows||bulkSaving||bulkCalculating||waybillBusy||groupingBusy||locationReviewBusy||addingRegistration
     ||rows.some(row=>row.checking||row.calculating||row.photoReviewBusy||row.historyLookupStatus==="CHECKING");
 
@@ -2422,6 +2438,10 @@ export default function DataEntryFinancialV2Page() {
       can_override_profile_tier:Boolean(tierResponse.data?.can_override_profile_tier),
       tier_rules:tierResponse.data?.tier_rules||{},
     };
+    // Missing authoritative data must not be treated as an empty or unregistered slot.
+    const failedEvidence=proofResponses.find(({source,response})=>
+      (source==="be_data_entry_parcel_details"||source==="be_pickup_parcel_verifications")&&response.error);
+    if(failedEvidence)throw new Error("Required pickup evidence unavailable ("+failedEvidence.source+"). "+failedEvidence.response.error.message);
     const proofs:any[]=[];
     let lastProofError="";
     for(const {source,response} of proofResponses){
@@ -2606,9 +2626,14 @@ export default function DataEntryFinancialV2Page() {
         });
       });
       setRowsPickupId(pickup.pickup_id);
+      setWorkspaceLoadFailure(null);
       if(index>=0)setPageIndex(index);
       onLoaded?.();
-    }catch(error:any){if(revision===workspaceLoadRevision.current)setMessage(error?.message||"Unable to load pickup proof rows.");}
+    }catch(error:any){
+      if(revision===workspaceLoadRevision.current){
+        setWorkspaceLoadFailure({pickupId:pickup.pickup_id,message:error?.message||"Unable to load pickup evidence."});
+      }
+    }
     finally{if(revision===workspaceLoadRevision.current)setLoadingRows(false);}
   }
 
@@ -2656,7 +2681,7 @@ export default function DataEntryFinancialV2Page() {
   }
 
   async function skipPendingClarificationAll(){
-    if(!pendingClarificationRows.length||bulkSaving||bulkCalculating||locationReviewBusy||waybillBusy||groupingBusy) return;
+    if(!activeWorkspace||loadingRows||gridOpening||!pendingClarificationRows.length||bulkSaving||bulkCalculating||locationReviewBusy||waybillBusy||groupingBusy) return;
     setBulkSaving(true);
     setBulkMessage("");
     try{
@@ -2688,7 +2713,7 @@ export default function DataEntryFinancialV2Page() {
   }
 
   async function skipPhotoReviewAll(){
-    if(!pendingPhotoWaiverRows.length||bulkSaving||bulkCalculating||waybillBusy) return;
+    if(!activeWorkspace||loadingRows||gridOpening||!pendingPhotoWaiverRows.length||bulkSaving||bulkCalculating||waybillBusy) return;
     const enteredReason=window.prompt(`Reason for skipping photo verification for ${pendingPhotoWaiverRows.length} parcel(s). No photo upload is required later.`);
     if(enteredReason===null) return;
     const reason=enteredReason.trim();
@@ -4394,7 +4419,7 @@ export default function DataEntryFinancialV2Page() {
       if(unsaved.length)retainedRowsByPickup.current.set(rowsPickupId,unsaved);
       else retainedRowsByPickup.current.delete(rowsPickupId);
     }
-    if(bulkUploadSelected){workspaceLoadRevision.current++;setRows([]);setRowsPickupId("");setGroupingPickupState(null);return;}
+    if(bulkUploadSelected){workspaceLoadRevision.current++;setRows([]);setRowsPickupId("");setGroupingPickupState(null);setLoadingRows(false);setWorkspaceLoadFailure(null);return;}
     const draft=bulkImportDrafts[selectedPickupId];
     if(draft&&rowsPickupId!==selectedPickupId){
       setTierAccess(draft.tierAccess);
@@ -4411,7 +4436,7 @@ export default function DataEntryFinancialV2Page() {
         retainedRowsByPickup.current.delete(selectedPickupId);
       });
     }
-    else {workspaceLoadRevision.current++;setRows([]);setRowsPickupId("");setGroupingPickupState(null);}
+    else {workspaceLoadRevision.current++;setRows([]);setRowsPickupId("");setGroupingPickupState(null);setLoadingRows(false);setWorkspaceLoadFailure(null);}
     return ()=>{workspaceLoadRevision.current++;};
   },[selectedPickupId,evidenceReloadToken]);
   useEffect(()=>{
@@ -4478,6 +4503,12 @@ export default function DataEntryFinancialV2Page() {
     <div data-data-entry-split-workspace-v82="true" data-data-entry-reference-layout="true" className="min-w-0">
       <div className={`grid min-w-0 gap-2 ${mapFocusMode ? "grid-cols-1" : fullRegistration?"lg:grid-cols-[minmax(450px,42%)_minmax(0,58%)]":"lg:h-[calc(100vh-220px)] lg:min-h-[610px] lg:grid-cols-[minmax(430px,43%)_minmax(0,57%)]"}`}>
         {loadingRows || gridOpening ? <div role="status" className="rounded-2xl border border-[#1a3a5c] bg-[#0b2236] p-10 text-center"><Loader2 className="mr-3 inline animate-spin text-[#f6b84b]"/>Loading pickup proof rows…</div> :
+        pickupWorkspaceError ? <section role="alert" className="rounded-xl border border-amber-400/50 bg-[#0b2236] p-5 text-sm text-amber-100">
+          <h3 className="text-base font-black">Pickup workspace could not be loaded</h3>
+          <p className="mt-2">{selectedPickupId} · {pickupProgressLabel} registered (last known pickup count). Existing registrations and drafts are protected.</p>
+          <p className="mt-2 break-words text-xs text-slate-300">{pickupWorkspaceError.slice(0,350)}</p>
+          <button type="button" onClick={retryPickupWorkspace} disabled={gridSwitchBusy} className="mt-4 rounded-lg bg-[#21c7e8] px-4 py-2 font-black text-[#04111d] disabled:opacity-50"><RefreshCw size={14} className="mr-2 inline"/>Retry pickup workspace</button>
+        </section> :
         activeWorkspace && rows.length ? <aside className={mapFocusMode ? "min-w-0" : "min-w-0 lg:min-h-0 lg:overflow-y-auto lg:pr-1"}>
           <div className="mb-3 rounded-2xl border border-[#f6b84b]/35 bg-[#0b2236] p-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -4563,14 +4594,14 @@ export default function DataEntryFinancialV2Page() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="text-[10px] font-black uppercase tracking-[0.18em] text-[#f6b84b]">{fullRegistration?"REGISTERED DATA / စာရင်းသွင်းပြီး":"Registration Grid"}</div>
-                <div className="mt-1 text-[11px] text-[#8db4ce]">Day {dailyGridDate} · All merchants registered: {registeredRowCount} {uniqueDailyHeld.length>0?<>· {canonicalRegisteredCount} finalized · {uniqueDailyHeld.length} warehouse-held (dispatch/settlement blocked) </>:null}· Selected pickup: {rows.filter(row=>row.saved).length}/{rows.length}</div>
+                <div className="mt-1 text-[11px] text-[#8db4ce]">Day {dailyGridDate} · All merchants registered: {registeredRowCount} {uniqueDailyHeld.length>0?<>· {canonicalRegisteredCount} finalized · {uniqueDailyHeld.length} warehouse-held (dispatch/settlement blocked) </>:null}· Selected pickup: {pickupProgressLabel}{pickupProgressStatus}</div>
               </div>
               <div className="text-[9px] italic text-[#7aa7c6]">Open a finalized Way ID to edit it, or a held Way ID with a matching pickup to submit verified recovery evidence.</div>
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-white"><label htmlFor="all-merchant-grid-date">Registration day (Myanmar)</label><input id="all-merchant-grid-date" type="date" className="rounded border border-[#31506a] bg-white px-2 py-1 text-black" value={dailyGridDate} onChange={e=>setDailyGridDate(e.target.value)}/><button type="button" onClick={()=>{void refreshDailyGrid();setEvidenceReloadToken(token=>token+1);}} className="rounded border border-cyan-400/40 px-3 py-1 text-cyan-100">Refresh all merchants</button>{dailyGridBusy?<span>Loading…</span>:null}{dailyGridError?<span className="text-rose-300">{dailyGridError}</span>:null}</div>
             {!fullRegistration?<div className="mt-3 flex flex-wrap items-center gap-2">
               <input className={`${inputClass} min-w-[220px] flex-1`} value={gridSearch} onChange={(event)=>setGridSearch(event.target.value)} placeholder="Search Way ID, recipient, phone, township, address…"/>
-              {(["ALL","REGISTERED","PENDING"] as const).map((filter)=><button key={filter} type="button" onClick={()=>setGridFilter(filter)} className={`rounded-lg border px-3 py-2 text-[10px] font-black ${gridFilter===filter?"border-[#f6b84b] bg-[#f6b84b]/15 text-[#ffd36f]":"border-[#31506a] bg-[#071b2b] text-[#9cc2d9]"}`}>{filter}{filter==="REGISTERED"?` (${registeredRowCount})`:filter==="PENDING"?` (${(activeWorkspace?rows.filter(row=>!row.saved&&!row.warehouseHeld).length:0)})`:""}</button>)}
+              {(["ALL","REGISTERED","PENDING"] as const).map((filter)=><button key={filter} type="button" onClick={()=>setGridFilter(filter)} className={`rounded-lg border px-3 py-2 text-[10px] font-black ${gridFilter===filter?"border-[#f6b84b] bg-[#f6b84b]/15 text-[#ffd36f]":"border-[#31506a] bg-[#071b2b] text-[#9cc2d9]"}`}>{filter}{filter==="REGISTERED"?` (${registeredRowCount})`:filter==="PENDING"?(activeWorkspace&&!loadingRows?` (${rows.filter(row=>!row.saved&&!row.warehouseHeld).length})`:" (loading unavailable)"):""}</button>)}
             </div>:null}
           </div>
 
@@ -4655,7 +4686,7 @@ export default function DataEntryFinancialV2Page() {
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             <button type="button" onClick={openExcelUpload} className="inline-flex items-center gap-2 rounded-lg bg-[#fbbf24] px-4 py-2.5 text-[11px] font-black text-[#06101e]"><Upload size={14}/>Upload Excel</button>
             <button type="button" data-bulk-template-shortcut="true" onClick={downloadBulkExcelTemplate} className="inline-flex items-center gap-2 rounded-lg border border-cyan-300/60 bg-cyan-400 px-3 py-2.5 text-[11px] font-black text-[#04111d] hover:bg-cyan-300"><Download size={14}/>Download Bulk Excel Template</button>
-            <span className="hidden max-w-52 truncate rounded-lg bg-[#06101e] px-2 py-2 text-[10px] font-bold text-amber-300 lg:block">{selectedPickupId||"No pickup selected"} · {rows.filter(r=>r.saved).length}/{rows.length}</span>
+            <span className="hidden max-w-52 truncate rounded-lg bg-[#06101e] px-2 py-2 text-[10px] font-bold text-amber-300 lg:block">{selectedPickupId||"No pickup selected"} · {pickupProgressLabel}{pickupProgressStatus}</span>
             <button type="button" className="rounded-lg border border-slate-600 bg-[#112240] px-2.5 py-2 text-[11px] font-bold text-amber-300" onClick={()=>setToolDrawer("CONTRACT")}>Contract &amp; Qty</button>
             <button type="button" className="rounded-lg border border-slate-600 bg-[#112240] px-2.5 py-2 text-[11px] font-bold text-sky-300" onClick={()=>setToolDrawer("BATCH")}>Batch &amp; Excel</button>
             <button type="button" data-registration-export-shortcut="true" className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-400 px-3 py-2 text-[11px] font-black text-[#04111d] hover:bg-cyan-300" onClick={()=>setToolDrawer("EXPORT")}><Download size={14}/>Download Registration Excel</button>
@@ -4678,7 +4709,7 @@ export default function DataEntryFinancialV2Page() {
                 <button
                   type="button"
                   onClick={()=>void skipPhotoReviewAll()}
-                  disabled={!pendingPhotoWaiverRows.length||bulkCalculating||bulkSaving||waybillBusy}
+                  disabled={!activeWorkspace||loadingRows||gridOpening||!pendingPhotoWaiverRows.length||bulkCalculating||bulkSaving||waybillBusy}
                   className="rounded-lg border border-orange-200/70 bg-orange-400 px-3 py-2 text-[10px] font-black text-[#2b1600] disabled:opacity-50"
                 >
                   SKIP PHOTO REVIEW WITH REASON FOR ALL ({pendingPhotoWaiverRows.length})
@@ -4692,7 +4723,7 @@ export default function DataEntryFinancialV2Page() {
         {dataEntryTab==="PHOTOS" && <div role="tabpanel" aria-label="Parcel Photos"><ParcelPhotoGallery /></div>}
         {dataEntryTab==="RECONCILIATION"?<section role="tabpanel" aria-label="Pickup Reconciliation" className="mx-auto max-w-6xl space-y-4 rounded-xl border border-[#1a3a5c] bg-[#0a192f] p-4">
           <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-black">Pickup Reconciliation &amp; Cash Settlement</h2><p className="text-xs text-slate-400">Operational readiness based on current loaded pickup. Financial confirmation remains backend-authoritative.</p></div><button className="rounded-lg bg-[#fbbf24] px-3 py-2 text-xs font-black text-[#06101e]" onClick={()=>setDataEntryTab("ENTRY")}>Back to Parcel Registration</button></div>
-          <div className="grid gap-3 sm:grid-cols-3"><div className={serverClass}>Registered parcels <b className="block text-2xl text-emerald-300">{rows.filter(r=>r.saved).length}/{rows.length}</b></div><div className={serverClass}>Unresolved / pending <b className="block text-2xl text-amber-300">{rows.filter(r=>!r.saved).length}</b></div><div className={serverClass}>Location review <b className="block text-2xl text-sky-300">{consolidatedLocationReviewRows.length}</b></div></div>
+          <div className="grid gap-3 sm:grid-cols-3"><div className={serverClass}>Registered parcels <b className="block text-2xl text-emerald-300">{pickupProgressLabel}{pickupProgressStatus}</b></div><div className={serverClass}>Unresolved / pending <b className="block text-2xl text-amber-300">{activeWorkspace&&!loadingRows?rows.filter(r=>!r.saved).length:"—"}</b></div><div className={serverClass}>Location review <b className="block text-2xl text-sky-300">{consolidatedLocationReviewRows.length}</b></div></div>
           <div className="flex flex-wrap gap-2"><button className="rounded-lg border border-sky-500 px-4 py-2 text-xs" onClick={()=>setToolDrawer("BATCH")}>Open location &amp; reconciliation tools</button><button className="rounded-lg border border-slate-600 px-4 py-2 text-xs" onClick={()=>void loadStaffProgress(progressDate)}>Refresh staff audit</button></div>
         </section>:null}
         {dataEntryTab==="DATA_TOOLS"?<section role="tabpanel" aria-label="Data tools and audit" className="mx-auto max-w-6xl space-y-4 rounded-xl border border-[#1a3a5c] bg-[#0a192f] p-4">
@@ -4788,16 +4819,16 @@ export default function DataEntryFinancialV2Page() {
                 })}
               </select>
             </div>
-            <button type="button" onClick={()=>void loadStartup()} className="inline-flex items-center gap-2 rounded-lg border border-[#3aa7de]/40 bg-[#12314a] px-4 py-2.5 text-[11px] font-black text-[#8fd3ff]"><RefreshCw size={14}/>ပြန်ဖတ်ရန်</button>
-            <button type="button" data-address-action onClick={()=>void calculateAll()} disabled={!rows.length || bulkCalculating || bulkSaving || waybillBusy} className="inline-flex items-center gap-2 rounded-lg border border-[#34d399]/40 bg-[#0d3b32] px-4 py-2.5 text-[11px] font-black text-[#68e8bd] disabled:opacity-50">{bulkCalculating?<Loader2 size={14} className="animate-spin"/>:<Calculator size={14}/>}CALCULATE ALL</button>
-            <button type="button" onClick={downloadUnresolvedRows} disabled={!rows.length||bulkCalculating||bulkSaving} className="rounded-lg border border-amber-300/40 px-3 py-2 text-[11px] font-black text-amber-100 disabled:opacity-50">DOWNLOAD UNRESOLVED ROWS</button>
-            <button type="button" onClick={()=>void skipPendingClarificationAll()} disabled={!pendingClarificationRows.length||bulkCalculating||bulkSaving||locationReviewBusy||waybillBusy} className="rounded-lg border border-amber-300/50 bg-amber-400/10 px-3 py-2 text-[11px] font-black text-amber-100 disabled:opacity-40">SKIP PENDING CLARIFICATION FOR ALL ({pendingClarificationRows.length})</button>
-            <button type="button" onClick={()=>void skipPhotoReviewAll()} disabled={!pendingPhotoWaiverRows.length||bulkCalculating||bulkSaving||waybillBusy} className="rounded-lg border border-orange-300/50 bg-orange-400/10 px-3 py-2 text-[11px] font-black text-orange-100 disabled:opacity-40">SKIP PHOTO REVIEW WITH REASON FOR ALL ({pendingPhotoWaiverRows.length})</button>
-            <button type="button" data-address-action onClick={()=>void saveAll()} disabled={!rows.length || bulkSaving || bulkCalculating || waybillBusy} className="inline-flex items-center gap-2 rounded-lg border border-emerald-300/50 bg-emerald-600 px-4 py-2.5 text-[11px] font-black text-white disabled:opacity-50">{bulkSaving?<Loader2 size={14} className="animate-spin"/>:<Save size={14}/>}SAVE ALL</button>
+            <button type="button" onClick={()=>pickupWorkspaceError?retryPickupWorkspace():void loadStartup()} disabled={gridSwitchBusy} className="inline-flex items-center gap-2 rounded-lg border border-[#3aa7de]/40 bg-[#12314a] px-4 py-2.5 text-[11px] font-black text-[#8fd3ff] disabled:opacity-50"><RefreshCw size={14}/>ပြန်ဖတ်ရန်</button>
+            <button type="button" data-address-action onClick={()=>void calculateAll()} disabled={!activeWorkspace||loadingRows||gridOpening||!rows.length || bulkCalculating || bulkSaving || waybillBusy} className="inline-flex items-center gap-2 rounded-lg border border-[#34d399]/40 bg-[#0d3b32] px-4 py-2.5 text-[11px] font-black text-[#68e8bd] disabled:opacity-50">{bulkCalculating?<Loader2 size={14} className="animate-spin"/>:<Calculator size={14}/>}CALCULATE ALL</button>
+            <button type="button" onClick={downloadUnresolvedRows} disabled={!activeWorkspace||loadingRows||gridOpening||!rows.length||bulkCalculating||bulkSaving} className="rounded-lg border border-amber-300/40 px-3 py-2 text-[11px] font-black text-amber-100 disabled:opacity-50">DOWNLOAD UNRESOLVED ROWS</button>
+            <button type="button" onClick={()=>void skipPendingClarificationAll()} disabled={!activeWorkspace||loadingRows||gridOpening||!pendingClarificationRows.length||bulkCalculating||bulkSaving||locationReviewBusy||waybillBusy} className="rounded-lg border border-amber-300/50 bg-amber-400/10 px-3 py-2 text-[11px] font-black text-amber-100 disabled:opacity-40">SKIP PENDING CLARIFICATION FOR ALL ({pendingClarificationRows.length})</button>
+            <button type="button" onClick={()=>void skipPhotoReviewAll()} disabled={!activeWorkspace||loadingRows||gridOpening||!pendingPhotoWaiverRows.length||bulkCalculating||bulkSaving||waybillBusy} className="rounded-lg border border-orange-300/50 bg-orange-400/10 px-3 py-2 text-[11px] font-black text-orange-100 disabled:opacity-40">SKIP PHOTO REVIEW WITH REASON FOR ALL ({pendingPhotoWaiverRows.length})</button>
+            <button type="button" data-address-action onClick={()=>void saveAll()} disabled={!activeWorkspace||loadingRows||gridOpening||!rows.length || bulkSaving || bulkCalculating || waybillBusy} className="inline-flex items-center gap-2 rounded-lg border border-emerald-300/50 bg-emerald-600 px-4 py-2.5 text-[11px] font-black text-white disabled:opacity-50">{bulkSaving?<Loader2 size={14} className="animate-spin"/>:<Save size={14}/>}SAVE ALL</button>
             <button
               type="button" data-address-action
               onClick={()=>void createAndGenerateWaybill()}
-              disabled={!rows.length || waybillBusy || bulkSaving || bulkCalculating}
+              disabled={!activeWorkspace||loadingRows||gridOpening||!rows.length || waybillBusy || bulkSaving || bulkCalculating}
               className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-[11px] font-black text-white disabled:opacity-50"
             >
               {waybillBusy
@@ -4807,14 +4838,14 @@ export default function DataEntryFinancialV2Page() {
               GENERATE COMPLETED WAYBILLS
             </button>
             <button type="button" data-address-action onClick={()=>{const row=rows[pageStart];if(row) void createAndGenerateWaybill(row.parcel_sequence);}} disabled={!activeWorkspace||!rows[pageStart]||loadingRows||gridOpening||waybillBusy||bulkSaving||bulkCalculating} className="rounded-lg border border-emerald-300/50 bg-emerald-700 px-4 py-2.5 text-[11px] font-black text-white disabled:opacity-50">GENERATE CURRENT PARCEL WAYBILL</button>
-            <button type="button" onClick={()=>setFullRegistration(true)} disabled={!rows.length} className="inline-flex items-center gap-2 rounded-lg bg-[#f6b84b] px-4 py-2.5 text-[11px] font-black text-[#061524] disabled:opacity-50"><Maximize2 size={14}/>စာရင်းသွင်းမျက်နှာပြင် အပြည့်</button>
+            <button type="button" onClick={()=>setFullRegistration(true)} disabled={!activeWorkspace||loadingRows||!rows.length} className="inline-flex items-center gap-2 rounded-lg bg-[#f6b84b] px-4 py-2.5 text-[11px] font-black text-[#061524] disabled:opacity-50"><Maximize2 size={14}/>စာရင်းသွင်းမျက်နှာပြင် အပြည့်</button>
 
           </div>
         </section>
         {groupingActive&&groupingPickupState?.pickup_date?
           <WayIdStagingPanel key={groupingPickupState.pickup_date} ref={groupingPanelRef}
             pickupDate={groupingPickupState.pickup_date}
-            disabled={groupingDirty||bulkSaving||bulkCalculating||waybillBusy||gridOpening||loadingRows||rows.some(row=>row.checking)}
+            disabled={!activeWorkspace||groupingDirty||bulkSaving||bulkCalculating||waybillBusy||gridOpening||loadingRows||rows.some(row=>row.checking)}
             onBusyChange={setGroupingBusy} onFinalized={groupingRefresh}/>:null}
         {groupingDirty?<p role="status" className="text-amber-200">Save your staged corrections before finalizing the group.</p>:null}
         {!fullRegistration?workspace:null}
