@@ -83,13 +83,14 @@ function ProtectedExactManifestRecovery({onRefresh}:any) {
     lock.current=true;setRunning(true);setMessage("");setProgress("");
     try{
       const snapshot=await refresh();
-      if(!dry&&(snapshot.source_blocked!==0||snapshot.validated!==218))throw new Error("All 218 Ways must pass rollback preflight first.");
-      if(!dry&&!window.confirm("Register and formally receive all 218 exact manifest Ways? Only these Ways can be created; the existing parcel history and financial approvals remain protected."))return;
-      const candidates=snapshot.rows.filter((r:any)=>!r.block_reason&&(dry?(r.validation_status!=="VERIFIED_ROLLBACK"&&r.validation_status!=="REGISTERED_AND_RECEIVED"&&r.validation_status!=="ALREADY_RECEIVED"):(r.validation_status==="VERIFIED_ROLLBACK")));
-      const queue=all?candidates:candidates.slice(0,1);
+      if(!dry&&(snapshot.approved_count!==177||snapshot.approved_ready<1))throw new Error("No ready Ways in the approved exact 177-Way set. Refresh or revalidate.");
+      if(!dry&&!window.confirm("Register and formally receive "+(all?snapshot.approved_ready:Math.min(5,snapshot.approved_ready))+" Ways from the approved exact 177-Way set? The other 41 remain held; existing records and financial approvals are protected."))return;
+      const candidates=snapshot.rows.filter((r:any)=>!r.block_reason&&(dry?(r.validation_status!=="VERIFIED_ROLLBACK"&&r.validation_status!=="REGISTERED_AND_RECEIVED"&&r.validation_status!=="ALREADY_RECEIVED"):(r.approved_for_commit===true&&r.ready_to_commit===true)));
+      const queue=all?candidates:candidates.slice(0,dry?1:5);
       let completed=0,blocked=0;
-      for(let index=0;index<queue.length;index+=1){
-        const ids=queue.slice(index,index+1).map((r:any)=>r.way_id);
+      const chunkSize=dry?1:5;
+      for(let index=0;index<queue.length;index+=chunkSize){
+        const ids=queue.slice(index,index+chunkSize).map((r:any)=>r.way_id);
         const {data,error}=await (supabase as any).rpc("be_exact_manifest_register_receive_v1",{p_way_ids:ids,p_dry_run:dry});
         if(error)throw error;
         if(!Array.isArray(data?.rows)||data.rows.length!==ids.length)throw new Error("Incomplete recovery result. Check status before retrying.");
@@ -105,12 +106,13 @@ function ProtectedExactManifestRecovery({onRefresh}:any) {
   const exceptions=(status?.rows||[]).filter((r:any)=>r.block_reason||r.validation_status==="BLOCKED");
   return <section className="my-4 rounded-xl border border-cyan-700 bg-[#071827] p-4" aria-label="Protected exact-ID recovery">
     <h3 className="font-bold text-cyan-200">Protected exact-ID registration &amp; receiving</h3>
-    <p className="my-2 text-sm text-slate-300">Super Admin only. Each rollback check runs the canonical registration and receiving functions in a transaction that is intentionally rolled back. Final receiving is enabled only after all 218 Ways are verified.</p>
-    {status&&<div className="grid grid-cols-2 gap-2 md:grid-cols-4">{[["Source Ways",status.source_ways],["Source holds",status.source_blocked],["Rollback verified",status.validated],["Registered and received",status.received]].map(([label,value])=><div key={String(label)} className="rounded border border-slate-700 p-2"><div className="text-xl font-bold text-cyan-200">{value}</div><div className="text-xs text-slate-300">{label}</div></div>)}</div>}
+    <p className="my-2 text-sm text-slate-300">Super Admin only. Each rollback check runs the canonical registration and receiving functions in a transaction that is intentionally rolled back. Final registration and formal receipt are limited to the Managing Director’s approved 177 verified exact Ways. The remaining 41 stay in reconciliation hold.</p>
+    {status&&<div className="grid grid-cols-2 gap-2 md:grid-cols-4">{[["Source Ways",status.source_ways],["Approved ready",status.approved_ready],["Reconciliation holds",status.reconciliation_holds],["Approved registered and received",status.approved_received]].map(([label,value])=><div key={String(label)} className="rounded border border-slate-700 p-2"><div className="text-xl font-bold text-cyan-200">{value}</div><div className="text-xs text-slate-300">{label}</div></div>)}</div>}
     <div className="my-3 flex flex-wrap gap-2">
       <button type="button" disabled={running||!status} onClick={()=>void run(true,false)} className="rounded border border-cyan-600 px-3 py-2 text-sm text-cyan-200 disabled:opacity-40">Validate next Way (rollback)</button>
       <button type="button" disabled={running||!status} onClick={()=>void run(true,true)} className="rounded border border-cyan-600 px-3 py-2 text-sm text-cyan-200 disabled:opacity-40">Validate all eligible (rollback)</button>
-      <button type="button" disabled={running||status?.source_blocked!==0||status?.validated!==218} onClick={()=>void run(false,true)} className="rounded bg-emerald-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-40">Register &amp; receive all 218</button>
+      <button type="button" disabled={running||status?.approved_count!==177||!status?.approved_ready} onClick={()=>void run(false,false)} className="rounded border border-emerald-600 px-3 py-2 text-sm text-emerald-200 disabled:opacity-40">Register &amp; receive next 5 approved</button>
+      <button type="button" disabled={running||status?.approved_count!==177||!status?.approved_ready} onClick={()=>void run(false,true)} className="rounded bg-emerald-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-40">Register &amp; receive approved remaining</button>
       <button type="button" disabled={running} onClick={()=>void refresh().catch((e:any)=>setMessage(e?.message||"Refresh failed."))} className="rounded border border-slate-600 px-3 py-2 text-sm">Refresh protected status</button>
     </div>
     {(progress||message)&&<p role="status" className="text-sm text-amber-200">{progress} {message}</p>}
