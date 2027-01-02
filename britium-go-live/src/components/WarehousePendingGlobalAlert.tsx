@@ -46,9 +46,12 @@ export default function WarehousePendingGlobalAlert(){
         if(alive)setCurrent(false);
       } finally {busy=false;}
     };
-    void load();
-    const timer=window.setInterval(()=>void load(),60000);
-    return ()=>{alive=false;window.clearInterval(timer);};
+    // Defer the costly global read so it doesn't compete with page startup.
+    // Warehouse pages still publish their own current inventory immediately.
+    // Poll less frequently off the warehouse routes and never while hidden.
+    const initialTimer=window.setTimeout(()=>void load(),12000);
+    const timer=window.setInterval(()=>void load(),120000);
+    return ()=>{alive=false;window.clearTimeout(initialTimer);window.clearInterval(timer);};
   },[enabled,localSource]);
 
   const overdue=Number(summary?.overdue_pending||0);
