@@ -2008,6 +2008,35 @@ export default function DataEntryFinancialV2Page() {
     return()=>{alive=false;};
   },[]);
   useEffect(()=>{void refreshDailyGrid();},[refreshDailyGrid]);
+  // Reviewed stocktake recovery: only the server-approved exact IDs are exposed to Super Admin.
+  type ManifestSupplementRow={way_id:string;status:string;reason?:string|null};
+  const [supplementRows,setSupplementRows]=useState<ManifestSupplementRow[]|null>(null);
+  const [supplementBusy,setSupplementBusy]=useState(false);
+  const [supplementMessage,setSupplementMessage]=useState("");
+  const loadSupplement=useCallback(async()=>{
+    const r=await (supabase as any).rpc("be_exact_manifest_supplement_status_v1");
+    if(!r.error&&Array.isArray(r.data?.rows))setSupplementRows(r.data.rows);
+    else setSupplementRows(null);
+  },[]);
+  useEffect(()=>{void loadSupplement();},[loadSupplement]);
+  async function runManifestSupplement(dryRun:boolean){
+    if(supplementBusy||!supplementRows)return;
+    const ids=supplementRows.filter(r=>dryRun?!["REGISTERED_AND_RECEIVED","ALREADY_RECEIVED"].includes(r.status):r.status==="VERIFIED_ROLLBACK").map(r=>r.way_id);
+    if(!ids.length)return;
+    setSupplementBusy(true);setSupplementMessage("");
+    try{
+      for(let i=0;i<ids.length;i+=3){
+        setSupplementMessage((dryRun?"Validating with rollback: ":"Registering and receiving: ")+Math.min(i+3,ids.length)+"/"+ids.length);
+        const r=await (supabase as any).rpc("be_exact_manifest_supplement_register_receive_v1",{p_way_ids:ids.slice(i,i+3),p_dry_run:dryRun});
+        if(r.error||!Array.isArray(r.data?.rows))throw r.error||new Error("Recovery response not confirmed.");
+        const changed:ManifestSupplementRow[]=r.data.rows;
+        setSupplementRows(old=>old?.map(row=>changed.find(c=>c.way_id===row.way_id)||row)||null);
+      }
+      setSupplementMessage(dryRun?"Rollback validation completed. Only verified rows may be committed.":"Commit attempts completed. Check each result and refresh the grid.");
+    }catch(e:any){setSupplementMessage(e?.message||"Recovery stopped; reload status before retry.");}
+    finally{await loadSupplement();void refreshDailyGrid();setEvidenceReloadToken(token=>token+1);setSupplementBusy(false);}
+  }
+
   const uniqueDailyHeld=useMemo(()=>{
     const canonicalIds=new Set(dailyRegistered.map(item=>text(item.delivery_way_id)));
     const unique=new Map<string,any>();
@@ -4523,6 +4552,14 @@ export default function DataEntryFinancialV2Page() {
       ) : (
         <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-[#1a3a5c] bg-[#0b2236]">
           <div className="border-b border-[#1a3a5c] bg-[#102741] p-3">
+            {supplementRows&&supplementRows.length>0?<details className="mb-3 rounded-lg border border-amber-500/40 bg-[#071c2c] p-3" open>
+              <summary className="cursor-pointer font-black text-xs text-amber-300">Management-approved exact-ID recovery · 31 Dec stocktake</summary>
+              <p className="mt-2 text-xs text-slate-300">{supplementRows.filter(r=>["REGISTERED_AND_RECEIVED","ALREADY_RECEIVED"].includes(r.status)).length}/{supplementRows.length} formally received · {supplementRows.filter(r=>r.status==="VERIFIED_ROLLBACK").length} verified for commit. Existing parcel and finance records remain protected.</p>
+              <div className="my-2 flex flex-wrap gap-2"><button type="button" className="rounded border border-cyan-500 px-3 py-2 text-xs font-bold text-cyan-100 disabled:opacity-40" disabled={supplementBusy||supplementRows.every(r=>["REGISTERED_AND_RECEIVED","ALREADY_RECEIVED"].includes(r.status))} onClick={()=>void runManifestSupplement(true)}>Validate exact IDs (rollback)</button>
+                <button type="button" className="rounded bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-40" disabled={supplementBusy||!supplementRows.some(r=>r.status==="VERIFIED_ROLLBACK")} onClick={()=>void runManifestSupplement(false)}>Register &amp; receive verified Ways</button></div>
+              {supplementMessage?<p role="status" className="text-xs text-cyan-200">{supplementMessage}</p>:null}
+              <div className="max-h-48 overflow-auto text-xs">{supplementRows.map(r=><div key={r.way_id} className="border-t border-slate-700 py-1"><span className="font-bold text-amber-100">{r.way_id}</span> · {r.status}{r.reason?" — "+r.reason:""}</div>)}</div>
+            </details>:null}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="text-[10px] font-black uppercase tracking-[0.18em] text-[#f6b84b]">{fullRegistration?"REGISTERED DATA / စာရင်းသွင်းပြီး":"Registration Grid"}</div>
