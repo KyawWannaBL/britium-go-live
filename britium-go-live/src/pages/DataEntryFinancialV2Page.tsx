@@ -166,6 +166,8 @@ type ParcelRow = {
   sourceWayId?: string;
   warehouseHeld?: boolean;
   warehouseHoldReason?: string;
+  warehouseLatestReview?: string;
+  warehouseReviewSubmittedAt?: string;
   warehouseSourceSerial?: number;
   warehouseSourceSurcharge?: number | "";
   pickup_id: string;
@@ -239,9 +241,10 @@ type ParcelRow = {
 };
 
 function groupingLocked(row:ParcelRow) {
-  return Boolean(row.grouping && (!row.grouping.owned || row.grouping.status==="FINALIZED"));
+  return Boolean(row.warehouseHeld || (row.grouping && (!row.grouping.owned || row.grouping.status==="FINALIZED")));
 }
 function groupingStatusLabel(row:ParcelRow) {
+  if(row.warehouseHeld)return "WAREHOUSE-HELD · REVIEW REQUIRED";
   if(row.saved)return "REGISTERED";
   if(row.grouping?.status==="FINALIZED")return "FINALIZED — REFRESH";
   if(row.grouping?.status==="RESERVED")return row.groupingDirty?"RESERVED — UNSAVED CORRECTION":"RESERVED — AWAITING CONFIRMATION";
@@ -671,7 +674,7 @@ function mergePickupEvidence(previous:Partial<ParcelRow>, fresh:ParcelRow):Parce
     } : {}),
     pickup_id:fresh.pickup_id,parcel_sequence:fresh.parcel_sequence,delivery_way_id:fresh.delivery_way_id,
     registrationExists:fresh.registrationExists,registrationVersion:fresh.registrationVersion,waybillPublished:fresh.waybillPublished,
-    groupingManaged:fresh.groupingManaged,grouping:fresh.grouping,
+    groupingManaged:fresh.groupingManaged,grouping:fresh.grouping,warehouseHeld:fresh.warehouseHeld,warehouseHoldReason:fresh.warehouseHoldReason,warehouseLatestReview:fresh.warehouseLatestReview,warehouseReviewSubmittedAt:fresh.warehouseReviewSubmittedAt,
     proof_url:fresh.proof_url,proof_ref:fresh.proof_ref,photo_status:fresh.photo_status,
     photoReviewed:fresh.photoReviewed,photoReviewStatus:fresh.photoReviewStatus,
     photoRejectionReason:fresh.photoRejectionReason,photoRejectionNote:fresh.photoRejectionNote,
@@ -1944,6 +1947,9 @@ export default function DataEntryFinancialV2Page() {
     !row.photoReviewed &&
     !row.photoTemporaryWaiver && photoRequired
   ),[rows,photoRequired]);
+  const [heldReviewNotes,setHeldReviewNotes]=useState<Record<string,string>>({});
+  const [heldReviewBusy,setHeldReviewBusy]=useState(false);
+  const [heldReviewMessage,setHeldReviewMessage]=useState("");
   const [dailyGridDate,setDailyGridDate]=useState(()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Yangon",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date()));
   const [dailyRegistered,setDailyRegistered]=useState<any[]>([]);
   const [dailyWarehouseHeld,setDailyWarehouseHeld]=useState<any[]>([]);
@@ -2072,11 +2078,28 @@ export default function DataEntryFinancialV2Page() {
   const gridSwitchBusy=gridOpening||loadingRows||bulkSaving||bulkCalculating||waybillBusy||groupingBusy||locationReviewBusy||addingRegistration
     ||rows.some(row=>row.checking||row.calculating||row.photoReviewBusy||row.historyLookupStatus==="CHECKING");
 
+  async function submitHeldSlotReview(row:ParcelRow){
+    if(heldReviewBusy||!row.warehouseHeld)return;
+    const note=(heldReviewNotes[row.delivery_way_id]||"").trim();
+    if(note.length<10||note.length>2000){setHeldReviewMessage("Enter verified supporting evidence (10–2000 characters).");return;}
+    setHeldReviewBusy(true);setHeldReviewMessage("");
+    try {
+      const result=await (supabase as any).rpc("be_data_entry_submit_held_slot_review_v1",{p_pickup_id:row.pickup_id,p_way_id:row.delivery_way_id,p_note:note});
+      if(result.error||!result.data?.ok)throw result.error||new Error("Review submission not confirmed.");
+      setHeldReviewMessage("Submitted for authorized recovery review. This does not release the Way or change Finance.");
+      setHeldReviewNotes(old=>({...old,[row.delivery_way_id]:""}));
+      setEvidenceReloadToken(token=>token+1);
+    } catch(error:any){setHeldReviewMessage(error?.message||"Unable to submit review.");}
+    finally{setHeldReviewBusy(false);}
+  }
+
   async function openRegistrationRow(row:RegistrationGridTarget,index:number){
     if(gridSwitchBusy) return;
     if(index>=0){setPageIndex(index);return;}
     if(!row.pickup_id||row.parcel_sequence<1)return;
     if(row.pickup_id===selectedPickupId){
+      const heldIndex=rows.findIndex(r=>r.warehouseHeld&&r.parcel_sequence===row.parcel_sequence&&r.delivery_way_id===row.delivery_way_id);
+      if(heldIndex>=0){setPageIndex(heldIndex);return;}
       setMessage("This parcel is missing from the loaded pickup. Refresh its registration before editing.");
       return;
     }
@@ -2478,6 +2501,8 @@ export default function DataEntryFinancialV2Page() {
       return {...restored,...routingPatch(routeForRow(restored,tariffOptions),restored)};
     });
     const restoredRows=restoredDraftRows.map(row=>{
+      const heldSlot=groupingState.warehouse_held_rows?.find(h=>h.parcel_sequence===row.parcel_sequence);
+      if(heldSlot)return {...row,delivery_way_id:heldSlot.way_id,warehouseHeld:true,warehouseHoldReason:heldSlot.hold_reason,warehouseLatestReview:heldSlot.latest_review||"",warehouseReviewSubmittedAt:heldSlot.review_submitted_at||"",warehouseSourceSerial:Number(heldSlot.way_id.split("-").pop()),sourceMerchantName:heldSlot.way_id.split("-")[1],saved:false,registrationExists:false,groupingDirty:false,checking:false,calculating:false,message:"Already received in warehouse. Reviewed exact-ID recovery required."};
       const g=groupingState.rows.find(entry=>entry.parcel_sequence===row.parcel_sequence);
       const path=groupingDisposition(groupingState,row.parcel_sequence);
       if(path==="LEGACY"||path==="PROTECTED")return row;
@@ -2543,6 +2568,7 @@ export default function DataEntryFinancialV2Page() {
           .map(row=>[row.parcel_sequence,row]));
         return workspace.rows.map(fresh=>{
           const previous=previousBySequence.get(fresh.parcel_sequence);
+          if(fresh.warehouseHeld||previous?.warehouseHeld)return fresh;
           if(fresh.groupingManaged){
             if(fresh.saved||groupingLocked(fresh)||previous?.grouping?.id!==fresh.grouping?.id||
                previous?.grouping?.revision!==fresh.grouping?.revision||previous?.grouping?.status!==fresh.grouping?.status)return fresh;
@@ -2580,7 +2606,7 @@ export default function DataEntryFinancialV2Page() {
 
   async function toggleSkip(index:number){
     const row=rows[index];
-    if(!row || row.saved || row.grouping || row.checking || bulkSaving || bulkCalculating || groupingBusy) return;
+    if(!row || row.warehouseHeld || row.saved || row.grouping || row.checking || bulkSaving || bulkCalculating || groupingBusy) return;
     const skipped=!row.skipped;
     updateRow(index,{checking:true});
     try{
@@ -2890,7 +2916,7 @@ export default function DataEntryFinancialV2Page() {
 
   async function saveDraftRow(index:number){
     const row=rows[index];
-    if(!row || row.saved || row.grouping || row.checking || groupingBusy) return false;
+    if(!row || row.warehouseHeld || row.saved || row.grouping || row.checking || groupingBusy) return false;
     updateRow(index,{checking:true,message:"Saving draft…"});
     try{
       const {data,error}=await supabase.auth.getUser();
@@ -2980,6 +3006,7 @@ export default function DataEntryFinancialV2Page() {
         await stageNewGroupingRow(row,groupingState,finalPayload);
         return true;
       }
+      if(groupingState.warehouse_held_rows?.some(h=>h.parcel_sequence===row.parcel_sequence))throw new Error("Warehouse-held Way: refresh the pickup and select the exact ID to submit supporting evidence for review.");
       if(path!=="LEGACY"&&!(path==="PROTECTED"&&row.registrationExists))throw new Error("This Way has an existing ID or is managed by another staff member. Refresh; do not create a replacement.");
       const r=await (supabase as any).rpc("be_data_entry_financial_v2_save",{p_payload:finalPayload});
       if(r.error) throw r.error;
@@ -3032,7 +3059,7 @@ export default function DataEntryFinancialV2Page() {
         while(cursor<total){
           const index=cursor++;
           const row=sourceRows[index];
-          if(row.skipped) continue;
+          if(row.skipped||row.warehouseHeld) continue;
           const patch=await requestRegistrationQuote(row,sourcePickup);
           const ok=!patch.calculationFailed;
           results.set(index,{ok,patch:{...patch,calculating:false}});
@@ -3057,6 +3084,7 @@ export default function DataEntryFinancialV2Page() {
   }
 
   function rowSaveObstacle(row:ParcelRow):string {
+    if(row.warehouseHeld)return "Warehouse-held: reviewed exact-ID recovery required";
     if(row.skipped) return "Pending clarification";
     if(selectedPickup && isConsolidatedBulkPickup(selectedPickup) && !consolidatedMerchantInput(selectedPickup,row)) return ORIGINAL_MERCHANT_REQUIRED;
     if(!text(row.recipient_name)) return "Recipient name needs clarification";
@@ -3135,6 +3163,10 @@ export default function DataEntryFinancialV2Page() {
     if(!selectedPickup||!sourceRows.length) throw new Error("Select a pickup first.");
     if(sourceRows.some(row=>row.checking||row.pickup_id!==selectedPickup.pickup_id)) throw new Error("Wait for the current save or Skip action to finish.");
     const state=await readGroupingPickupState(supabase as any,selectedPickup.pickup_id);
+    const heldSequences=new Set((state.warehouse_held_rows||[]).map(h=>h.parcel_sequence));
+    const warehouseHeldCount=sourceRows.filter(row=>heldSequences.has(row.parcel_sequence)).length;
+    sourceRows=sourceRows.filter(row=>!heldSequences.has(row.parcel_sequence));
+    if(warehouseHeldCount&&!sourceRows.length)throw new Error("All selected slots are already warehouse-held. Select an exact Way ID and submit supporting evidence for review instead of re-registering.");
     if(state.managed){
       if(sourceRows.some(row=>row.groupingDirty&&groupingDisposition(state,row.parcel_sequence)!=="STAGE"))
         throw new Error("A staged correction changed in another session. Refresh before proceeding.");
@@ -3152,11 +3184,11 @@ export default function DataEntryFinancialV2Page() {
         stagedCount++;
         setBulkMessage(`Staging ${stagedCount}/${eligible.length} registrations. No financial rows have been created yet.`);
       }
-      return {ok:true,persisted:true,saved_count:0,staged_count:stagedCount,groupingManaged:true,rows:[],batch_count:0,held_count:blocked.length+candidates.filter(row=>row.skipped).length};
+      return {ok:true,persisted:true,saved_count:0,staged_count:stagedCount,groupingManaged:true,rows:[],batch_count:0,held_count:warehouseHeldCount+blocked.length+candidates.filter(row=>row.skipped).length};
     }
     const blocked=sourceRows.filter(row=>!row.saved&&!row.skipped&&Boolean(rowSaveObstacle(row)));
     await preserveBlockedDrafts(blocked);
-    const heldCount=sourceRows.filter(row=>row.skipped).length+blocked.length;
+    const heldCount=warehouseHeldCount+sourceRows.filter(row=>row.skipped).length+blocked.length;
     const pendingRows=sourceRows.filter((row)=>!row.saved&&!rowSaveObstacle(row));
     if(!pendingRows.length) return {ok:true,persisted:true,saved_count:0,staged_count:0,groupingManaged:false,rows:[],batch_count:0,held_count:heldCount};
     const batches=consecutivePendingBatches(pendingRows,Math.min(5,SAFE_TRANSACTION_ROWS));
@@ -4444,7 +4476,18 @@ export default function DataEntryFinancialV2Page() {
             </div>
           </div>
 
-          {rows.slice(pageStart,pageStart+1).map((row)=><ParcelEditor
+          {rows.filter(r=>r.warehouseHeld).length>0?<div className="mb-3 rounded-xl border border-amber-400/50 bg-amber-950/40 p-3 text-xs text-amber-100"><strong>{rows.filter(r=>r.warehouseHeld).length} warehouse-held Way(s)</strong> · Already received. Normal Save All excludes these exact slots. Select a held Way to submit verified evidence; other parcels can be registered normally.</div>:null}
+          {rows.slice(pageStart,pageStart+1).map((row)=>row.warehouseHeld?<section key={row.delivery_way_id} aria-label="Warehouse-held recovery review" className="space-y-3 rounded-xl border border-amber-400/60 bg-[#0b2236] p-4">
+              <h3 className="text-base font-black text-amber-300">Warehouse-held recovery · {row.delivery_way_id}</h3>
+              <p className="text-xs text-slate-300">Physically received. This exact ID is reserved; do not register a replacement. Dispatch and settlement remain blocked until authorized review.</p>
+              <p className="text-xs text-amber-100">Hold reason: {row.warehouseHoldReason}</p>
+              <p className="text-xs text-slate-300">ဂိုဒေါင်တွင် လက်ခံပြီးသော Way ဖြစ်ပါသည်။ Way ID အသစ် ထပ်မထုတ်ပါနှင့်။ မှန်ကန်သော အထောက်အထားများဖြင့် စစ်ဆေးပေးရန် တင်ပြပါ။</p>
+              {row.warehouseLatestReview?<div className="rounded border border-cyan-400/30 p-2 text-xs text-cyan-100">Latest submitted evidence (not approved): {row.warehouseLatestReview}</div>:null}
+              <label className="block text-xs font-bold">Verified supporting evidence or correction reference<textarea className={inputClass+" mt-1 min-h-24"} maxLength={2000} value={heldReviewNotes[row.delivery_way_id]||""} onChange={e=>setHeldReviewNotes(old=>({...old,[row.delivery_way_id]:e.target.value}))} placeholder="Enter the verified source/pickup/recipient or COD evidence and document reference. Do not estimate missing amounts."/></label>
+              <button type="button" className="rounded bg-amber-400 px-3 py-2 text-xs font-black text-black disabled:opacity-50" disabled={heldReviewBusy||(heldReviewNotes[row.delivery_way_id]||"").trim().length<10} onClick={()=>void submitHeldSlotReview(row)}>{heldReviewBusy?"Submitting…":"Submit for recovery review"}</button>
+              {heldReviewMessage?<p role="status" className="text-xs text-cyan-100">{heldReviewMessage}</p>:null}
+              <button type="button" disabled={!rows.some(r=>!r.warehouseHeld&&!r.saved)} onClick={()=>{const idx=rows.findIndex(r=>!r.warehouseHeld&&!r.saved);if(idx>=0)setPageIndex(idx);}} className="ml-2 rounded border border-cyan-400/40 px-3 py-2 text-xs text-cyan-100 disabled:opacity-40">Open next ordinary pending parcel</button>
+            </section>:<ParcelEditor
             photoRequired={photoRequired}
             key={row.pickup_id+":"+row.parcel_sequence}
             row={row}
@@ -4485,12 +4528,12 @@ export default function DataEntryFinancialV2Page() {
                 <div className="text-[10px] font-black uppercase tracking-[0.18em] text-[#f6b84b]">{fullRegistration?"REGISTERED DATA / စာရင်းသွင်းပြီး":"Registration Grid"}</div>
                 <div className="mt-1 text-[11px] text-[#8db4ce]">Day {dailyGridDate} · All merchants registered: {registeredRowCount} {uniqueDailyHeld.length>0?<>· {canonicalRegisteredCount} finalized · {uniqueDailyHeld.length} warehouse-held (dispatch/settlement blocked) </>:null}· Selected pickup: {rows.filter(row=>row.saved).length}/{rows.length}</div>
               </div>
-              <div className="text-[9px] italic text-[#7aa7c6]">Open a finalized Way ID to edit its parcel. Warehouse-held registrations are read-only until reconciliation is completed.</div>
+              <div className="text-[9px] italic text-[#7aa7c6]">Open a finalized Way ID to edit it, or a held Way ID with a matching pickup to submit verified recovery evidence.</div>
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-white"><label htmlFor="all-merchant-grid-date">Registration day (Myanmar)</label><input id="all-merchant-grid-date" type="date" className="rounded border border-[#31506a] bg-white px-2 py-1 text-black" value={dailyGridDate} onChange={e=>setDailyGridDate(e.target.value)}/><button type="button" onClick={()=>{void refreshDailyGrid();setEvidenceReloadToken(token=>token+1);}} className="rounded border border-cyan-400/40 px-3 py-1 text-cyan-100">Refresh all merchants</button>{dailyGridBusy?<span>Loading…</span>:null}{dailyGridError?<span className="text-rose-300">{dailyGridError}</span>:null}</div>
             {!fullRegistration?<div className="mt-3 flex flex-wrap items-center gap-2">
               <input className={`${inputClass} min-w-[220px] flex-1`} value={gridSearch} onChange={(event)=>setGridSearch(event.target.value)} placeholder="Search Way ID, recipient, phone, township, address…"/>
-              {(["ALL","REGISTERED","PENDING"] as const).map((filter)=><button key={filter} type="button" onClick={()=>setGridFilter(filter)} className={`rounded-lg border px-3 py-2 text-[10px] font-black ${gridFilter===filter?"border-[#f6b84b] bg-[#f6b84b]/15 text-[#ffd36f]":"border-[#31506a] bg-[#071b2b] text-[#9cc2d9]"}`}>{filter}{filter==="REGISTERED"?` (${registeredRowCount})`:filter==="PENDING"?` (${(activeWorkspace?rows.filter(row=>!row.saved).length:0)})`:""}</button>)}
+              {(["ALL","REGISTERED","PENDING"] as const).map((filter)=><button key={filter} type="button" onClick={()=>setGridFilter(filter)} className={`rounded-lg border px-3 py-2 text-[10px] font-black ${gridFilter===filter?"border-[#f6b84b] bg-[#f6b84b]/15 text-[#ffd36f]":"border-[#31506a] bg-[#071b2b] text-[#9cc2d9]"}`}>{filter}{filter==="REGISTERED"?` (${registeredRowCount})`:filter==="PENDING"?` (${(activeWorkspace?rows.filter(row=>!row.saved&&!row.warehouseHeld).length:0)})`:""}</button>)}
             </div>:null}
           </div>
 
@@ -4521,12 +4564,12 @@ export default function DataEntryFinancialV2Page() {
                   const status=row.warehouseHeld?"WAREHOUSE-HELD · RECEIVED":groupingStatusLabel(row);
                   return <tr
                     key={row.warehouseHeld?"held:"+wayId:row.pickup_id+":"+row.parcel_sequence}
-                    onClick={row.warehouseHeld?undefined:()=>void openRegistrationRow(row,index)}
+                    onClick={row.warehouseHeld&&!row.pickup_id?undefined:()=>void openRegistrationRow(row,index)}
                     className={`border-b border-slate-200 ${row.warehouseHeld?"bg-amber-50":selected?"bg-sky-100":row.saved?"bg-emerald-50":"bg-white hover:bg-slate-50"}`}
                   >
                     <td className="px-3 py-2 font-black text-slate-500">{row.warehouseHeld?row.warehouseSourceSerial:row.parcel_sequence}</td>
                     <td className="whitespace-nowrap px-3 py-2 font-black text-sky-800">
-                      {row.warehouseHeld?<><span>{wayId}</span><span className="ml-2 rounded border border-amber-400 bg-amber-100 px-1.5 py-0.5 text-[9px] font-black text-amber-900" title={row.warehouseHoldReason}>HELD · RECEIVED</span></>:<button type="button" aria-current={selected?"true":undefined} disabled={gridSwitchBusy}
+                      {row.warehouseHeld?<>{row.pickup_id?<button type="button" className="hover:underline" disabled={gridSwitchBusy} onClick={event=>{event.stopPropagation();void openRegistrationRow(row,index);}}>{wayId}</button>:<span>{wayId}</span>}<span className="ml-2 rounded border border-amber-400 bg-amber-100 px-1.5 py-0.5 text-[9px] font-black text-amber-900" title={row.warehouseHoldReason}>HELD · RECEIVED</span></>:<button type="button" aria-current={selected?"true":undefined} disabled={gridSwitchBusy}
                         onClick={event=>{event.stopPropagation();void openRegistrationRow(row,index);}} className="hover:underline disabled:opacity-60">{wayId}</button>}
                     </td>
                     <td className="max-w-[160px] truncate px-3 py-2">{row.sourceMerchantName||(index>=0?(selectedPickup?.merchant_id||selectedPickup?.merchant_name):"")||"—"}</td>
