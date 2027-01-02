@@ -83,6 +83,25 @@ export const DATA_ENTRY_INTERACTIVE_LATENCY_V49 = "DATA_ENTRY_INTERACTIVE_LATENC
 const LOCATION_VALIDATION_BATCH_SIZE = 4;
 const TOWNSHIP_SEARCH_DEBOUNCE_MS = 180;
 
+// Only wrap explicitly read-only requests. Never replay a registration, reservation,
+// financial posting, or scan after an uncertain network response.
+function transientDataEntryReadFailure(response:any):boolean {
+  const error=response?.error;
+  if(!error)return false;
+  const status=Number(response.status||0);
+  const code=String(error.code||"");
+  const message=String(error.message||"");
+  return [502,503,504,520,522,523,524].includes(status)
+    ||code==="57014"||/^08[0-9A-Z]{3}$/.test(code)
+    ||/failed to fetch|networkerror|network request failed|connection refused|statement timeout/i.test(message);
+}
+async function retryDataEntryRead<T extends {data?:any;error?:any;status?:number}>(request:()=>PromiseLike<T>):Promise<T>{
+  const result=await request();
+  if(!transientDataEntryReadFailure(result))return result;
+  await new Promise(resolve=>setTimeout(resolve,1000+Math.floor(Math.random()*500)));
+  return await request();
+}
+
 function yieldToBrowser(): Promise<void> {
   return new Promise((resolve) => {
     if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
@@ -2334,12 +2353,12 @@ export default function DataEntryFinancialV2Page() {
     const background=rowsPickupId===selectedPickupId && rows.length>0;
     if(!background)setLoading(true); setMessage("");
     try{
-      const schemaResponse=await (supabase as any).rpc("be_data_entry_financial_v2_schema");
+      const schemaResponse=await retryDataEntryRead(()=>(supabase as any).rpc("be_data_entry_financial_v2_schema"));
       if(schemaResponse.error) throw schemaResponse.error;
       const s=envelope(schemaResponse.data);
       if(!s.ok) throw new Error(envelopeMessage(s)||"Financial V2 schema unavailable.");
       let resolvedMutationMode=text(s.raw?.mutation_mode||s.data?.mutation_mode);
-      const runtimeResponse=await (supabase as any).rpc("be_data_entry_financial_v2_runtime_state");
+      const runtimeResponse=await retryDataEntryRead(()=>(supabase as any).rpc("be_data_entry_financial_v2_runtime_state"));
       if(!runtimeResponse.error){
         const runtime=envelope(runtimeResponse.data);
         if(runtime.ok) resolvedMutationMode=text(runtime.raw?.mutation_mode||runtime.data?.mutation_mode)||resolvedMutationMode;
@@ -2347,51 +2366,72 @@ export default function DataEntryFinancialV2Page() {
         console.warn("Financial V2 runtime state RPC unavailable; using the schema response fallback.",runtimeResponse.error.message);
       }
       setMutationMode(resolvedMutationMode||"MUTATION_SHADOW");
-      const tariffResponse=await (supabase as any).rpc("be_data_entry_tariff_options");
+      const tariffResponse=await retryDataEntryRead(()=>(supabase as any).rpc("be_data_entry_tariff_options"));
       if(tariffResponse.error) throw tariffResponse.error;
       setTariffOptions(Array.isArray(tariffResponse.data)?tariffResponse.data:[]);
-      const providerResponse=await (supabase as any).rpc("be_data_entry_service_provider_options_v13");
+      const providerResponse=await retryDataEntryRead(()=>(supabase as any).rpc("be_data_entry_service_provider_options_v13"));
       if(providerResponse.error) throw providerResponse.error;
       setProviderOptions(Array.isArray(providerResponse.data)?providerResponse.data:[]);
 
-      let p=await (supabase as any).rpc("be_data_entry_pickup_list_web_v16",{p_limit:500});
-      if(p.error) p=await (supabase as any).rpc("be_data_entry_pickup_list_web_v16");
+      let p=await retryDataEntryRead(()=>(supabase as any).rpc("be_data_entry_pickup_list_web_v16",{p_limit:500}));
+      if(p.error&&["PGRST202","42883"].includes(p.error.code)) p=await retryDataEntryRead(()=>(supabase as any).rpc("be_data_entry_pickup_list_web_v16"));
       if(p.error) throw p.error;
       const source=Array.isArray(p.data)?p.data:(Array.isArray(p.data?.data)?p.data.data:[]);
       const normalized=source.map(normalizePickup).filter(Boolean) as Pickup[];
-      const registeredByPickup=new Map<string,Set<number>>();
-      for(let offset=0;offset<normalized.length;offset+=50){
-        const pickupIds=normalized.slice(offset,offset+50).map((pickup)=>pickup.pickup_id);
-        let page=0;
-        while(pickupIds.length){
-          const registrationResponse=await (supabase as any)
-            .from("be_data_entry_parcel_details")
-            .select("pickup_id,parcel_sequence")
-            .not("saved_at","is",null)
-            .in("pickup_id",pickupIds)
-            .order("pickup_id",{ascending:true})
-            .order("parcel_sequence",{ascending:true})
-            .range(page*1000,page*1000+999);
-          if(registrationResponse.error){
-            console.warn("Registered Data Entry counts could not be refreshed.",registrationResponse.error.message);
-            break;
-          }
-          const registrations=Array.isArray(registrationResponse.data)?registrationResponse.data:[];
-          registrations.forEach((registration:any)=>{
+      const registeredByPickup=new Map<string,number>();
+      // One RLS-preserving aggregate instead of serial paginated detail reads.
+      // Older isolated environments retain the existing read-only fallback.
+      if(normalized.length){
+        const countResponse=await retryDataEntryRead(()=>(supabase as any).rpc("be_data_entry_registered_counts_v1",{
+          p_pickup_ids:normalized.map(pickup=>pickup.pickup_id),
+        }));
+        if(!countResponse.error&&Array.isArray(countResponse.data)){
+          for(const registration of countResponse.data){
             const pickupId=text(registration.pickup_id);
-            const sequence=positiveInt(registration.parcel_sequence);
-            if(!pickupId||!sequence) return;
-            const values=registeredByPickup.get(pickupId)||new Set<number>();
-            values.add(sequence);
-            registeredByPickup.set(pickupId,values);
-          });
-          if(registrations.length<1000) break;
-          page+=1;
+            const count=positiveInt(registration.registered_count);
+            if(pickupId&&count) registeredByPickup.set(pickupId,count);
+          }
+        }else if(["PGRST202","42883"].includes(countResponse.error?.code)){
+          const fallbackByPickup=new Map<string,Set<number>>();
+          for(let offset=0;offset<normalized.length;offset+=50){
+            const pickupIds=normalized.slice(offset,offset+50).map((pickup)=>pickup.pickup_id);
+            let page=0;
+            while(pickupIds.length){
+              const registrationResponse=await (supabase as any)
+                .from("be_data_entry_parcel_details")
+                .select("pickup_id,parcel_sequence")
+                .not("saved_at","is",null)
+                .in("pickup_id",pickupIds)
+                .order("pickup_id",{ascending:true})
+                .order("parcel_sequence",{ascending:true})
+                .range(page*1000,page*1000+999);
+              if(registrationResponse.error){
+                console.warn("Registered Data Entry counts could not be refreshed.",registrationResponse.error.message);
+                break;
+              }
+              const registrations=Array.isArray(registrationResponse.data)?registrationResponse.data:[];
+              registrations.forEach((registration:any)=>{
+                const pickupId=text(registration.pickup_id);
+                const sequence=positiveInt(registration.parcel_sequence);
+                if(!pickupId||!sequence) return;
+                const values=fallbackByPickup.get(pickupId)||new Set<number>();
+                values.add(sequence);
+                fallbackByPickup.set(pickupId,values);
+              });
+              if(registrations.length<1000) break;
+              page+=1;
+            }
+          }
+
+          for(const [pickupId,sequences] of fallbackByPickup)registeredByPickup.set(pickupId,sequences.size);
+        }else{
+          console.warn("Registered Data Entry counts could not be refreshed.",countResponse.error?.message);
+          setMessage("Registration totals could not be refreshed. Showing pickup-list totals; refresh to verify.");
         }
       }
       const withRegisteredCounts=normalized.map((pickup)=>({
         ...pickup,
-        registered_parcels:registeredByPickup.get(pickup.pickup_id)?.size??pickup.registered_parcels,
+        registered_parcels:registeredByPickup.get(pickup.pickup_id)??pickup.registered_parcels,
       }));
       setPickups(withRegisteredCounts);
       setEvidenceReloadToken(token=>token+1);
@@ -2408,17 +2448,17 @@ export default function DataEntryFinancialV2Page() {
       "be_pickup_parcel_verifications",
     ];
     const [tierResponse,proofResponses,registrationResponse,manifestResponse,groupingState]=await Promise.all([
-      (supabase as any).rpc("be_data_entry_merchant_tier_access_v13",{p_merchant_id:pickup.merchant_id}),
+      retryDataEntryRead(()=>(supabase as any).rpc("be_data_entry_merchant_tier_access_v13",{p_merchant_id:pickup.merchant_id})),
       Promise.all(proofSources.map(async (source)=>({
         source,
-        response:await (supabase as any)
+        response:await retryDataEntryRead(()=>(supabase as any)
           .from(source)
           .select("*")
           .eq("pickup_id",pickup.pickup_id)
-          .order("parcel_sequence",{ascending:true}),
+          .order("parcel_sequence",{ascending:true})),
       }))),
-      (supabase as any).rpc("be_data_entry_registration_state_v1",{p_pickup_id:pickup.pickup_id}),
-      supabase.rpc("be_merchant_portal_manifest",{p_pickup_id:pickup.pickup_id}),
+      retryDataEntryRead(()=>(supabase as any).rpc("be_data_entry_registration_state_v1",{p_pickup_id:pickup.pickup_id})),
+      retryDataEntryRead(()=>supabase.rpc("be_merchant_portal_manifest",{p_pickup_id:pickup.pickup_id})),
       readGroupingPickupState(supabase as any,pickup.pickup_id),
     ]);
     if(registrationResponse.error||registrationResponse.data?.ok===false)throw new Error(registrationResponse.error?.message||registrationResponse.data?.message||"Unable to verify registration publication status. Refresh the pickup.");
