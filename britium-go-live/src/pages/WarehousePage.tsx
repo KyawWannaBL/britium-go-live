@@ -64,6 +64,47 @@ function returnReason(row: any) {
     (row?.scheduled_return_pending ? "CUSTOMER_REQUESTED_RESCHEDULE" : "")).trim().toUpperCase();
 }
 
+
+function ManifestIntakePanel({data,error,busy,onRefresh,onOpenInbound}:any) {
+  const [query,setQuery]=useState("");
+  const [page,setPage]=useState(0);
+  const [filter,setFilter]=useState("OPEN");
+  const rows=Array.isArray(data?.rows)?data.rows:[];
+  const filtered=rows.filter((r:any)=>{
+    if(filter==="OPEN" && r.intake_state==="FORMAL_INBOUND_RECORDED") return false;
+    if(filter!=="OPEN" && filter!=="ALL" && r.intake_state!==filter) return false;
+    return [r.way_id,r.merchant_code,r.merchant_name].join(" ").toLowerCase().includes(query.trim().toLowerCase());
+  });
+  const pageCount=Math.max(1,Math.ceil(filtered.length/25));
+  const activePage=Math.min(page,pageCount-1);
+  const states:any={REGISTRATION_HOLD:"Registration hold",AWAITING_FORMAL_INBOUND:"Awaiting formal inbound",FORMAL_INBOUND_RECORDED:"Formal inbound recorded",IDENTITY_REVIEW:"Identity review"};
+  return <section className="rounded-xl border border-slate-700 bg-[#0B2133] p-4" aria-label="Confirmed manifest intake">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div><h2 className="text-lg font-black text-amber-200">Confirmed manifest intake / စာရင်းအရ လက်ခံထားသော Way များ</h2>
+      <p className="mt-1 text-sm text-slate-300">31 December 2026 pickup — management-confirmed physical stocktake at 04:30 Myanmar time, 2 January 2027.</p></div>
+      <button type="button" disabled={busy} className="rounded-lg border border-slate-500 px-3 py-2 text-sm text-slate-200 disabled:opacity-50" onClick={onRefresh}><RefreshCw className="mr-1 inline h-4 w-4"/>Refresh intake</button>
+    </div>
+    <p className="my-3 rounded-lg border border-amber-700 bg-amber-950/30 p-3 text-sm text-amber-200">This is a confirmed stocktake intake, not a barcode scan or a dispatch release. Unregistered Ways remain quarantined from Wayplan, dispatch and financial posting. The historical stocktake count is separate from live registered inventory; OTH is excluded.</p>
+    {error?<p role="alert" className="text-sm text-rose-300">Manifest intake unavailable. {error}</p>:!data?<p className="text-sm text-slate-400">{busy?"Loading manifest intake…":"Manifest intake not loaded."}</p>:<>
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+        {[["Manifest Ways",data.source_ways],["Physical pieces",data.physical_pieces],["Registration hold",data.unregistered_ways],["Formal inbound recorded",data.formal_inbound_recorded]].map(([label,n])=><div key={String(label)} className="rounded-lg border border-slate-700 bg-[#071827] p-3"><div className="text-2xl font-bold text-amber-200">{Number(n).toLocaleString()}</div><div className="text-xs text-slate-300">{label}</div></div>)}
+      </div>
+      <div className="my-3 flex flex-wrap items-center gap-2">
+        <input aria-label="Search manifest Ways" placeholder="Search exact Way ID or merchant" value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}} className="w-full max-w-md rounded border border-slate-600 bg-[#071827] px-3 py-2 text-sm"/>
+        <select aria-label="Manifest intake status" value={filter} onChange={e=>{setFilter(e.target.value);setPage(0);}} className="rounded border border-slate-600 bg-[#071827] px-3 py-2 text-sm">
+          <option value="OPEN">Open intake</option><option value="ALL">All manifest Ways</option>{Object.entries(states).map(([value,label])=><option key={value} value={value}>{String(label)}</option>)}
+        </select>
+        <span className="text-xs text-slate-400">{filtered.length} matching Ways · Updated {fmt(data.as_of)}</span>
+      </div>
+      {!filtered.length?<p className="text-sm text-slate-400">No matching Ways.</p>:<div className="overflow-x-auto"><table className="w-full min-w-[660px] text-left text-sm">
+        <thead className="border-b border-slate-600 text-xs text-slate-400"><tr><th className="p-2">Exact Way ID</th><th className="p-2">Source merchant</th><th className="p-2">Pieces</th><th className="p-2">Registration / inbound status</th><th className="p-2">Action / hold reason</th></tr></thead>
+        <tbody className="divide-y divide-slate-700">{filtered.slice(activePage*25,(activePage+1)*25).map((r:any)=><tr key={r.way_id}><td className="p-2 font-bold text-amber-200">{r.way_id}</td><td className="p-2">{r.merchant_code} · {r.merchant_name}</td><td className="p-2">{r.pieces}</td><td className="p-2">{states[r.intake_state]||"Review required"}</td><td className="p-2 text-xs text-slate-300">{r.intake_state==="AWAITING_FORMAL_INBOUND"?<button type="button" className="rounded border border-cyan-600 px-2 py-1 text-cyan-200" onClick={()=>onOpenInbound(r.way_id)}>Open inbound scanner</button>:r.intake_state==="REGISTRATION_HOLD"?r.hold_reason||"Exact Way ID not registered":r.intake_state==="FORMAL_INBOUND_RECORDED"?r.receipt_status:"Review identity before proceeding"}</td></tr>)}</tbody>
+      </table></div>}
+      <div className="mt-3 flex items-center justify-end gap-3 text-sm"><button type="button" disabled={activePage===0} onClick={()=>setPage(activePage-1)} className="rounded border border-slate-600 px-3 py-1.5 disabled:opacity-40">Previous</button><span>Page {activePage+1} / {pageCount}</span><button type="button" disabled={activePage+1>=pageCount} onClick={()=>setPage(activePage+1)} className="rounded border border-slate-600 px-3 py-1.5 disabled:opacity-40">Next</button></div>
+    </>}
+  </section>;
+}
+
 export default function WarehousePage() {
   const { profile } = useAuth();
   const currentRole = normalizeRole(profile?.role);
@@ -71,7 +112,7 @@ export default function WarehousePage() {
   const warehouseCode = isBranchManager ? `${String(profile?.branch_code || "").trim().toUpperCase()}-MAIN` : "YGN-MAIN";
   const isFinanceReadOnly = ["finance","finance-user","accountant"].includes(currentRole);
   const [loading, setLoading] = useState(true);
-  const [warehouseView,setWarehouseView]=useState<"operations"|"returns"|"wayplan"|"photos">("operations");
+  const [warehouseView,setWarehouseView]=useState<"operations"|"returns"|"wayplan"|"manifest"|"photos">("operations");
   const [returnWayQuery,setReturnWayQuery]=useState("");
   const [returnWayPage,setReturnWayPage]=useState(0);
   const [readyWayQuery,setReadyWayQuery]=useState("");
@@ -80,6 +121,30 @@ export default function WarehousePage() {
   const [showMerchantReturns,setShowMerchantReturns]=useState(false);
   const canRecordMerchantReturn = ["superadmin","super-admin","admin","operation-manager","operations-manager",
     "branch-manager","warehouse","warehouse-staff","warehouse-supervisor","warehouse-lead","sorter","supervisor"].includes(currentRole);
+  const canViewManifest=canRecordMerchantReturn&&!isBranchManager&&!isFinanceReadOnly;
+  const [manifestData,setManifestData]=useState<any>(null);
+  const [manifestError,setManifestError]=useState("");
+  const [manifestBusy,setManifestBusy]=useState(false);
+  const manifestRequestBusy=useRef(false);
+  const loadManifest=useCallback(async()=>{
+    if(!canViewManifest||manifestRequestBusy.current)return;
+    manifestRequestBusy.current=true;setManifestBusy(true);
+    try{
+      const {data,error}=await (supabase as any).rpc("be_warehouse_manifest_intake_v1");
+      if(error)throw error;
+      if(data?.ok!==true||!Array.isArray(data.rows)||data.rows.length!==Number(data.source_ways)||new Set(data.rows.map((r:any)=>r.way_id)).size!==data.rows.length)throw new Error("Incomplete manifest intake");
+      setManifestData(data);setManifestError("");
+    }catch(e:any){setManifestData(null);setManifestError(e?.message||"Refresh to retry.");}
+    finally{manifestRequestBusy.current=false;setManifestBusy(false);}
+  },[canViewManifest]);
+  useEffect(()=>{
+    if(!canViewManifest){setManifestData(null);setManifestError("");return;}
+    void loadManifest();
+    const timer=window.setInterval(()=>{if(document.visibilityState==="visible")void loadManifest();},60000);
+    const refresh=()=>{void loadManifest();};
+    window.addEventListener("focus",refresh);
+    return ()=>{window.clearInterval(timer);window.removeEventListener("focus",refresh);};
+  },[canViewManifest,loadManifest]);
   const [showCustodyMonitor,setShowCustodyMonitor]=useState(false);
   const canInspectCrossLedger=["superadmin","super-admin","admin","finance"].includes(currentRole);
   const [snapshotLoadError, setSnapshotLoadError] = useState(false);
@@ -625,6 +690,7 @@ export default function WarehousePage() {
   const tabs=[
     {id:"operations",label:"Warehouse Operations",count:null},
     ...(!isFinanceReadOnly?[{id:"returns",label:"Return Scan Queue",count:returnScanRows.length},{id:"wayplan",label:"Prepare for Wayplan",count:inventorySummary.pending}]:[]),
+    ...(canViewManifest?[{id:"manifest",label:"Confirmed manifest intake",count:manifestData?.open_ways??null}]:[]),
     {id:"photos",label:"Parcel Photos",count:null},
   ];
   const workflowTabBusy=loading||batchBusy||dispatchProcessing||!!scanChoices;
@@ -793,11 +859,11 @@ export default function WarehousePage() {
             document.getElementById("warehouse-tab-"+tabs[next].id)?.focus();
           }}
           className={"rounded-lg border px-4 py-3 text-sm font-bold disabled:opacity-50 "+(warehouseView===tab.id?"border-amber-400 bg-amber-400/10 text-amber-200":"border-slate-700 bg-[#0B2133] text-slate-300 hover:border-amber-500")}>
-          {tab.label}{tab.count!==null&&<span className="ml-2 rounded bg-slate-950/80 px-2 py-0.5 text-xs text-cyan-200">{inventoryUnavailable?"—":Number(tab.count).toLocaleString()}</span>}
+          {tab.label}{tab.count!==null&&<span className="ml-2 rounded bg-slate-950/80 px-2 py-0.5 text-xs text-cyan-200">{(tab.id==="manifest"?!!manifestError:inventoryUnavailable)?"—":Number(tab.count).toLocaleString()}</span>}
         </button>)}
       </div>
       <div id="warehouse-active-panel" role="tabpanel" aria-labelledby={"warehouse-tab-"+warehouseView}>
-      {warehouseView==="photos" ? <ParcelPhotoGallery /> : loading && !rows.length ? (
+      {warehouseView==="photos" ? <ParcelPhotoGallery /> : warehouseView==="manifest" ? (canViewManifest?<ManifestIntakePanel data={manifestData} error={manifestError} busy={manifestBusy} onRefresh={()=>void loadManifest()} onOpenInbound={(id:string)=>{setWarehouseView("operations");setScanMode("inbound");setScanChoices(null);setScanCode(id);restoreScanFocus.current=true;}}/>:<p role="alert">HQ warehouse permission required.</p>) : loading && !rows.length ? (
         <div className="p-4 text-slate-300">
           <Loader2 className="mr-2 inline h-5 w-5 animate-spin" />
           Loading warehouse scan lifecycle...
@@ -863,6 +929,9 @@ export default function WarehousePage() {
               <div className="text-2xl font-black text-amber-200">{inventoryUnavailable?"—":Number(value).toLocaleString()}</div><div className="mt-1 text-[11px] font-bold text-slate-300">{label}</div>
             </div>)}
         </div>
+        {canViewManifest&&<button type="button" disabled={workflowTabBusy} onClick={()=>changeWarehouseView("manifest")} className="mb-3 w-full rounded-lg border border-amber-700 bg-amber-950/30 p-3 text-left text-sm text-amber-200">
+          Confirmed manifest intake — {manifestData&&!manifestError?Number(manifestData.open_ways).toLocaleString()+" Ways pending formal inbound":"count unavailable"}. Separate from the registered inventory totals.
+        </button>}
         <div className="mb-2 flex items-center gap-2"><button type="button" onClick={()=>{setInventoryCategoryFilter("ALL");setProgressFilter("ALL");setDispatchOnly(false);setQueuePage(1);}} className={"rounded-lg border px-3 py-2 text-xs font-bold "+(inventoryCategoryFilter==="ALL"?"border-amber-400 text-amber-200":"border-slate-600 text-slate-300")}>All categories</button><span className="text-xs text-slate-400">Category totals cover the entire authorized inventory; other table filters remain available.</span></div>
         <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-5">
           {inventoryGroups.map(([key,label])=><button type="button" key={key} aria-pressed={inventoryCategoryFilter===key} disabled={inventoryUnavailable} onClick={()=>{setInventoryCategoryFilter(key);setProgressFilter("ALL");setDispatchOnly(false);setQueuePage(1);}} className={"rounded-lg border p-3 text-left disabled:opacity-60 "+(inventoryCategoryFilter===key?"border-amber-400 bg-amber-950/40":"border-slate-700 bg-[#071827] hover:border-slate-400")}>
