@@ -164,6 +164,10 @@ type ParcelRow = {
   sourceMerchantName?: string;
   sourceMerchantCode?: string;
   sourceWayId?: string;
+  warehouseHeld?: boolean;
+  warehouseHoldReason?: string;
+  warehouseSourceSerial?: number;
+  warehouseSourceSurcharge?: number | "";
   pickup_id: string;
   parcel_sequence: number;
   delivery_way_id: string;
@@ -1942,6 +1946,7 @@ export default function DataEntryFinancialV2Page() {
   ),[rows,photoRequired]);
   const [dailyGridDate,setDailyGridDate]=useState(()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Yangon",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date()));
   const [dailyRegistered,setDailyRegistered]=useState<any[]>([]);
+  const [dailyWarehouseHeld,setDailyWarehouseHeld]=useState<any[]>([]);
   const [dailyGridBusy,setDailyGridBusy]=useState(false);
   const [dailyGridError,setDailyGridError]=useState("");
   const dailyGridRevision=useRef(0);
@@ -1949,6 +1954,7 @@ export default function DataEntryFinancialV2Page() {
     if(!dailyGridDate)return;
     const revision=++dailyGridRevision.current;
     setDailyGridBusy(true);setDailyGridError("");
+    setDailyWarehouseHeld([]);
     try{
       const start=new Date(dailyGridDate+"T00:00:00+06:30").toISOString();
       const end=new Date(new Date(start).getTime()+86400000).toISOString();
@@ -1964,11 +1970,20 @@ export default function DataEntryFinancialV2Page() {
       }
       if(revision!==dailyGridRevision.current)return;
       setDailyRegistered(gathered);
-      if(!gathered.length)setDailyGridError("No saved registrations exist for this Myanmar date. Choose the actual registration date to view all merchants.");
+      const heldResult=await (supabase as any).rpc("be_data_entry_warehouse_held_grid_v1",{p_day:dailyGridDate});
+      if(revision!==dailyGridRevision.current)return;
+      if(heldResult.error){
+        setDailyGridError("Warehouse-held registrations could not be loaded. Refresh to verify the complete total.");
+        return;
+      }
+      const held=Array.isArray(heldResult.data)?heldResult.data:[];
+      setDailyWarehouseHeld(held);
+      if(!gathered.length&&!held.length)setDailyGridError("No saved registrations exist for this Myanmar date. Choose the actual registration date to view all merchants.");
     }catch(error:any){
       if(revision===dailyGridRevision.current){
         setDailyGridError(error?.message||"Daily registration records could not be loaded.");
         setDailyRegistered([]);
+        setDailyWarehouseHeld([]);
       }
     }finally{if(revision===dailyGridRevision.current)setDailyGridBusy(false);}
   },[dailyGridDate]);
@@ -1987,9 +2002,23 @@ export default function DataEntryFinancialV2Page() {
     return()=>{alive=false;};
   },[]);
   useEffect(()=>{void refreshDailyGrid();},[refreshDailyGrid]);
+  const uniqueDailyHeld=useMemo(()=>{
+    const canonicalIds=new Set(dailyRegistered.map(item=>text(item.delivery_way_id)));
+    const unique=new Map<string,any>();
+    for(const item of dailyWarehouseHeld){
+      const id=text(item.delivery_way_id);
+      if(id&&!canonicalIds.has(id)&&item.registration_state==="WAREHOUSE_HELD_REGISTERED")unique.set(id,item);
+    }
+    return [...unique.values()];
+  },[dailyRegistered,dailyWarehouseHeld]);
   const registrationGridRows=useMemo(()=>{
     const query=gridSearch.trim().toLowerCase();
-    const selected=rowsPickupId===selectedPickupId?rows.map((row,index)=>({row,index})):[];
+    const heldIds=new Set(uniqueDailyHeld.map(item=>text(item.delivery_way_id)));
+    const heldSlots=new Set(uniqueDailyHeld.filter(item=>item.pickup_id&&Number(item.parcel_sequence)>0).map(item=>item.pickup_id+":"+item.parcel_sequence));
+    const canonicalSlots=new Set(dailyRegistered.map(item=>item.pickup_id+":"+item.parcel_sequence));
+    const selected=(rowsPickupId===selectedPickupId?rows.map((row,index)=>({row,index})):[])
+      .filter(({row})=>!heldIds.has(text(row.delivery_way_id))&&
+        (row.saved||(!heldSlots.has(row.pickup_id+":"+row.parcel_sequence)&&!canonicalSlots.has(row.pickup_id+":"+row.parcel_sequence))));
     const selectedKeys=new Set(selected.map(({row})=>row.pickup_id+":"+row.parcel_sequence));
     const allRegistered=dailyRegistered.filter(item=>!selectedKeys.has(item.pickup_id+":"+item.parcel_sequence)).map(item=>({index:-1,row:{
       pickup_id:item.pickup_id,parcel_sequence:Number(item.parcel_sequence)||0,delivery_way_id:item.delivery_way_id,
@@ -1999,9 +2028,22 @@ export default function DataEntryFinancialV2Page() {
       cbm_surcharge:0,other_surcharge:0,calculation:{weight_surcharge:item.weight_surcharge??item.surcharge??0,cod_amount:item.cod_amount},
       saved:true,skipped:false,amount_entry_type:"ITEM_PRICE_PLUS_DECLARED_DELIVERY"
     } as ParcelRow}));
-    return [...selected,...allRegistered]
-      
-      .filter(({row})=>gridFilter==="REGISTERED"?row.saved:gridFilter==="PENDING"?!row.saved:true)
+    const sourceAmount=(value:unknown):number|""=>{
+      const raw=text(value).trim().replace(/,/g,"");
+      return raw&&/^-?\d+(?:\.\d+)?$/.test(raw)&&Number.isFinite(Number(raw))?Number(raw):"";
+    };
+    const heldRows=uniqueDailyHeld.map(item=>({index:-1,row:{
+      warehouseHeld:true,warehouseHoldReason:text(item.hold_reason),warehouseSourceSerial:Number(item.source_serial)||0,
+      warehouseSourceSurcharge:sourceAmount(item.surcharge),
+      pickup_id:text(item.pickup_id),parcel_sequence:Number(item.parcel_sequence)||0,delivery_way_id:text(item.delivery_way_id),
+      sourceMerchantName:text(item.merchant_id),recipient_name:text(item.recipient_name),recipient_phone:text(item.recipient_phone),
+      township:text(item.township),delivery_address:text(item.recipient_address),item_price:sourceAmount(item.item_price),
+      delivery_charges:sourceAmount(item.delivery_charges),weight_kg:sourceAmount(item.weight_kg),
+      cbm_surcharge:0,other_surcharge:0,calculation:{cod_amount:sourceAmount(item.cod_amount)},
+      saved:false,skipped:false,amount_entry_type:"ITEM_PRICE_PLUS_DECLARED_DELIVERY"
+    } as ParcelRow}));
+    return [...selected,...allRegistered,...heldRows]
+      .filter(({row})=>gridFilter==="REGISTERED"?(row.saved||row.warehouseHeld):gridFilter==="PENDING"?(!row.saved&&!row.warehouseHeld):true)
       .filter(({row})=>{
         if(!query) return true;
         return [
@@ -2014,15 +2056,18 @@ export default function DataEntryFinancialV2Page() {
           row.township,
           row.delivery_address,
           row.service_provider_code,
-          row.saved?"registered":"pending",
+          row.warehouseHeld?"registered warehouse held inbound received reconciliation":row.saved?"registered":"pending",
+          row.warehouseHoldReason,
         ].some((value)=>text(value).toLowerCase().includes(query));
       })
       .sort((a,b)=>{
-        if(a.row.saved!==b.row.saved) return a.row.saved?-1:1;
-        return a.row.parcel_sequence-b.row.parcel_sequence;
+        const rank=(row:ParcelRow)=>row.saved?0:row.warehouseHeld?1:2;
+        const diff=rank(a.row)-rank(b.row);
+        return diff||(a.row.warehouseSourceSerial??a.row.parcel_sequence)-(b.row.warehouseSourceSerial??b.row.parcel_sequence);
       });
-  },[rows,rowsPickupId,selectedPickupId,dailyRegistered,gridSearch,gridFilter,selectedPickup?.merchant_id,selectedPickup?.merchant_name]);
-  const registeredRowCount=dailyRegistered.length;
+  },[rows,rowsPickupId,selectedPickupId,dailyRegistered,uniqueDailyHeld,gridSearch,gridFilter,selectedPickup?.merchant_id,selectedPickup?.merchant_name]);
+  const canonicalRegisteredCount=new Set(dailyRegistered.map(item=>text(item.delivery_way_id)).filter(Boolean)).size;
+  const registeredRowCount=canonicalRegisteredCount+uniqueDailyHeld.length;
   const activeWorkspace=rowsPickupId===selectedPickupId;
   const gridSwitchBusy=gridOpening||loadingRows||bulkSaving||bulkCalculating||waybillBusy||groupingBusy||locationReviewBusy||addingRegistration
     ||rows.some(row=>row.checking||row.calculating||row.photoReviewBusy||row.historyLookupStatus==="CHECKING");
@@ -4438,9 +4483,9 @@ export default function DataEntryFinancialV2Page() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="text-[10px] font-black uppercase tracking-[0.18em] text-[#f6b84b]">{fullRegistration?"REGISTERED DATA / စာရင်းသွင်းပြီး":"Registration Grid"}</div>
-                <div className="mt-1 text-[11px] text-[#8db4ce]">Day {dailyGridDate} · All merchants registered: {registeredRowCount} · Selected pickup: {rows.filter(row=>row.saved).length}/{rows.length}</div>
+                <div className="mt-1 text-[11px] text-[#8db4ce]">Day {dailyGridDate} · All merchants registered: {registeredRowCount} {uniqueDailyHeld.length>0?<>· {canonicalRegisteredCount} finalized · {uniqueDailyHeld.length} warehouse-held (dispatch/settlement blocked) </>:null}· Selected pickup: {rows.filter(row=>row.saved).length}/{rows.length}</div>
               </div>
-              <div className="text-[9px] italic text-[#7aa7c6]">Open a Way ID to edit its parcel. Recipient name and phone can also be edited here.</div>
+              <div className="text-[9px] italic text-[#7aa7c6]">Open a finalized Way ID to edit its parcel. Warehouse-held registrations are read-only until reconciliation is completed.</div>
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-white"><label htmlFor="all-merchant-grid-date">Registration day (Myanmar)</label><input id="all-merchant-grid-date" type="date" className="rounded border border-[#31506a] bg-white px-2 py-1 text-black" value={dailyGridDate} onChange={e=>setDailyGridDate(e.target.value)}/><button type="button" onClick={()=>{void refreshDailyGrid();setEvidenceReloadToken(token=>token+1);}} className="rounded border border-cyan-400/40 px-3 py-1 text-cyan-100">Refresh all merchants</button>{dailyGridBusy?<span>Loading…</span>:null}{dailyGridError?<span className="text-rose-300">{dailyGridError}</span>:null}</div>
             {!fullRegistration?<div className="mt-3 flex flex-wrap items-center gap-2">
@@ -4469,20 +4514,20 @@ export default function DataEntryFinancialV2Page() {
               <tbody>
                 {registrationGridRows.map(({row,index})=>{
                   const selected=index>=0&&index===pageStart;
-                  const editable=selected&&!row.waybillPublished&&!row.skipped&&!groupingLocked(row);
+                  const editable=selected&&!row.warehouseHeld&&!row.waybillPublished&&!row.skipped&&!groupingLocked(row);
                   const wayId=row.delivery_way_id||canonicalWayId(row.pickup_id,row.parcel_sequence);
                   const surcharge=num(row.cbm_surcharge)+num(row.other_surcharge)+num(row.calculation?.weight_surcharge);
-                  const finalCod=expectedCollectionPreview(row.amount_entry_type,row.merchant_stated_total_amount,row.calculation?.cod_amount);
-                  const status=groupingStatusLabel(row);
+                  const finalCod=row.warehouseHeld?row.calculation?.cod_amount:expectedCollectionPreview(row.amount_entry_type,row.merchant_stated_total_amount,row.calculation?.cod_amount);
+                  const status=row.warehouseHeld?"WAREHOUSE-HELD · RECEIVED":groupingStatusLabel(row);
                   return <tr
-                    key={row.pickup_id+":"+row.parcel_sequence}
-                    onClick={()=>void openRegistrationRow(row,index)}
-                    className={`border-b border-slate-200 ${selected?"bg-sky-100":row.saved?"bg-emerald-50":"bg-white hover:bg-slate-50"}`}
+                    key={row.warehouseHeld?"held:"+wayId:row.pickup_id+":"+row.parcel_sequence}
+                    onClick={row.warehouseHeld?undefined:()=>void openRegistrationRow(row,index)}
+                    className={`border-b border-slate-200 ${row.warehouseHeld?"bg-amber-50":selected?"bg-sky-100":row.saved?"bg-emerald-50":"bg-white hover:bg-slate-50"}`}
                   >
-                    <td className="px-3 py-2 font-black text-slate-500">{row.parcel_sequence}</td>
+                    <td className="px-3 py-2 font-black text-slate-500">{row.warehouseHeld?row.warehouseSourceSerial:row.parcel_sequence}</td>
                     <td className="whitespace-nowrap px-3 py-2 font-black text-sky-800">
-                      <button type="button" aria-current={selected?"true":undefined} disabled={gridSwitchBusy}
-                        onClick={event=>{event.stopPropagation();void openRegistrationRow(row,index);}} className="hover:underline disabled:opacity-60">{wayId}</button>
+                      {row.warehouseHeld?<><span>{wayId}</span><span className="ml-2 rounded border border-amber-400 bg-amber-100 px-1.5 py-0.5 text-[9px] font-black text-amber-900" title={row.warehouseHoldReason}>HELD · RECEIVED</span></>:<button type="button" aria-current={selected?"true":undefined} disabled={gridSwitchBusy}
+                        onClick={event=>{event.stopPropagation();void openRegistrationRow(row,index);}} className="hover:underline disabled:opacity-60">{wayId}</button>}
                     </td>
                     <td className="max-w-[160px] truncate px-3 py-2">{row.sourceMerchantName||(index>=0?(selectedPickup?.merchant_id||selectedPickup?.merchant_name):"")||"—"}</td>
                     <td className="max-w-[160px] truncate px-3 py-2 font-semibold">{editable?
@@ -4503,7 +4548,7 @@ export default function DataEntryFinancialV2Page() {
                     <td className="whitespace-nowrap px-3 py-2 text-right">{money(row.item_price)}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right">{money(row.delivery_charges)}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right">{row.weight_kg===""?"—":Number(row.weight_kg).toLocaleString("en-US")}</td>
-                    {!fullRegistration?<><td className="whitespace-nowrap px-3 py-2 text-right">{surcharge?money(surcharge):"—"}</td><td className="whitespace-nowrap px-3 py-2 text-right font-black text-slate-900">{money(finalCod)}</td><td className="px-3 py-2"><span className={`rounded-full border px-2 py-1 text-[9px] font-black ${row.saved?"border-emerald-300 bg-emerald-100 text-emerald-800":row.skipped?"border-amber-300 bg-amber-100 text-amber-800":"border-slate-300 bg-slate-100 text-slate-700"}`}>{status}</span></td><td className="px-3 py-2"><button type="button" onClick={event=>{event.stopPropagation();void openRegistrationRow(row,index);}} disabled={gridSwitchBusy} className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 font-black text-sky-800">{selected?(row.waybillPublished?"VIEWING":"EDITING"):"OPEN IN FORM"}</button></td></>:null}
+                    {!fullRegistration?<><td className="whitespace-nowrap px-3 py-2 text-right">{row.warehouseHeld?money(row.warehouseSourceSurcharge):surcharge?money(surcharge):"—"}</td><td className="whitespace-nowrap px-3 py-2 text-right font-black text-slate-900">{money(finalCod)}</td><td className="px-3 py-2"><span className={`rounded-full border px-2 py-1 text-[9px] font-black ${row.warehouseHeld?"border-amber-300 bg-amber-100 text-amber-800":row.saved?"border-emerald-300 bg-emerald-100 text-emerald-800":row.skipped?"border-amber-300 bg-amber-100 text-amber-800":"border-slate-300 bg-slate-100 text-slate-700"}`}>{status}</span></td><td className="px-3 py-2">{row.warehouseHeld?<span className="text-[10px] font-semibold text-amber-900" title={row.warehouseHoldReason}>{row.warehouseHoldReason||"Reconciliation required"}</span>:<button type="button" onClick={event=>{event.stopPropagation();void openRegistrationRow(row,index);}} disabled={gridSwitchBusy} className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 font-black text-sky-800">{selected?(row.waybillPublished?"VIEWING":"EDITING"):"OPEN IN FORM"}</button>}</td></>:null}
                   </tr>;
                 })}
                 {!registrationGridRows.length?<tr><td colSpan={fullRegistration?10:14} className="px-4 py-10 text-center text-sm font-semibold text-slate-500">No registration rows match the current search/filter.</td></tr>:null}
