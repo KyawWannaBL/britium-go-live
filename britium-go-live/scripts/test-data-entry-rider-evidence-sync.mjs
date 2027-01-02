@@ -15,7 +15,7 @@ function parse(source){return ts.createSourceFile('page.tsx',source,ts.ScriptTar
 function transpile(source){return ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS}}).outputText;}
 function findFunction(name,source=page){let found;function walk(n){if(ts.isFunctionDeclaration(n)&&n.name?.text===name)found=n;ts.forEachChild(n,walk);}walk(parse(source));assert.ok(found,`Actual production function ${name}`);return transpile(found.getText());}
 function production(name,env,source=page){
- const dependencies={...groupingClient,...exactCollection,setGroupingPickupState(){},...env};
+ const dependencies={...groupingClient,...exactCollection,setGroupingPickupState(){},setWorkspaceLoadFailure(){},...env};
  if(name!=='groupingLocked'&&!dependencies.groupingLocked)dependencies.groupingLocked=Function(findFunction('groupingLocked')+';return groupingLocked;')();
  return Function(...Object.keys(dependencies),findFunction(name,source)+`;return ${name};`)(...Object.values(dependencies));
 }
@@ -36,6 +36,23 @@ function workspaceEnv(draft,authoritative=fresh,otherSources={},groupingData=leg
  return env;
 }
 const pickup={pickup_id:'P',merchant_id:'M'};
+test('pickup progress retains authoritative expected quantity while editor is unavailable',()=>{
+ const progress=production('pickupWorkspaceSummary',{});
+ const p={expected_parcels:9,verified_parcels:0,registered_parcels:0};
+ assert.deepEqual(progress(p,[],false),{registered:0,total:9,remaining:9});
+ assert.deepEqual(progress(p,[{saved:true}],false),{registered:0,total:9,remaining:9});
+ assert.deepEqual(progress(p,Array.from({length:9},(_,i)=>({saved:i<2})),true),{registered:2,total:9,remaining:7});
+});
+test('failed authoritative registration evidence cannot be interpreted as an empty pickup',async()=>{
+ const env=workspaceEnv();
+ const from=env.supabase.from;
+ env.supabase.from=name=>{
+  if(name!=='be_data_entry_parcel_details')return from(name);
+  const q={select(){return q;},eq(){return q;},order(){return q;},then(resolve){return Promise.resolve({data:null,error:{message:'backend timeout'}}).then(resolve);}};
+  return q;
+ };
+ await assert.rejects(()=>production('fetchPickupWorkspace',env)(pickup),/Required pickup evidence unavailable/);
+});
 test('latest Rider evidence supersedes cached draft approval/photo and unedited weight',async()=>{
  const env=workspaceEnv({parcel_sequence:1,skipped:false,snapshot:{proof_url:'old-photo',proof_ref:'old-photo',weight_kg:1,photoReviewStatus:'APPROVED',photoReviewed:true,recipient_name:'Unsaved receiver',item_price:123}});
  const result=await production('fetchPickupWorkspace',env)(pickup);
@@ -58,8 +75,8 @@ async function workspaceHost(){
  const rpc=async name=>({error:null,data:name==='be_data_entry_pickup_list_web_v16'?[pickup]:{}});
  base.supabase={...env.supabase,rpc,channel:()=>channel,removeChannel(){},from:()=>{const q={select(){return q},not(){return q},in(){return q},order(){return q},range(){return Promise.resolve({data:[],error:null});}};return q;}};
  function Host(){
-  const workspaceLoadRevision=React.useRef(0);const gridTargetRef=React.useRef(null);const retainedRowsByPickup=React.useRef(new Map());const [loadingRows,setLoadingRows]=React.useState(false);const [id,setId]=React.useState('P');const [token,setToken]=React.useState(0);const [state,setState]=React.useState([]);rows=state;active=id;
-  const current={...base,workspaceLoadRevision,gridTargetRef,retainedRowsByPickup,setLoadingRows,selectedPickupId:id,selectedPickup:pickup,bulkUploadSelected:false,rows:state,rowsPickupId:'P',setRows:setState,setSelectedPickupId:setId,setEvidenceReloadToken:setToken,evidenceReloadToken:token,fetchPickupWorkspace:async()=>{loads++;if(held)return held.promise;return{tierAccess:{},rows:[{pickup_id:'P',parcel_sequence:1,recipient_name:'Existing',proof_url:`photo-${loads}`,weight_kg:loads}]};}};
+  const workspaceLoadRevision=React.useRef(0);const gridTargetRef=React.useRef(null);const retainedRowsByPickup=React.useRef(new Map());const [loadingRows,setLoadingRows]=React.useState(false);const [,setWorkspaceLoadFailure]=React.useState(null);const [id,setId]=React.useState('P');const [token,setToken]=React.useState(0);const [state,setState]=React.useState([]);rows=state;active=id;
+  const current={...base,workspaceLoadRevision,gridTargetRef,retainedRowsByPickup,setLoadingRows,setWorkspaceLoadFailure,selectedPickupId:id,selectedPickup:pickup,bulkUploadSelected:false,rows:state,rowsPickupId:'P',setRows:setState,setSelectedPickupId:setId,setEvidenceReloadToken:setToken,evidenceReloadToken:token,fetchPickupWorkspace:async()=>{loads++;if(held)return held.promise;return{tierAccess:{},rows:[{pickup_id:'P',parcel_sequence:1,recipient_name:'Existing',proof_url:`photo-${loads}`,weight_kg:loads}]};}};
   current.loadPickupRows=production('loadPickupRows',current);
   refresh=production('loadStartup',current);
   Function(...Object.keys(current),'useEffect',effectContaining('setPageIndex(0)'))(...Object.values(current),React.useEffect);
@@ -91,9 +108,10 @@ test('late workspace response cannot replace a newer selected pickup',async()=>{
  assert.equal(rows[0].pickup_id,'B');assert.equal(rowsPickupId,'B');
 });
 test('failed refresh preserves the current unsaved workspace',async()=>{
- let rows=[{pickup_id:'P',recipient_name:'Unsaved receiver'}],message;
- const load=production('loadPickupRows',{workspaceLoadRevision:{current:0},setLoadingRows(){},setMessage:v=>message=v,setTierAccess(){},setRows:update=>{rows=typeof update==='function'?update(rows):update;},setRowsPickupId(){},fetchPickupWorkspace:async()=>{throw new Error('offline');}});
- await load(pickup);assert.equal(rows[0].recipient_name,'Unsaved receiver');assert.equal(message,'offline');
+ let rows=[{pickup_id:'P',parcel_sequence:1,recipient_name:'Unsaved receiver'}],failure,online=false;
+ const load=production('loadPickupRows',{workspaceLoadRevision:{current:0},setLoadingRows(){},setMessage(){},setWorkspaceLoadFailure:value=>failure=value,setTierAccess(){},setRows:update=>{rows=typeof update==='function'?update(rows):update;},setRowsPickupId(){},fetchPickupWorkspace:async()=>{if(!online)throw new Error('offline');return {tierAccess:{},rows:[{pickup_id:'P',parcel_sequence:1,recipient_name:'Server receiver',saved:false}]};},mergePickupEvidence:addressEnv.mergePickupEvidence});
+ await load(pickup);assert.equal(rows[0].recipient_name,'Unsaved receiver');assert.deepEqual(failure,{pickupId:'P',message:'offline'});
+ online=true;await load(pickup);assert.equal(rows[0].recipient_name,'Unsaved receiver');assert.equal(failure,null);
 });
 test('in-memory refresh updates evidence while preserving unsaved recipient and explicit weight edits',async()=>{
  let rows=[{pickup_id:'P',parcel_sequence:1,recipient_name:'Unsaved receiver',weight_kg:3,evidenceWeightKg:1,proof_url:'old-photo',photoReviewed:true,saved:false}];
