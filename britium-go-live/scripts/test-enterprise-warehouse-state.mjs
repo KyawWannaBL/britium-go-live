@@ -14,10 +14,10 @@ const statsFor=rows=>({total:rows.length,pending_for_wayplan:rows.filter(r=>r.in
 const flatten=node=>node==null?'':typeof node==='string'||typeof node==='number'?String(node):Array.isArray(node)?node.map(flatten).join(''):flatten(node.children);
 async function mount(file,rows){
  const snapRows=rows.map((r,i)=>({...r,inventory_canonical_way_id:r.delivery_way_id||"SYNTHETIC-"+i}));
- let result={data:{ok:true,rows:snapRows,inventory_stats:statsFor(rows),inventory_build:"EVIDENCE_BASED_WAREHOUSE_INVENTORY_V1",inventory_as_of:new Date().toISOString()},error:null},interval;
+ let result={data:{ok:true,rows:snapRows,inventory_stats:statsFor(rows),inventory_build:"EVIDENCE_BASED_WAREHOUSE_INVENTORY_V1",inventory_as_of:new Date().toISOString()},error:null},interval,initial,initialDelay,intervalDelay,rpcCalls=0;
  const module={exports:{}};
  const mockRequire=name=>{
-  if(name.includes('supabase/client'))return {supabase:{rpc:async()=>{if(result instanceof Error)throw result;return result;},from:()=>({select:()=>({eq:()=>({order:async()=>({data:[],error:null})})})})}};
+  if(name.includes('supabase/client'))return {supabase:{rpc:async()=>{rpcCalls++;if(result instanceof Error)throw result;return result;},from:()=>({select:()=>({eq:()=>({order:async()=>({data:[],error:null})})})})}};
   if(name==='@/contexts/AuthContext')return {useAuth:()=>({profile:{role:'warehouse'}})};
   if(name==='@/lib/warehouseInventory'){
     const m={exports:{}};const compiled=ts.transpileModule(fs.readFileSync('src/lib/warehouseInventory.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
@@ -32,8 +32,9 @@ async function mount(file,rows){
   return require(name);
  };
  const code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
- vm.runInNewContext(code,{module,exports:module.exports,require:mockRequire,console,Date,window:{setInterval:fn=>{interval=fn;return 1;},clearInterval:()=>{}}},{filename:file});
+ vm.runInNewContext(code,{module,exports:module.exports,require:mockRequire,console,Date,window:{setInterval:(fn,ms)=>{interval=fn;intervalDelay=ms;return 1;},clearInterval:()=>{},setTimeout:(fn,ms)=>{initial=fn;initialDelay=ms;return 2;},clearTimeout:()=>{}}},{filename:file});
  let renderer;await act(async()=>{renderer=Renderer.create(React.createElement(module.exports.default));});
+ if(file===alertFile){assert.equal(rpcCalls,0,'global alert must not compete with initial page reads');assert.equal(initialDelay,12000);assert.equal(intervalDelay,120000);await act(async()=>{await initial();});}
  return {text:()=>flatten(renderer.toJSON()),refresh:async(next)=>{result=next;await act(async()=>{if(file===alertFile)await interval();else await renderer.root.findAllByType('button')[0].props.onClick();});},close:async()=>act(async()=>renderer.unmount())};
 }
 for(const dwell_hours of [null,'',-1]){
