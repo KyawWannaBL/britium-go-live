@@ -16,6 +16,7 @@ function transpile(source){return ts.transpileModule(source,{compilerOptions:{ta
 function findFunction(name,source=page){let found;function walk(n){if(ts.isFunctionDeclaration(n)&&n.name?.text===name)found=n;ts.forEachChild(n,walk);}walk(parse(source));assert.ok(found,`Actual production function ${name}`);return transpile(found.getText());}
 function production(name,env,source=page){
  const dependencies={...groupingClient,...exactCollection,setGroupingPickupState(){},setWorkspaceLoadFailure(){},...env};
+ if(name!=='retryDataEntryRead'&&!dependencies.retryDataEntryRead)dependencies.retryDataEntryRead=Function('transientDataEntryReadFailure','setTimeout',findFunction('retryDataEntryRead')+';return retryDataEntryRead;')(Function(findFunction('transientDataEntryReadFailure')+';return transientDataEntryReadFailure;')(),fn=>fn());
  if(name!=='groupingLocked'&&!dependencies.groupingLocked)dependencies.groupingLocked=Function(findFunction('groupingLocked')+';return groupingLocked;')();
  return Function(...Object.keys(dependencies),findFunction(name,source)+`;return ${name};`)(...Object.values(dependencies));
 }
@@ -72,7 +73,7 @@ async function workspaceHost(){
  const env=workspaceEnv();
  const channel={on(event,filter,callback){if(filter.table==='be_pickup_parcel_verifications')emit=callback;return channel;},subscribe(){return channel;}};
  const base={...env,normalizePickup:r=>r,envelope:data=>({ok:true,raw:data,data}),envelopeMessage:()=>'',BULK_UPLOAD_PICKUP_ID:'BULK',bulkImportDrafts:{},setMessage(){},setLoading(){},setTariffOptions(){},setProviderOptions(){},setMutationMode(){},setPickups(){},setPageIndex(){pageResets++;},refreshDailyGrid(){},setTierAccess(){},setRowsPickupId(){},setLoadingRows(){},loadStaffProgress(){},progressDate:'2026-10-20',window:{setTimeout:fn=>{fn();return 1;},clearTimeout(){}},console:{warn(){},error(){}}};
- const rpc=async name=>({error:null,data:name==='be_data_entry_pickup_list_web_v16'?[pickup]:{}});
+ const rpc=async name=>({error:null,data:name==='be_data_entry_pickup_list_web_v16'?[pickup]:name==='be_data_entry_registered_counts_v1'?[]:{}});
  base.supabase={...env.supabase,rpc,channel:()=>channel,removeChannel(){},from:()=>{const q={select(){return q},not(){return q},in(){return q},order(){return q},range(){return Promise.resolve({data:[],error:null});}};return q;}};
  function Host(){
   const workspaceLoadRevision=React.useRef(0);const gridTargetRef=React.useRef(null);const retainedRowsByPickup=React.useRef(new Map());const [loadingRows,setLoadingRows]=React.useState(false);const [,setWorkspaceLoadFailure]=React.useState(null);const [id,setId]=React.useState('P');const [token,setToken]=React.useState(0);const [state,setState]=React.useState([]);rows=state;active=id;
@@ -411,4 +412,13 @@ test('generating a managed waybill stops before publication when confirmation is
  };
  await production('createAndGenerateWaybill',env)();
  assert.equal(published,0);assert.match(message,/confirmation required/);
+});
+
+test('registration reads retry transient failures once but never retry access-denied reads',async()=>{
+ const retry=production('retryDataEntryRead',{transientDataEntryReadFailure:production('transientDataEntryReadFailure',{}),setTimeout:fn=>fn()});
+ let calls=0;
+ const recovered=await retry(async()=>++calls===1?{status:520,error:{message:'connection refused'}}:{data:[1],error:null});
+ assert.equal(calls,2);assert.deepEqual(recovered.data,[1]);
+ calls=0;const denied=await retry(async()=>{calls++;return {status:403,error:{code:'42501',message:'permission denied'}};});assert.equal(calls,1);assert.equal(denied.error.code,'42501');
+ calls=0;await retry(async()=>{calls++;return {status:504,error:{message:'timeout'}};});assert.equal(calls,2);
 });
