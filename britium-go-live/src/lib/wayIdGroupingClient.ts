@@ -9,12 +9,14 @@ export type GroupingStage = {
   way_id: string | null;
   editor_snapshot?: Record<string, unknown> | null;
 };
+export type WarehouseHeldSlot = { way_id:string; parcel_sequence:number; hold_reason:string; latest_review?:string|null; review_submitted_at?:string|null };
 export type GroupingPickupState = {
   pickup_id: string;
   managed: boolean;
   pickup_date: string | null;
   rows: GroupingStage[];
   protected_sequences: number[];
+  warehouse_held_rows?: WarehouseHeldSlot[];
 };
 type RpcClient = { rpc: (name: string, params: Record<string, unknown>) => PromiseLike<{data: any; error: any}> };
 
@@ -40,10 +42,13 @@ export async function readGroupingPickupState(client: RpcClient, pickupId: strin
   if(data.protected_sequences.some((x:unknown)=>!Number.isInteger(x)||Number(x)<1||sequences.has(Number(x)))) {
     throw new Error("Unexpected protected Way ID response.");
   }
-  return {pickup_id:pickupId,managed:data.managed,pickup_date:data.pickup_date,rows:data.rows,protected_sequences:data.protected_sequences};
+  const held=data.warehouse_held_rows??[];
+  if(!Array.isArray(held)||held.some((r:any)=>!r||!/^D1231-[A-Z0-9]+-\d{4}$/.test(r.way_id)||!Number.isInteger(r.parcel_sequence)||r.parcel_sequence<1||typeof r.hold_reason!=="string"))throw new Error("Unexpected warehouse-held status. Refresh before saving.");
+  return {pickup_id:pickupId,managed:data.managed,pickup_date:data.pickup_date,rows:data.rows,protected_sequences:data.protected_sequences,warehouse_held_rows:held};
 }
 
 export function groupingDisposition(state: GroupingPickupState, sequence: number): "LEGACY"|"STAGE"|"LOCKED"|"FINALIZED"|"PROTECTED" {
+  if(state.warehouse_held_rows?.some(r=>r.parcel_sequence===sequence))return "PROTECTED";
   const stage=state.rows.find(g=>g.parcel_sequence===sequence);
   if(stage?.status==="FINALIZED") return "FINALIZED";
   if(stage&&!stage.owned)return "LOCKED";
