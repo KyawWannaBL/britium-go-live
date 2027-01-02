@@ -65,7 +65,60 @@ function returnReason(row: any) {
 }
 
 
-function ManifestIntakePanel({data,error,busy,onRefresh,onOpenInbound}:any) {
+function ProtectedExactManifestRecovery({onRefresh}:any) {
+  const [status,setStatus]=useState<any>(null);
+  const [running,setRunning]=useState(false);
+  const [message,setMessage]=useState("");
+  const [progress,setProgress]=useState("");
+  const lock=useRef(false);
+  async function refresh(){
+    const {data,error}=await (supabase as any).rpc("be_exact_manifest_recovery_status_v1");
+    if(error)throw error;
+    if(data?.source_ways!==218||!Array.isArray(data.rows)||data.rows.length!==218)throw new Error("Protected recovery manifest incomplete");
+    setStatus(data);return data;
+  }
+  useEffect(()=>{void refresh().catch((e:any)=>setMessage(e?.message||"Unable to load protected recovery."));},[]);
+  async function run(dry:boolean,all:boolean){
+    if(lock.current)return;
+    lock.current=true;setRunning(true);setMessage("");setProgress("");
+    try{
+      const snapshot=await refresh();
+      if(!dry&&(snapshot.source_blocked!==0||snapshot.validated!==218))throw new Error("All 218 Ways must pass rollback preflight first.");
+      if(!dry&&!window.confirm("Register and formally receive all 218 exact manifest Ways? Only these Ways can be created; the existing parcel history and financial approvals remain protected."))return;
+      const candidates=snapshot.rows.filter((r:any)=>!r.block_reason&&(dry?(r.validation_status!=="VERIFIED_ROLLBACK"&&r.validation_status!=="REGISTERED_AND_RECEIVED"&&r.validation_status!=="ALREADY_RECEIVED"):(r.validation_status==="VERIFIED_ROLLBACK")));
+      const queue=all?candidates:candidates.slice(0,5);
+      let completed=0,blocked=0;
+      for(let index=0;index<queue.length;index+=5){
+        const ids=queue.slice(index,index+5).map((r:any)=>r.way_id);
+        const {data,error}=await (supabase as any).rpc("be_exact_manifest_register_receive_v1",{p_way_ids:ids,p_dry_run:dry});
+        if(error)throw error;
+        if(!Array.isArray(data?.rows)||data.rows.length!==ids.length)throw new Error("Incomplete recovery result. Check status before retrying.");
+        blocked+=data.rows.filter((r:any)=>r.status==="BLOCKED").length;completed+=ids.length;
+        setProgress(completed+" / "+queue.length+" processed; "+blocked+" blocked.");
+        if(!dry&&blocked)throw new Error("Recovery paused at a changed or failed record. Review results before continuing.");
+      }
+      await refresh();if(!dry)onRefresh();
+      setMessage(dry?"Rollback check finished. No parcel registrations or formal receipts were committed.":"Recovery completed. Refresh intake to verify formal warehouse receipts.");
+    }catch(e:any){setMessage(e?.message||"Protected recovery stopped; check current status.");try{await refresh();}catch{}}
+    finally{lock.current=false;setRunning(false);}
+  }
+  const exceptions=(status?.rows||[]).filter((r:any)=>r.block_reason||r.validation_status==="BLOCKED");
+  return <section className="my-4 rounded-xl border border-cyan-700 bg-[#071827] p-4" aria-label="Protected exact-ID recovery">
+    <h3 className="font-bold text-cyan-200">Protected exact-ID registration &amp; receiving</h3>
+    <p className="my-2 text-sm text-slate-300">Super Admin only. Each rollback check runs the canonical registration and receiving functions in a transaction that is intentionally rolled back. Final receiving is enabled only after all 218 Ways are verified.</p>
+    {status&&<div className="grid grid-cols-2 gap-2 md:grid-cols-4">{[["Source Ways",status.source_ways],["Source holds",status.source_blocked],["Rollback verified",status.validated],["Registered and received",status.received]].map(([label,value])=><div key={String(label)} className="rounded border border-slate-700 p-2"><div className="text-xl font-bold text-cyan-200">{value}</div><div className="text-xs text-slate-300">{label}</div></div>)}</div>}
+    <div className="my-3 flex flex-wrap gap-2">
+      <button type="button" disabled={running||!status} onClick={()=>void run(true,false)} className="rounded border border-cyan-600 px-3 py-2 text-sm text-cyan-200 disabled:opacity-40">Validate next 5 (rollback)</button>
+      <button type="button" disabled={running||!status} onClick={()=>void run(true,true)} className="rounded border border-cyan-600 px-3 py-2 text-sm text-cyan-200 disabled:opacity-40">Validate all eligible (rollback)</button>
+      <button type="button" disabled={running||status?.source_blocked!==0||status?.validated!==218} onClick={()=>void run(false,true)} className="rounded bg-emerald-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-40">Register &amp; receive all 218</button>
+      <button type="button" disabled={running} onClick={()=>void refresh().catch((e:any)=>setMessage(e?.message||"Refresh failed."))} className="rounded border border-slate-600 px-3 py-2 text-sm">Refresh protected status</button>
+    </div>
+    {(progress||message)&&<p role="status" className="text-sm text-amber-200">{progress} {message}</p>}
+    {!!exceptions.length&&<details className="mt-3" open><summary className="cursor-pointer text-sm font-semibold text-amber-200">{exceptions.length} exact Ways require evidence or successful validation</summary><div className="max-h-64 overflow-auto"><table className="w-full text-left text-xs"><thead><tr><th className="p-2">Exact Way ID</th><th className="p-2">Reason</th></tr></thead><tbody>{exceptions.map((r:any)=><tr key={r.way_id} className="border-t border-slate-700"><td className="p-2 font-semibold">{r.way_id}</td><td className="p-2">{r.block_reason||r.validation_reason||"Review required"}</td></tr>)}</tbody></table></div></details>}
+  </section>;
+}
+
+function ManifestIntakePanel({data,error,busy,onRefresh,onOpenInbound,canRecover}:any) {
   const [query,setQuery]=useState("");
   const [page,setPage]=useState(0);
   const [filter,setFilter]=useState("OPEN");
@@ -85,6 +138,7 @@ function ManifestIntakePanel({data,error,busy,onRefresh,onOpenInbound}:any) {
       <button type="button" disabled={busy} className="rounded-lg border border-slate-500 px-3 py-2 text-sm text-slate-200 disabled:opacity-50" onClick={onRefresh}><RefreshCw className="mr-1 inline h-4 w-4"/>Refresh intake</button>
     </div>
     <p className="my-3 rounded-lg border border-amber-700 bg-amber-950/30 p-3 text-sm text-amber-200">This is a confirmed stocktake intake, not a barcode scan or a dispatch release. Unregistered Ways remain quarantined from Wayplan, dispatch and financial posting. The historical stocktake count is separate from live registered inventory; OTH is excluded.</p>
+    {canRecover&&<ProtectedExactManifestRecovery onRefresh={onRefresh}/>}
     {error?<p role="alert" className="text-sm text-rose-300">Manifest intake unavailable. {error}</p>:!data?<p className="text-sm text-slate-400">{busy?"Loading manifest intake…":"Manifest intake not loaded."}</p>:<>
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
         {[["Manifest Ways",data.source_ways],["Physical pieces",data.physical_pieces],["Registration hold",data.unregistered_ways],["Formal inbound recorded",data.formal_inbound_recorded]].map(([label,n])=><div key={String(label)} className="rounded-lg border border-slate-700 bg-[#071827] p-3"><div className="text-2xl font-bold text-amber-200">{Number(n).toLocaleString()}</div><div className="text-xs text-slate-300">{label}</div></div>)}
@@ -863,7 +917,7 @@ export default function WarehousePage() {
         </button>)}
       </div>
       <div id="warehouse-active-panel" role="tabpanel" aria-labelledby={"warehouse-tab-"+warehouseView}>
-      {warehouseView==="photos" ? <ParcelPhotoGallery /> : warehouseView==="manifest" ? (canViewManifest?<ManifestIntakePanel data={manifestData} error={manifestError} busy={manifestBusy} onRefresh={()=>void loadManifest()} onOpenInbound={(id:string)=>{setWarehouseView("operations");setScanMode("inbound");setScanChoices(null);setScanCode(id);restoreScanFocus.current=true;}}/>:<p role="alert">HQ warehouse permission required.</p>) : loading && !rows.length ? (
+      {warehouseView==="photos" ? <ParcelPhotoGallery /> : warehouseView==="manifest" ? (canViewManifest?<ManifestIntakePanel canRecover={["superadmin","super-admin"].includes(currentRole)} data={manifestData} error={manifestError} busy={manifestBusy} onRefresh={()=>void loadManifest()} onOpenInbound={(id:string)=>{setWarehouseView("operations");setScanMode("inbound");setScanChoices(null);setScanCode(id);restoreScanFocus.current=true;}}/>:<p role="alert">HQ warehouse permission required.</p>) : loading && !rows.length ? (
         <div className="p-4 text-slate-300">
           <Loader2 className="mr-2 inline h-5 w-5 animate-spin" />
           Loading warehouse scan lifecycle...
