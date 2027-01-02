@@ -2015,10 +2015,10 @@ export default function DataEntryFinancialV2Page() {
     const query=gridSearch.trim().toLowerCase();
     const heldIds=new Set(uniqueDailyHeld.map(item=>text(item.delivery_way_id)));
     const heldSlots=new Set(uniqueDailyHeld.filter(item=>item.pickup_id&&Number(item.parcel_sequence)>0).map(item=>item.pickup_id+":"+item.parcel_sequence));
-    const canonicalSlots=new Set(dailyRegistered.map(item=>item.pickup_id+":"+item.parcel_sequence));
+    const canonicalSlots=new Map<string,string>(dailyRegistered.map(item=>[item.pickup_id+":"+item.parcel_sequence,text(item.delivery_way_id)]));
     const selected=(rowsPickupId===selectedPickupId?rows.map((row,index)=>({row,index})):[])
       .filter(({row})=>!heldIds.has(text(row.delivery_way_id))&&
-        (row.saved||(!heldSlots.has(row.pickup_id+":"+row.parcel_sequence)&&!canonicalSlots.has(row.pickup_id+":"+row.parcel_sequence))));
+        (row.saved||row.registrationExists||(!heldSlots.has(row.pickup_id+":"+row.parcel_sequence)&&(!canonicalSlots.has(row.pickup_id+":"+row.parcel_sequence)||canonicalSlots.get(row.pickup_id+":"+row.parcel_sequence)===text(row.delivery_way_id)))));
     const selectedKeys=new Set(selected.map(({row})=>row.pickup_id+":"+row.parcel_sequence));
     const allRegistered=dailyRegistered.filter(item=>!selectedKeys.has(item.pickup_id+":"+item.parcel_sequence)).map(item=>({index:-1,row:{
       pickup_id:item.pickup_id,parcel_sequence:Number(item.parcel_sequence)||0,delivery_way_id:item.delivery_way_id,
